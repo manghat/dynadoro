@@ -1609,3 +1609,4 @@ body.lg-dragging, body.lg-dragging * { cursor: grabbing !important; -webkit-user
   font: 500 11.5px/1 var(--sans); color: var(--muted); opacity: .55; transition: opacity .15s, color .15s; }
 .lg-copy:hover { opacity: 1; color: var(--text); }
 .lg-copy.done { opacity: 1; color: var(--break-ink); }
+.lg-mirror .ln-code-text { padding-right: 60px; } /* text on the first line stops short of Copy */

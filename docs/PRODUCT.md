@@ -262,3 +262,4 @@ The owner: "let's make it fully markdown compatible": code blocks with copy, das
 - At narrow widths the "numbers are minutes / pomodoros" label under the title is hidden for space, and the menu bar panel never shows it; the placeholder and the guide still say it.
 - The menu bar panel's answer column is narrow, so long answers (`? focus` → "3h 50m of fo…") are cut off. Widening it wraps task names instead, which is worse.
 - Signed ad hoc and built for `arm64` only; fine for this Mac, not for distribution (no Developer ID signing or notarisation yet).
+- **``` right against the text works too** (owner pasted a prompt as `` ```Read … go.``` ``): a block can be one whole line, or open and close on the first and last lines of its text. One word after the opening is a language, more is the text. Copy leaves the marks out. In the file these stay line by line, since a real fence would hide the first line in other apps.

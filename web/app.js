@@ -242,19 +242,34 @@ Marketing and planning - 3
   const FENCE_RE = /^(`{3,}|~{3,})\s*([^`\s]*)[^`]*$/;
   // The Markdown list marks a line can start with: `- `, `* `, `+ `, `1. `, and a checkbox `- [ ] ` / `- [x] `.
   const MD_BOX_RE = /^[-*+]\s+\[( |x|X)\](?=\s|$)\s*/;
+  // ``` can also hug the text, as in a pasted prompt: "```Read this … go.```" on one line, or opening and closing on the
+  // first and last lines of the text. One word after the opening is a language; more than one is the text itself
+  // (but ```js title="x" and ```js {1,3} are a language and its options).
+  const FENCE_ONE_RE = /^(`{3,})(?!`)(.*[^`])\1$/;
+  const FENCE_TEXT_RE = /^(`{3,})(?!`)\s*(?!\S+\s+(?:\{|(?:title|file|filename)=))(\S+\s.*)$/;
+  const FENCE_END_RE = /^(.*[^`])(`{3,})$/;
   // Which lines are in a code block: index → { role: open|body|close, at: the opening line, lang }. A fence closes on a
-  // line of the same character, at least as long, with nothing after it.
+  // line of the same character, at least as long, with nothing after it. `n` is the length of the line's own marks and
+  // `text` the code beside them, if any; `one` is a whole block on one line; `loose` (on the opening) is a block with
+  // text beside its marks.
   function codeFences(raws) {
-    const out = {};
+    const out = {}, runs = (t, n) => (t.match(/`+/g) || []).some((x) => x.length >= n);
     for (let i = 0; i < raws.length; i++) {
-      const m = raws[i].trim().match(FENCE_RE); if (!m) continue;
-      const ch = m[1][0], n = m[1].length;
-      let j = i + 1;
-      while (j < raws.length) { const c = raws[j].trim(); if (c.length >= n && c[0] === ch && new RegExp(`^\\${ch}{${n},}$`).test(c)) break; j++; }
+      const t = raws[i].trim(), one = t.match(FENCE_ONE_RE);
+      if (one && one[2].trim() && !runs(one[2], one[1].length)) { out[i] = { role: 'open', at: i, lang: '', one: true, loose: true, n: one[1].length, text: one[2].trim() }; continue; }
+      let tx = t.match(FENCE_TEXT_RE); if (tx && runs(tx[2], tx[1].length)) tx = null;
+      const m = tx || t.match(FENCE_RE); if (!m) continue;
+      const ch = m[1][0], n = m[1].length, close = new RegExp(`^\\${ch}{${n},}$`);
+      let j = i + 1, end = null;
+      for (; j < raws.length; j++) {
+        const c = raws[j].trim(); if (close.test(c)) break;
+        const e = ch === '`' && c.match(FENCE_END_RE);
+        if (e && e[2].length >= n && !runs(e[1], n)) { end = e; break; }
+      }
       if (j >= raws.length) continue; // never closed: not a code block (yet)
-      out[i] = { role: 'open', at: i, lang: m[2] || '' };
+      out[i] = { role: 'open', at: i, lang: tx ? '' : m[2] || '', loose: !!(tx || end), n, text: tx ? tx[2] : '' };
       for (let k = i + 1; k < j; k++) out[k] = { role: 'body', at: i };
-      out[j] = { role: 'close', at: i };
+      out[j] = { role: 'close', at: i, n: end ? end[2].length : 0, text: end ? end[1] : '' };
       i = j;
     }
     return out;
@@ -313,7 +328,7 @@ Marketing and planning - 3
       const l = { line: i, ind: t ? indentOf(raw) : -1, parent: -1, end: i, depth: 0, kids: false, own: false, done: false };
       // A code block's lines are code: never a step, a tag or a link, and they ride under the fence that opens them.
       const fc = fences[i];
-      if (fc) return Object.assign(l, { type: 'code', fence: fc.role, lang: fc.lang, at: fc.at, tags: [], name: t.toLowerCase(), title: fc.role === 'open' ? (fc.lang || 'code') : t });
+      if (fc) return Object.assign(l, { type: 'code', fence: fc.role, lang: fc.lang, at: fc.at, one: !!fc.one, marks: fc.n || 0, code: fc.text || '', tags: [], name: t.toLowerCase(), title: fc.role === 'open' ? (fc.text || fc.lang || 'code') : t });
       if (!t) return Object.assign(l, { type: 'blank' });
       l.tags = tagsOf(t);
       if (isComment(t)) {
@@ -923,7 +938,24 @@ Marketing and planning - 3
     return `<span class="${cls}">${pre}${numHTML(m[2], kind, est, brk)}</span>`;
   }
   // A line in a code block: plain text in the code font. Fences stay visible, quietly, so the block is easy to edit.
-  const codeHTML = (raw, l) => (l.fence === 'body' ? `<span class="md-cl">${esc(raw)}</span>` : `<span class="md-fence">${esc(raw)}</span>`);
+  function codeHTML(raw, l) {
+    const cl = (t) => (t ? `<span class="md-cl">${esc(t)}</span>` : ''), mk = (t) => (t ? `<span class="md-fence">${esc(t)}</span>` : '');
+    if (l.fence === 'body') return cl(raw);
+    if (!l.code) return mk(raw);
+    // Text beside the marks: only the marks are quiet.
+    const a = l.fence === 'open' ? l.marks : 0, b = l.fence === 'close' || l.one ? raw.trimEnd().length - l.marks : raw.length;
+    return mk(raw.slice(0, a)) + cl(raw.slice(a, b)) + mk(raw.slice(b));
+  }
+  // The code in the block that opens on line f, without its marks or the opening line's indentation (Copy).
+  function codeText(raws, L, f) {
+    const o = L[f], base = indentOf(raws[f].match(/^[ \t]*/)[0]), out = o.code ? [o.code] : [];
+    if (!o.one) for (let i = f + 1; i < raws.length && L[i].type === 'code' && L[i].at === f; i++) {
+      const c = L[i];
+      if (c.fence === 'body') out.push(dedent(raws[i], base));
+      else if (c.code) out.push(dedent(raws[i].trimEnd().slice(0, -c.marks), base));
+    }
+    return out.join('\n');
+  }
   // A bare number shows the page's unit as faint text after it, the letter you'd type (`3 p`, `20 m`; a break word is
   // always `m`). It's drawn by CSS from data-u, so it isn't in the text: offsets, the caret and copying never see it
   // (docs/MODES.md, "One language on every page"). The CSS keeps a space before it, so `20 m` never reads as typed `20m`.
@@ -1298,11 +1330,12 @@ Marketing and planning - 3
   // A code block is written as a real fence, so it reads as code in any Markdown app: at the left edge exactly as it is;
   // under a line, as a list item's fence (`- ```js`, its lines two spaces further in). The rest goes line by line. If the
   // file wouldn't read back exactly, the whole page is written line by line instead, as before code blocks.
+  // A block with text beside its marks goes line by line too (a real fence would hide that text in other apps).
   function textToBody(text) {
     const raws = text.split('\n'), F = codeFences(raws), out = [];
     for (let i = 0; i < raws.length; i++) {
       const f = F[i];
-      if (!f || f.role !== 'open') { out.push(mdWriteLine(raws[i])); continue; }
+      if (!f || f.role !== 'open' || f.loose) { out.push(mdWriteLine(raws[i])); continue; }
       const ws = raws[i].match(/^[ \t]*/)[0];
       let j = i; while (F[j + 1] && F[j + 1].at === i) j++;
       const block = raws.slice(i, j + 1);
@@ -1346,9 +1379,9 @@ Marketing and planning - 3
     let fence = null;
     body.replace(/\n$/, '').split('\n').forEach((raw) => {
       const pad = ' '.repeat(heads.length * 2);
-      if (fence) { out.push(raw ? pad + raw : raw); if (raw.trim().startsWith(fence)) fence = null; return; }
+      if (fence) { out.push(raw ? pad + raw : raw); const t = raw.trim(); if (t.startsWith(fence) || (fence === '```' && t.endsWith(fence))) fence = null; return; }
       const f = raw.match(/^\s*(```|~~~)/);
-      if (f) { fence = f[1]; out.push(pad + raw); return; }
+      if (f) { if (!FENCE_ONE_RE.test(raw.trim())) fence = f[1]; out.push(pad + raw); return; }
       const h = raw.match(/^(#{1,6})[ \t]+(.*?)(?:[ \t]+#+)?[ \t]*$/);
       if (h && h[2]) {
         while (heads.length && heads[heads.length - 1] >= h[1].length) heads.pop();
@@ -3012,7 +3045,7 @@ Marketing and planning - 3
         touched = patchMirror(ls.map((raw, k) => {
           const f = v.empty ? -1 : v.vis[k], n = raw.match(LEAD_RE)[0].length, hit = hitSet && hitSet.has(f);
           const lc = f >= 0 && L[f] && L[f].type === 'code' ? L[f] : null, html = lc ? codeHTML(raw.slice(n), lc) : hlLine(raw.slice(n), d.kind, est[f]);
-          return [`ln ${lc ? `ln-code ln-code-${lc.fence} ` : ''}${(f >= 0 && marks[f]) || ''}${lit && !lit.has(f) ? ' ln-dim' : ''}${hit ? ` ln-hit${f === find.cur ? ' ln-cur' : ''}` : v.only ? ' ln-ctx' : ''}`,
+          return [`ln ${lc ? `ln-code ln-code-${lc.fence} ${lc.fence === 'open' && lc.code ? 'ln-code-text ' : ''}` : ''}${(f >= 0 && marks[f]) || ''}${lit && !lit.has(f) ? ' ln-dim' : ''}${hit ? ` ln-hit${f === find.cur ? ' ln-cur' : ''}` : v.only ? ' ln-ctx' : ''}`,
             (hit ? markHTML(html, hitRanges(raw.slice(n), terms)) : html) || '<br>', n];
         }));
         domVal = val;
@@ -3074,7 +3107,7 @@ Marketing and planning - 3
         if (l && l.type === 'code' && l.fence === 'open') {
           let m = k; while (m + 1 < v.vis.length && L[v.vis[m + 1]] && L[v.vis[m + 1]].at === l.line) m++;
           const x0 = Math.round((shown[k] ? shown[k][2] : 0) * col), y1 = lines[m].offsetTop + lines[m].offsetHeight;
-          const bx = textEl.offsetLeft + 14 + x0 - 8; // .lg-bands starts 14px left of the ledger; the text column starts at offsetLeft
+          const bx = textEl.offsetLeft - bands.offsetLeft + x0 - 8; // from the bands' own left edge, 8px outside the text
           b += `<div class="lg-codebg" style="top:${top}px;height:${y1 - top}px;left:${bx}px;width:${textEl.offsetWidth - x0 + 12}px"></div>`;
           g += `<button class="lg-copy" data-k="${k}" style="top:${top}px" title="Copy the code" aria-label="Copy the code">Copy</button>`;
         }
@@ -3510,9 +3543,8 @@ Marketing and planning - 3
     gut.addEventListener('click', (e) => {
       const cp = e.target.closest('.lg-copy');
       if (cp) {
-        const d = doc(), raws = d.text.split('\n'), f = ed.view.vis[+cp.dataset.k], L = parseLines(d.text, d.kind), ws = raws[f].match(LEAD_RE)[0];
-        const body = []; for (let i = f + 1; i < raws.length && L[i].type === 'code' && L[i].fence === 'body'; i++) body.push(dedent(raws[i], indentOf(ws)));
-        copyText(body.join('\n'));
+        const d = doc(), raws = d.text.split('\n'), f = ed.view.vis[+cp.dataset.k], L = parseLines(d.text, d.kind);
+        copyText(codeText(raws, L, f));
         cp.textContent = 'Copied'; cp.classList.add('done'); setTimeout(() => { if (cp.isConnected) { cp.textContent = 'Copy'; cp.classList.remove('done'); } }, 1400);
         return;
       }

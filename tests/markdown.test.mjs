@@ -18,7 +18,7 @@ const code = [
   "const cap = (s) => s ? s[0].toUpperCase() + s.slice(1) : s;",
   section('Parser', 'Outline'), section('Outline', 'Syntax colour'), section('Markdown', 'Pages on disk'),
   grab(/const COPY = \{[\s\S]*?\n {2}\};/),
-  'return { SAMPLE_PLAN, SAMPLE_PROJECT, COPY, toMarkdown, fromMarkdown, samePage, pageKey, stemFor, fitsStem, foreignToText, textToBody, bodyToText };',
+  'return { SAMPLE_PLAN, SAMPLE_PROJECT, COPY, toMarkdown, fromMarkdown, samePage, pageKey, stemFor, fitsStem, foreignToText, textToBody, bodyToText, codeFences };',
 ].join('\n');
 const M = new Function(code)();
 
@@ -106,6 +106,9 @@ const CODE = [
   'Unclosed\n```\nTask - 5\n- [ ] box - 2',
   'Odd under\n  ```\nless indented\n  ```',
   '```\n```',
+  'Next:\n  ```Read docs/a-b.md - 2 and `go`.```\nSite - 1',
+  '```Read the docs\n- one\n\n  # two\nthen stop.```\nAfter - 10',
+  'Under\n  ```js\n  - a()```\n  ```Two words\n  x\n  ```\n  ```js\n  b()\n  ```',
 ];
 suite('code blocks', CODE.map((t, i) => page(i % 2 ? 'project' : 'plan', `Code ${i}`, t)));
 {
@@ -114,6 +117,18 @@ suite('code blocks', CODE.map((t, i) => page(i % 2 ? 'project' : 'plan', `Code $
   eq('code lines aren\'t list items', body.split('\n')[3], '- not a bullet');
   eq('a fence under a line is a list item\'s fence', body1.split('\n')[1], '  - ```sh');
   eq('its lines sit two spaces further in', body1.split('\n')[2], '    npm i');
+}
+
+{
+  const F = (t) => { const f = M.codeFences(t.split('\n')); return t.split('\n').map((_, i) => (f[i] ? f[i].role[0] + (f[i].one ? '1' : '') : '-')).join(' '); };
+  eq('one line', F('a\n```Read this now.```\nb - 1'), '- o1 -');
+  eq('marks against the text', F('```Read this\nand - 2\nthat.```\nb - 1'), 'o b c -');
+  eq('language, closed on the last line', F('```js\nx()```\nb - 1'), 'o c -');
+  eq('unclosed text', F('```Read this\nb - 1'), '- -');
+  eq('code inside a sentence is not a block', F('```a``` and ```b```\nc'), '- -');
+  eq('a one-line block inside a block is code', F('```\n```a b```\n```\nc'), 'o b c -');
+  eq('a language with options', M.codeFences(['```js title="x y"', 'a', '```'])[0].lang, 'js');
+  eq('foreign: a one-line block ends on its line', M.foreignToText('```a b```\n- c\n'), '```a b```\nc');
 }
 
 // ── Names and front matter that need quoting
