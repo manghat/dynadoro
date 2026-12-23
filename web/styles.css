@@ -365,7 +365,7 @@ body.side-hidden .nav-btns { margin: 0; }
 
 /* ───────────────────────── Menu bar popover ───────────────────────── */
 body.v-pop { background: transparent; overflow: hidden; }
-body.v-pop.browser { background: var(--pop-bg); width: 360px; border-right: 1px solid var(--line); }
+body.v-pop.browser { background: var(--pop-bg); width: 420px; border-right: 1px solid var(--line); }
 /* Solid (Settings → Menu bar panel): opaque, the same warm paper as the window instead of macOS glass. */
 body.v-pop.pop-solid { background: var(--pop-bg); }
 /* The panel fits its window (the shell sizes it to the content, capped at the screen): header, timer, dock and
@@ -402,7 +402,7 @@ body.v-pop.pop-solid { background: var(--pop-bg); }
 .pn-track { fill: none; stroke: rgb(var(--ink) / .09); stroke-width: 3.5; }
 .pn-prog { fill: none; stroke: var(--acc-b); stroke-width: 3.5; stroke-linecap: round; transition: stroke-dashoffset .3s linear; }
 .pn-eyebrow { font: 650 10px/1 var(--sans); letter-spacing: .12em; text-transform: uppercase; color: color-mix(in srgb, var(--acc-b), var(--deepen-to) var(--deepen)); }
-.pn-title { font: 600 14.5px/1.25 var(--display); margin-top: 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; letter-spacing: -0.01em; }
+.pn-title { font: 600 14.5px/1.25 var(--display); margin-top: 4px; overflow: hidden; letter-spacing: -0.01em; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow-wrap: anywhere; }
 .pn-time { color: var(--muted); font-size: 12px; margin-top: 3px; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .pn-time b { color: var(--text); font-weight: 600; font-size: 13px; }
 .pn-ctl { display: flex; gap: 6px; }
@@ -633,6 +633,21 @@ body:not(.native) .settings-page .set-group > .native-only:first-child + .set-ro
 .vm-sw::after { content: ""; position: absolute; top: 2px; left: 2px; width: 12px; height: 12px; border-radius: 50%; background: #fff; box-shadow: 0 1px 2px rgb(0 0 0 / .25); transition: transform .2s var(--ease); }
 .vm-item[aria-checked="true"] .vm-sw { background: var(--focus-b); }
 .vm-item[aria-checked="true"] .vm-sw::after { transform: translateX(12px); background: #fff; }
+.vm-sep { height: 1px; background: var(--line); margin: 4px 6px; }
+.vm-item.vm-link { grid-template-columns: minmax(0, 1fr) auto; padding-block: 8px; }
+
+/* Keyboard shortcuts (⌘/): two columns of short sections, scrolling inside the box. */
+dialog.keys-dlg { width: min(720px, calc(100vw - 32px)); max-height: min(640px, calc(100vh - 48px)); overflow: hidden; }
+dialog.keys-dlg[open] { display: flex; flex-direction: column; }
+.keys-head { display: flex; align-items: center; justify-content: space-between; padding: 18px 18px 10px 24px; }
+.keys-head h3 { margin: 0; font: 650 17px var(--display); letter-spacing: -0.02em; }
+.keys-body { outline: none; overflow-y: auto; overscroll-behavior: contain; padding: 4px 24px 22px; columns: 2 300px; column-gap: 32px; scrollbar-width: thin; }
+.keys-sec { break-inside: avoid; margin-bottom: 18px; }
+.keys-sec h4 { margin: 0 0 4px; font: 650 10.5px/1.4 var(--sans); letter-spacing: .12em; text-transform: uppercase; color: var(--faint); }
+.keys-row { display: flex; justify-content: space-between; align-items: baseline; gap: 14px; padding: 5px 0; color: var(--text-2); font-size: 13px; border-top: 1px solid var(--line); }
+.keys-sec h4 + .keys-row { border-top: 0; }
+.keys-k { flex: none; display: flex; gap: 4px; }
+.keys-k kbd { font: 500 11.5px/1 var(--sans); color: var(--text); padding: 4px 6px; border-radius: 6px; background: rgb(var(--ink) / .07); box-shadow: inset 0 0 0 1px var(--line-hi); white-space: nowrap; }
 
 /* ───────────────────────── Dialogs ───────────────────────── */
 dialog {
@@ -757,7 +772,7 @@ body.v-pop::-webkit-scrollbar { display: none; }
   position: relative; color: var(--text); outline: none; caret-color: transparent; cursor: text;
   -webkit-user-select: text; user-select: text;
 }
-.lg-mirror .ln { padding-left: calc(var(--n, 0) * var(--fs) * .8); }
+.lg-mirror .ln { padding-left: calc(var(--n, 0) * var(--fs) * var(--ind-k, .8)); } /* --ind-k: the menu bar panel indents less */
 .lg-mirror ::selection, .lg-mirror::selection { background: var(--select); }
 .ledger.empty .lg-mirror::before { content: attr(data-ph); position: absolute; left: 0; top: 0; right: 0; color: var(--faint); pointer-events: none; white-space: pre-wrap; }
 /* A link reads as its label. Its brackets (and a web link's address) show while the caret is in it (.open). */
@@ -1011,8 +1026,15 @@ body.pip .pn-msg { width: 100%; text-align: left; }
 .p-more[open] summary svg { transform: rotate(180deg); }
 .p-more-body { display: flex; flex-direction: column; gap: 8px; padding-top: 10px; }
 .ledger.compact .lg-bands { top: 8px; bottom: auto; }
-#popEditor.ledger.compact { --ans-w: 86px; column-gap: 8px; padding-left: 12px; padding-right: 10px; }
+#popEditor.ledger.compact { --ans-w: 96px; --ind-k: .6; column-gap: 8px; padding-left: 12px; padding-right: 10px; }
 #popEditor.ledger.compact .a-dots { display: none; }
+/* The panel's answers sit over the right edge of the page instead of in a column of their own, so a line with no
+   answer runs the full width; a line with one (data-a, set in layoutAnswers) stops short of it. */
+#popEditor.ledger { grid-template-columns: minmax(0, 1fr); }
+#popEditor .lg-text, #popEditor .lg-ans { grid-row: 1; grid-column: 1; }
+#popEditor .lg-ans { justify-self: end; width: var(--ans-w); pointer-events: none; }
+#popEditor .ans-row { pointer-events: auto; }
+#popEditor .lg-mirror .ln[data-a] { padding-right: calc(var(--ans-w) + 8px); }
 
 /* ═════════════════════════ Outline: bullets, folds, zoom, rollups (docs/OUTLINE.md) ═════════════════════════ */
 .hl-check { color: var(--break-ink); }
@@ -1409,7 +1431,7 @@ mark.hit { color: inherit; background: var(--hit-soft); border-radius: 3px; box-
 .pn.won { --acc-a: var(--break-a); --acc-b: var(--break-b); }
 .pn-sub .pn-spend { color: var(--break-ink); font-weight: 600; }
 
-/* The menu bar panel (360px): notes stack above the card, buttons short. */
+/* The menu bar panel (420px): notes stack above the card, buttons short. */
 .v-pop #pNow .run-note { margin: 0 0 8px; flex-wrap: wrap; row-gap: 6px; font-size: 12.5px; }
 .v-pop #pNow .rn-act { margin-left: auto; }
 /* The mini timer: the ✓ and won time's one action sit with pause and skip. */
@@ -1554,7 +1576,7 @@ body.lg-dragging, body.lg-dragging * { cursor: grabbing !important; -webkit-user
 }
 .lg-ghost.up { scale: 1.012; box-shadow: 0 0 0 1px var(--line-hi), 0 10px 28px rgb(var(--shadow) / calc(.38 * var(--shadow-k))), 0 2px 6px rgb(var(--shadow) / calc(.22 * var(--shadow-k))); }
 .lg-ghost.home { transition: transform .18s var(--ease), box-shadow .18s, scale .18s, opacity .18s; opacity: 0; }
-.lg-ghost .ln { padding-left: calc(var(--n, 0) * var(--fs) * .8); opacity: 1; }
+.lg-ghost .ln { padding-left: calc(var(--n, 0) * var(--fs) * var(--ind-k, .8)); opacity: 1; }
 .lg-ghost .ln-done { opacity: .5; }
 .lg-ghost-more { font: 500 12px/26px var(--sans); color: var(--muted); }
 .lg-drop {
@@ -1602,6 +1624,7 @@ body.lg-dragging, body.lg-dragging * { cursor: grabbing !important; -webkit-user
   background-size: 100% 100%; }
 /* Code blocks: the code font on a quiet panel; fences stay visible, faintly. Copy sits at the top right. */
 .lg-mirror .ln-code { font-family: var(--mono); font-size: .86em; font-weight: 400; }
+.lg-mirror .ln-code-text { padding-right: 60px; } /* text on the first line stops short of Copy */
 .md-fence { color: var(--faint); }
 .md-cl { color: var(--text); }
 .lg-codebg { position: absolute; border-radius: 8px; background: rgb(var(--ink) / .045); box-shadow: inset 0 0 0 1px rgb(var(--rule) / .08); }
@@ -1609,4 +1632,3 @@ body.lg-dragging, body.lg-dragging * { cursor: grabbing !important; -webkit-user
   font: 500 11.5px/1 var(--sans); color: var(--muted); opacity: .55; transition: opacity .15s, color .15s; }
 .lg-copy:hover { opacity: 1; color: var(--text); }
 .lg-copy.done { opacity: 1; color: var(--break-ink); }
-.lg-mirror .ln-code-text { padding-right: 60px; } /* text on the first line stops short of Copy */

@@ -106,6 +106,17 @@ The owner: a long page "requires multiple scrolls to see the whole thing … set
 - When space is short, the page gives up room first, down to about five lines. After that the "Menu bar & sound" drawer scrolls within itself.
 - **Panel: Glass / Solid** (`popStyle`, default glass). It's in the panel's drawer and in Settings → Menu bar panel (Mac app only). Solid paints the panel the window's warm colour and turns off the popover's vibrancy, arrow included.
 
+## Room for the text in the panel (built, Dec 2026)
+The owner: the panel's text "isn't really showing up in a useful manner" (deep lines wrapped every two or three words). From the mockups in `prototypes/panel/`, the owner picked a mix: follow the run (A), free up the whole page (B), and make the panel wider (D).
+- **420px wide** (was 360). `popWidth` in main.swift; `body.v-pop.browser` matches it.
+- **Answers only where there's one.** The answer column sits over the right edge of the page; lines with no answer run the full width, lines with one stop short of it (`data-a`, set before measuring).
+- **Shallower indentation** in the panel (0.6em a level instead of 0.8em, `--ind-k`); bullets, guides and dragging follow it.
+- **Follows the run**: opening the panel puts the caret on the running line (highlighted, scrolled into view), without hiding the rest of the page or adding a breadcrumb.
+- **Run card**: the task's name gets two lines; the page name (already on the tab) gave way to "until 3:58". The full path is the name's tooltip.
+
+## Keyboard shortcuts list (built, Dec 2026)
+The owner asked for a list of keys and a key for it. **⌘/** opens it (from the panel too, which hands it to the window), as do Help → Keyboard Shortcuts and the View menu's last item. Esc or a click outside closes it. It's `KEYS` in app.js: keep it in step when a key changes.
+
 ## Collapsible sidebar (decided Dec 2026)
 The owner asked: "let's make the sidebar collapsible." ⌘\ (and ⌃⌘S, the macOS convention), View → Hide Sidebar, or the button at the window's top-left. Remembered in settings (`sideHidden`). Collapsed, it becomes a **slim rail of page rings** rather than nothing: the rings still show which pages exist, which one is current, which one is running (pulsing dot) and how far each has come, and hovering one gives its name, progress and ⌘ number. Hiding it fully would make ⌘1–9 guesswork and hide where the running page is. The width animates in 0.2s (instant with Reduce Motion) and the caret's line is held in place while the page re-wraps. Below 780px it hides by itself and slides over the page when asked (Esc, the scrim or picking a page closes it), like macOS apps do.
 
@@ -252,6 +263,7 @@ The owner: "let's make it fully markdown compatible": code blocks with copy, das
 - **Lists**: `- ` / `* ` draw as a bullet, `1. ` as its number. Enter carries the list on (`2. ` after `1. `); Enter on an empty item drops its mark.
 - **Checkboxes**: `- [ ] ` is a box you click (or ⌘⇧↵) to tick; `- [x] ` is done like `✓ `. A step can be a checkbox: `- [ ] Write - 20` still runs.
 - **Code blocks**: a ``` (or ~~~) fence with an optional language. Typing ``` then Enter closes it for you. Lines inside are code: never steps, tags or links, and they ride under the fence like children. A quiet panel sits behind it with **Copy** at the top right. Only a closed fence makes a block, so typing one never turns the rest of the page into code on the way. In the file it's a real fence (under a line, a list item's fence), so other Markdown apps show it as code.
+- **``` right against the text works too** (owner pasted a prompt as `` ```Read … go.``` ``): a block can be one whole line, or open and close on the first and last lines of its text. One word after the opening is a language, more is the text. Copy leaves the marks out. In the file these stay line by line, since a real fence would hide the first line in other apps.
 - `> quote` and `---` rules are drawn too.
 - **Keys**: ⌘K makes a link (the selection is the label and the caret goes where the address goes; a selected address becomes the address; in a link, it selects the address). ⌘B bold, ⌘I italic, ⌘E inline code; each takes its mark off again if it's already there.
 
@@ -262,4 +274,3 @@ The owner: "let's make it fully markdown compatible": code blocks with copy, das
 - At narrow widths the "numbers are minutes / pomodoros" label under the title is hidden for space, and the menu bar panel never shows it; the placeholder and the guide still say it.
 - The menu bar panel's answer column is narrow, so long answers (`? focus` → "3h 50m of fo…") are cut off. Widening it wraps task names instead, which is worse.
 - Signed ad hoc and built for `arm64` only; fine for this Mac, not for distribution (no Developer ID signing or notarisation yet).
-- **``` right against the text works too** (owner pasted a prompt as `` ```Read … go.``` ``): a block can be one whole line, or open and close on the first and last lines of its text. One word after the opening is a language, more is the text. Copy leaves the marks out. In the file these stay line by line, since a real fence would hide the first line in other apps.

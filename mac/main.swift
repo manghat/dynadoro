@@ -377,6 +377,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
             mi("Close", #selector(NSWindow.performClose(_:)), "w"),
             mi("Enter Full Screen", #selector(NSWindow.toggleFullScreen(_:)), "f", [.command, .control]),
         ])
+        // Every key in one list (the page handles ⌘/ itself first; the item is here to be found).
+        sub("Help", [mi("Keyboard Shortcuts", #selector(menuKeys), "/")])
         NSApp.mainMenu = main
     }
 
@@ -390,7 +392,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
         }
         popWeb = makeWeb(pop: true, load: false)
         if #available(macOS 12.0, *) { popWeb.underPageBackgroundColor = .clear }
-        popWeb.frame = NSRect(x: 0, y: 0, width: 360, height: 560)
+        popWeb.frame = NSRect(x: 0, y: 0, width: popWidth, height: 560)
         let vc = NSViewController()
         vc.view = popWeb
         popover = NSPopover()
@@ -398,7 +400,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
         popover.behavior = .transient
         popover.animates = true
         popover.appearance = appearance(for: theme)
-        popover.contentSize = NSSize(width: 360, height: 560)
+        popover.contentSize = NSSize(width: popWidth, height: 560)
         refreshStatus()
     }
 
@@ -431,6 +433,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
         popWeb.window?.makeFirstResponder(popWeb)
         send("popShown", to: popWeb)
     }
+    // The panel's width (body.v-pop.browser in styles.css matches it).
+    let popWidth: CGFloat = 420
     // The panel is as tall as its content, up to the screen under the menu bar (less a margin for the arrow and
     // the Dock); past that the page scrolls inside it, so its footer (Settings, Quit) always shows.
     func fitPopover(screen: NSScreen? = nil) {
@@ -438,7 +442,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
         let sc = screen ?? statusItem.button?.window?.screen ?? NSScreen.main
         let cap = max(320, (sc?.visibleFrame.height ?? 800) - 24)
         let H = min(max(popWant, 160), cap)
-        if abs(popover.contentSize.height - H) > 1 { popover.contentSize = NSSize(width: 360, height: H) }
+        if abs(popover.contentSize.height - H) > 1 { popover.contentSize = NSSize(width: popWidth, height: H) }
     }
     // Solid: the popover's own backdrop (including its arrow) becomes opaque, matching the page painted over it.
     // Glass: macOS's usual popover material. The effect views belong to the popover's frame, found once it's shown.
@@ -501,6 +505,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
     @objc func menuNewPlan() { showWindow(); send("newPlan") }
     @objc func menuNewProject() { showWindow(); send("newProject") }
     @objc func openSettings() { showWindow(); send("settings") }
+    @objc func menuKeys() { showWindow(); send("keys") }
     func showWindow() { window.makeKeyAndOrderFront(nil); NSApp.activate(ignoringOtherApps: true) }
 
     // MARK: Theme
@@ -612,6 +617,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
             if body["focus"] as? Bool == true { send("show") }
         case "openSettings":
             popover.performClose(nil); openSettings()
+        case "showKeys":
+            popover.performClose(nil); menuKeys()
         case "closePop":
             popover.performClose(nil)
         case "sidebar":

@@ -1,0 +1,175 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dynadoro · menu bar panel, room for text</title>
+<style>
+@font-face { font-family: "JetBrains Mono"; src: url("../../web/fonts/JetBrainsMono-latin.woff2") format("woff2"); font-weight: 100 800; }
+:root {
+  --bg: #0e0d0c; --pop: #1d1a17; --text: #f4eee6; --text-2: #c9c1b6; --muted: #8d867c; --faint: #57524c;
+  --line: rgba(255,240,220,.075); --line-hi: rgba(255,240,220,.14); --panel: rgba(255,246,232,.04);
+  --focus-a: #ff7657; --focus-b: #ffb35c; --over: #ffcf5c; --tag: #c9a6ff; --link: #9cc8ff;
+  --sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif;
+  --mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospace;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; }
+body { background: var(--bg); color: var(--text); font: 13px/1.45 var(--sans); -webkit-font-smoothing: antialiased; padding: 28px 28px 40px; }
+button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
+h1 { font-size: 17px; font-weight: 650; margin: 0 0 4px; }
+.lede { color: var(--muted); max-width: 760px; margin: 0 0 24px; }
+.row { display: flex; gap: 28px; align-items: flex-start; overflow-x: auto; padding-bottom: 12px; }
+.col { flex: none; }
+.col h2 { font-size: 13px; font-weight: 650; margin: 0 0 2px; }
+.col h2 .rec { color: var(--focus-b); font-weight: 600; font-size: 11.5px; margin-left: 6px; }
+.col p { color: var(--muted); font-size: 12px; margin: 0 0 12px; max-width: 360px; min-height: 52px; }
+
+/* The panel */
+.pop { width: 360px; background: var(--pop); border: 1px solid var(--line-hi); border-radius: 16px; padding: 12px 12px 10px; display: flex; flex-direction: column; gap: 10px; }
+.pop.wide { width: 420px; }
+.tabs { display: flex; gap: 6px; overflow: hidden; }
+.tab { flex: none; padding: 5px 11px; border-radius: 99px; background: var(--panel); color: var(--text-2); font-size: 12.5px; white-space: nowrap; }
+.tab.on { background: rgba(255,246,232,.1); color: var(--text); }
+.tab.on::before { content: ""; display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: var(--focus-b); margin-right: 6px; vertical-align: 1px; }
+
+.card { display: flex; align-items: center; gap: 12px; padding: 12px 12px; border: 1px solid var(--line); border-radius: 14px; background: var(--panel); }
+.ring { flex: none; width: 50px; height: 50px; }
+.cbody { flex: 1; min-width: 0; }
+.clabel { font-size: 10px; letter-spacing: .14em; font-weight: 650; color: var(--focus-b); }
+.ccrumb, .ctitle, .ctime { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ccrumb { color: var(--muted); font-size: 11.5px; }
+.ctitle { font-size: 14px; font-weight: 650; }
+.ctime { font-size: 12.5px; color: var(--muted); }
+.ctime b { color: var(--text); font-size: 14px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.card.two .ctitle { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; line-height: 1.3; margin: 1px 0 2px; }
+.cbtns { flex: none; display: flex; gap: 6px; }
+.cb { width: 30px; height: 30px; border-radius: 50%; background: rgba(255,246,232,.07); display: grid; place-items: center; color: var(--text-2); font-size: 12px; }
+.cb.go { background: linear-gradient(135deg, var(--focus-a), var(--focus-b)); color: #1a0f08; }
+.note { display: flex; justify-content: space-between; color: var(--muted); font-size: 12px; padding: 0 2px; }
+.note span + span { color: var(--text-2); }
+
+/* The ledger */
+.ed { --fs: 13.5px; --lh: 26px; --step: 22px; --ans: 86px; border: 1px solid var(--line); border-radius: 12px; padding: 8px 10px 10px 12px; max-height: 470px; overflow-y: auto; scrollbar-width: thin; }
+.ed.sans { --fs: 14px; }
+.ln { display: grid; grid-template-columns: 1fr var(--ans); column-gap: 8px; position: relative; }
+.tx { font-family: var(--mono); font-size: var(--fs); line-height: var(--lh); padding-left: calc(var(--d) * var(--step) + 14px); position: relative; overflow-wrap: anywhere; }
+.ed.sans .tx { font-family: var(--sans); letter-spacing: -.005em; }
+.tx::before { content: ""; position: absolute; left: calc(var(--d) * var(--step) + 4px); top: calc(var(--lh) / 2 - 2px); width: 4px; height: 4px; border-radius: 50%; background: var(--faint); }
+.ln.head .tx { font-weight: 650; }
+.ln.blank { height: 14px; }
+.ln.blank .tx::before { display: none; }
+.ln.run .tx { color: var(--text); }
+.ln.run::after { content: ""; position: absolute; inset: 0 -6px; background: rgba(255,140,90,.11); border-radius: 7px; pointer-events: none; }
+.est { color: var(--faint); } .est b { color: var(--focus-b); font-weight: 400; }
+.tag { color: var(--tag); background: rgba(201,166,255,.11); border-radius: 4px; padding: 0 2px; }
+.path { color: var(--link); }
+.an { font-size: 12px; text-align: right; line-height: var(--lh); color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
+.an.hot { color: var(--focus-b); font-weight: 600; }
+.an.q { color: var(--muted); }
+.guide { position: absolute; width: 1px; background: rgba(255,240,220,.09); }
+/* 2: answers only where there's an answer */
+.ed.free .ln.noans { grid-template-columns: 1fr; }
+.ed.free .ln.noans .an { display: none; }
+/* 3: shallow indent */
+.ed.shallow { --step: 12px; }
+
+.zoomhead { padding: 0 0 6px 2px; border-bottom: 1px solid var(--line); margin-bottom: 6px; }
+.zcrumb { color: var(--muted); font-size: 11.5px; display: flex; justify-content: space-between; gap: 8px; }
+.zcrumb button { color: var(--link); font-size: 11.5px; }
+.ztitle { display: flex; justify-content: space-between; align-items: baseline; font-family: var(--mono); font-weight: 650; font-size: 15px; margin-top: 2px; }
+.ed.sans .ztitle { font-family: var(--sans); }
+.ztitle .an { font-family: var(--sans); font-weight: 600; }
+
+.foot { display: flex; align-items: baseline; gap: 8px; padding: 2px 4px 0; }
+.foot b { font-size: 17px; font-weight: 650; }
+.foot span { color: var(--muted); font-size: 12px; }
+</style>
+</head>
+<body>
+<h1>Menu bar panel: room for the text</h1>
+<p class="lede">The same page in each panel, 360px wide like the real one, running "Intentional confirmed start…". Read a deep line like "with nudge indicators…" to compare. In <b>A</b>, "Whole page" switches between the running branch and the full page. Not built yet; this is a throwaway mockup.</p>
+
+<div class="row" id="row"></div>
+
+<script>
+// One page, as an outline: [depth, text, answer, flags]
+const PAGE = [
+  [0, 'Development', '7 pomodoros left', 'head'],
+  [1, 'Functionality', '5 left', 'head'],
+  [2, 'Intentional confirmed start with nudge indicators to so when work would be done by in plans - <span class="est"><b>1</b> p</span>', '11:18', 'run'],
+  [2, 'markdown support <span class="tag">#wip</span>', ''],
+  [3, 'codeblocks with copy', ''],
+  [3, 'dash to bullets and headings', ''],
+  [3, 'links', ''],
+  [2, 'menu bar panel needs more room for wrapped lines - <span class="est"><b>2</b> p</span>', '0/2'],
+  [1, '? left', '7 pomodoros', 'q'],
+  [0, '', '', 'blank'],
+  [0, 'Website - <span class="est"><b>1</b> p</span>', '0/1'],
+  [0, 'Marketing plan - <span class="est"><b>2</b> p</span>', '0/2'],
+  [1, 'pricing strategy - <span class="est"><b>1</b> p</span>', '0/1'],
+  [2, '<span class="path">docs/handoff/12-launch.md</span>', ''],
+  [1, 'hacker news launch - <span class="est"><b>1</b> p</span>', '0/1'],
+];
+const BRANCH = { from: 2, to: 7, crumb: 'Tempo Timer › Development', title: 'Functionality', ans: '5 left' };
+
+const ring = '<svg class="ring" viewBox="0 0 50 50"><circle cx="25" cy="25" r="21" fill="none" stroke="rgba(255,246,232,.09)" stroke-width="4"/><circle cx="25" cy="25" r="21" fill="none" stroke="#ffb35c" stroke-width="4" stroke-linecap="round" stroke-dasharray="132" stroke-dashoffset="58" transform="rotate(-90 25 25)"/></svg>';
+
+function card(fixed) {
+  return fixed
+    ? `<div class="card two">${ring}<div class="cbody"><div class="clabel">POMODORO · 1 OF 7</div><div class="ctitle">Intentional confirmed start with nudge indicators to so when work would be done by in plans</div><div class="ctime"><b>11:18</b> left · until 3:58</div></div><div class="cbtns"><button class="cb">✓</button><button class="cb go">❚❚</button></div></div>`
+    : `<div class="card">${ring}<div class="cbody"><div class="clabel">POMODORO</div><div class="ccrumb">Development › Functionality</div><div class="ctitle">Intentional confirmed start with nudge indicators</div><div class="ctime"><b>11:18</b> left · Tempo Timer</div></div><div class="cbtns"><button class="cb">✓</button><button class="cb go">❚❚</button><button class="cb">▸|</button></div></div>`;
+}
+
+function lines(rows, shift) {
+  return rows.map(([d, t, a, f = '']) => {
+    const cls = ['ln', f, a ? '' : 'noans'].join(' ');
+    const an = `<div class="an ${f === 'run' || f === 'q' ? 'hot' : ''}">${a}</div>`;
+    return `<div class="${cls}" style="--d:${d - shift}"><div class="tx">${t}</div>${an}</div>`;
+  }).join('');
+}
+
+function editor(mods, follow) {
+  if (follow) {
+    const rows = PAGE.slice(BRANCH.from, BRANCH.to + 1);
+    return `<div class="ed ${mods}" data-follow="1"><div class="zoomhead"><div class="zcrumb"><span>${BRANCH.crumb}</span><button data-toggle>Whole page</button></div><div class="ztitle"><span>${BRANCH.title}</span><span class="an">${BRANCH.ans}</span></div></div>${lines(rows, 2)}</div>`;
+  }
+  return `<div class="ed ${mods}">${lines(PAGE, 0)}</div>`;
+}
+
+const VARIANTS = [
+  { name: 'Now', desc: 'Indentation in a monospace font and an answer column on every row leave about 200px for deep lines.', card: false, mods: '' },
+  { name: 'A · Follows the run', rec: 'recommended', desc: 'Shows just the running branch, moved to the left edge. Answers only where there is one. The card gives the task name two lines and drops the page name.', card: true, mods: 'free', follow: true },
+  { name: 'B · Whole page, freed up', desc: 'Whole page as now, but answers only where there is one and a shallower indent (12px a level).', card: true, mods: 'free shallow' },
+  { name: 'C · B in a proportional font', desc: 'B, plus the panel always uses the system font, even when the main editor is monospace.', card: true, mods: 'free shallow sans' },
+  { name: 'D · Just wider', desc: 'Today\'s panel at 420px. Simple, but deep lines still wrap early.', card: false, mods: '', wide: true },
+];
+
+const row = document.getElementById('row');
+row.innerHTML = VARIANTS.map((v, i) => `
+  <div class="col">
+    <h2>${v.name}${v.rec ? `<span class="rec">${v.rec}</span>` : ''}</h2>
+    <p>${v.desc}</p>
+    <div class="pop ${v.wide ? 'wide' : ''}" data-i="${i}">
+      <div class="tabs"><span class="tab">Today</span><span class="tab on">Tempo Timer</span><span class="tab">PO</span><span class="tab">Fun</span><span class="tab">Ex</span></div>
+      ${card(v.card)}
+      <div class="note"><span>Then a short break · 5 min</span><span>+5 min &nbsp; Show</span></div>
+      <div class="edhost">${editor(v.mods, v.follow)}</div>
+      <div class="foot"><b>11 / 21</b><span>pomodoros · 4h 10m of focus left</span></div>
+    </div>
+  </div>`).join('');
+
+row.addEventListener('click', (e) => {
+  const b = e.target.closest('[data-toggle]'); if (!b) return;
+  const host = b.closest('.edhost'), v = VARIANTS[b.closest('.pop').dataset.i];
+  const following = !!host.querySelector('[data-follow]');
+  host.innerHTML = editor(v.mods, !following);
+  if (following) {
+    const ed = host.querySelector('.ed');
+    ed.insertAdjacentHTML('afterbegin', '<div class="zoomhead"><div class="zcrumb"><span>Tempo Timer</span><button data-toggle>Just this branch</button></div></div>');
+    ed.querySelector('.ln.run').scrollIntoView({ block: 'center' });
+  }
+});
+</script>
+</body>
+</html>

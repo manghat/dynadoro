@@ -2607,8 +2607,15 @@ Marketing and planning - 3
       if (TIMER_CMDS.has(c)) return timerCommand(c);
       if (c === 'tick') { advance(); return; }
       if (c === 'settings') return openSettings();
+      if (c === 'keys') return openKeys();
       if (c === 'newPlan' || c === 'newProject') return newDoc(c === 'newPlan' ? 'plan' : 'project');
-      if (c === 'popShown') { renderAll(); if (popEd) popEd.focusEnd(); return; }
+      // The panel opens on the running line (caret at its end), or at the end of the page when nothing runs on it.
+      if (c === 'popShown') {
+        renderAll(); if (!popEd) return;
+        const r = S.run, d = curDoc(), f = r && isActive(r) && r.docId === d.id ? runTaskLine(r, d) : -1;
+        if (f >= 0 && popEd.view && !popEd.view.empty && popEd.view.vis.includes(f)) popEd.focusLine(f); else popEd.focusEnd();
+        return;
+      }
       if (c === 'exportPage') return exportPage(curDoc());
       if (c === 'exportAll') return exportAll();
       if (c === 'reveal') return revealPage();
@@ -2858,6 +2865,8 @@ Marketing and planning - 3
     const ans = host.querySelector('.lg-ans'), bands = host.querySelector('.lg-bands'), textEl = host.querySelector('.lg-text'), caretEl = host.querySelector('.lg-caret');
     let shown = [], lastAns = '', lastBands = '', lastGut = '', lastPath = '', lastTitle = '', lastSum = '', caret = -1, sig = '', hoverLine = -1;
     let prevDone = null; const glow = new Map();
+    // One column of indentation (a leading tab of the view): 0.8em, less in the menu bar panel (--ind-k).
+    const colW = () => { const cs = getComputedStyle(ce); return parseFloat(cs.fontSize) * (parseFloat(cs.getPropertyValue('--ind-k')) || 0.8); };
     const doc = () => docById(ed.docId);
     // The main window's page shows only what a search found (searchOnly); other editors show the page as it is.
     // Hiding done lines leaves a line that has just been checked for a moment, then settles it away (doneSettle).
@@ -3094,8 +3103,14 @@ Marketing and planning - 3
       const v = ed.view, rows = ledgerRows(d), lines = ce.children, folded = d.folded || {};
       const outlined = host.classList.contains('outlined');
       // A line's text starts after its indentation, which is padding of a fixed width per level (0.8em a column).
-      const col = parseFloat(getComputedStyle(ce).fontSize) * 0.8;
+      const col = colW();
       let a = '', b = '', g = '';
+      // The menu bar panel lays its answers over the page: only lines with one stop short of them (data-a).
+      // Marked before anything is measured, since it changes where lines wrap.
+      if (opts.overlayAns) for (let k = 0; k < lines.length; k++) {
+        const r = rows[v.empty ? -1 : v.vis[k]], want = !!(r && r.html);
+        if (lines[k].hasAttribute('data-a') !== want) lines[k].toggleAttribute('data-a', want);
+      }
       for (let k = 0; k < lines.length; k++) {
         const el = lines[k], f = v.empty ? -1 : v.vis[k], r = rows[f], top = el.offsetTop, l = L[f];
         if (r && r.html) a += `<div class="ans-row ${r.cls || ''}${v.only && el.classList.contains('ln-ctx') ? ' ans-ctx' : ''}" data-i="${k}" style="top:${top}px">${r.html}</div>`;
@@ -3751,7 +3766,6 @@ Marketing and planning - 3
     textEl.append(gripZone, grip, dropEl);
     let drag = null;
     const canDrag = () => !!ed.view && !ed.view.empty && !composing;
-    const colW = () => parseFloat(getComputedStyle(ce).fontSize) * 0.8;
     function placeGrip() {
       const v = ed.view, k = hoverLine, el = k >= 0 && ce.children[k], d = doc();
       const l = el && d && canDrag() ? parseLines(d.text, d.kind)[v.vis[k]] : null;
@@ -4235,7 +4249,7 @@ Marketing and planning - 3
   }
 
   const homeEd = IS_POP ? null : makeLedger($('#ledger'), curDoc, { find: true });
-  const popEd = IS_POP ? makeLedger($('#popEditor'), curDoc, { compact: true }) : null;
+  const popEd = IS_POP ? makeLedger($('#popEditor'), curDoc, { compact: true, overlayAns: true }) : null;
   // ⌘↵ follows the caret only when you put it there (a click, typing, an arrow). Where Dynadoro put it (the window
   // opening at the end of the page, ⌘T on the running line) doesn't count: then ⌘↵ starts or carries on as before.
   [homeEd, popEd].forEach((ed) => {
@@ -5191,8 +5205,8 @@ Marketing and planning - 3
       else { const n = nextTask(doc, r.lastKey, r.scope); next = n ? `Then <b>${esc(n.title)}</b>` : 'Then you are all done'; }
       return `${notes}<div class="pn ${seg.isBreak ? 'b' : ''}${w ? ' won' : ''}">
           <div class="pn-ring"><svg viewBox="0 0 52 52"><circle class="pn-track" cx="26" cy="26" r="22"/><circle class="pn-prog" data-live="pnring" cx="26" cy="26" r="22" stroke-dasharray="${C}" stroke-dashoffset="${C * fracDone()}"/></svg></div>
-          <div style="min-width:0"><div class="pn-eyebrow">${eyebrow}</div>${seg.path && seg.path.length ? `<div class="pn-path">${esc(seg.path.join(' › '))}</div>` : ''}<div class="pn-title">${w ? w.title : esc(seg.title)}</div>
-            <div class="pn-time">${r.phase === 'paused' ? 'Paused · ' : ''}<b data-live="clock">${fmtClock(remainingMs())}</b> left${doc ? ` · ${esc(docName(doc))}` : ''}</div></div>
+          <div style="min-width:0"><div class="pn-eyebrow">${eyebrow}</div><div class="pn-title" title="${esc([...(seg.path || []), seg.title].join(' › '))}">${w ? w.title : esc(seg.title)}</div>
+            <div class="pn-time">${r.phase === 'paused' ? 'Paused · ' : ''}<b data-live="clock">${fmtClock(remainingMs())}</b> left${r.phase === 'paused' ? '' : ` · until ${timeParts(Date.now() + remainingMs()).clock}`}</div></div>
           <div class="pn-ctl">${seg.isBreak ? '' : `<button class="pn-done${last ? ' hot' : ''}" data-act="doneRun" aria-label="Done" title="Done  ⌘D">${ICON.checkS}</button>`}<button class="main" data-act="toggle" aria-label="${r.phase === 'running' ? 'Pause' : 'Resume'}">${r.phase === 'running' ? ICON.pauseS : ICON.playS}</button><button data-act="skip" aria-label="Finish block" title="Finish block">${ICON.skipS}</button></div>
         </div>
         <div class="pn-sub"><span>${next}</span><span class="links">${w ? `${w.secondary ? `<button class="link-btn" data-act="${w.secondary.act}">${w.secondary.label}</button>` : ''}${w.primary ? `<button class="link-btn pn-spend" data-act="wonNext">${w.primary.short}</button>` : ''}` : ''}<button class="link-btn" data-act="add5" title="Add 5 minutes  ⌥⌘=">+5 min</button><button class="link-btn" data-act="openFocus" title="Show the running line in the window  ⌘T">Show</button></span></div>`;
@@ -5325,7 +5339,8 @@ Marketing and planning - 3
       const sub = x.id === 'hideDone' && hidden ? `${hidden} hidden on ${esc(docName(d))}` : x.sub;
       return `<button type="button" class="vm-item" role="menuitemcheckbox" aria-checked="${x.on()}" data-view="${x.id}"><span class="vm-text"><span class="vm-name">${x.name}</span><span class="vm-sub">${sub}</span></span><kbd>${x.key}</kbd><span class="vm-sw" aria-hidden="true"></span></button>`;
     }).join('')}`;
-    if (html !== lastView) { m.innerHTML = html; lastView = html; }
+    const all = `${html}<div class="vm-sep"></div><button type="button" class="vm-item vm-link" role="menuitem" data-keys><span class="vm-text"><span class="vm-name">Keyboard shortcuts</span></span><kbd>⌘/</kbd></button>`;
+    if (all !== lastView) { m.innerHTML = all; lastView = all; }
     const any = VIEW_ITEMS.some((x) => x.on());
     $('#viewBtn').classList.toggle('lit', any);
   }
@@ -5341,6 +5356,7 @@ Marketing and planning - 3
   }
   if (!IS_POP && $('#viewMenu')) {
     $('#viewMenu').addEventListener('click', (e) => {
+      if (e.target.closest('[data-keys]')) { closeViewMenu(); openKeys(); return; }
       const b = e.target.closest('[data-view]'); if (!b) return;
       const x = VIEW_ITEMS.find((v) => v.id === b.dataset.view); if (x) { x.act(); renderViewMenu(); }
     });
@@ -5349,6 +5365,46 @@ Marketing and planning - 3
       if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); const n = bs[(i + (e.key === 'ArrowDown' ? 1 : -1) + bs.length) % bs.length]; if (n) n.focus(); }
     });
     document.addEventListener('pointerdown', (e) => { if (viewOpen() && !e.target.closest('.view-wrap')) closeViewMenu(); }, true);
+  }
+
+  // ───────────────────────── Keyboard shortcuts ─────────────────────────
+  // Every key in one list (⌘/, Help → Keyboard Shortcuts, the View menu). Keep it in step with the handlers:
+  // timerKey, the ledger's keydown, the document keydown and the Mac menus in mac/main.swift.
+  const KEYS = [
+    ['Timer', [
+      ['⌘↵', 'Start the line under the caret'], ['⌘P', 'Pause or resume'], ['⌘D', 'Done: check off the running step'],
+      ['⌘]', 'Finish the block'], ['⌥⌘=', 'Add 5 minutes'], ['⌥⌘P', 'End the timer'],
+      ['⌘T', 'Go to the running line, or the question asking you'], ['⇧⌘M', 'Mini timer'], ['⌃⌥Space', 'Menu bar panel, from anywhere'],
+    ]],
+    ['When a line asks "done?"', [['⌘T', 'Go to the question'], ['Y', 'Done'], ['+', 'Not yet: one more'], ['Esc', 'Later'], ['← →', 'Between the answers'], ['⇧⌘↵', 'Done, on its line']]],
+    ['Writing', [
+      ['Tab', 'Indent, or " - " after a name'], ['⇧Tab', 'Outdent'], ['⌥⇧↑ ↓', 'Move the line and what is under it'], ['⇧⌘↵', 'Check or uncheck the line'],
+      ['⌘B', 'Bold'], ['⌘I', 'Italic'], ['⌘E', 'Inline code'], ['⌘K', 'Link'], ['⌘Z  ⇧⌘Z', 'Undo, redo'],
+    ]],
+    ['Outline', [['⌘.', 'Open the line as its own page'], ['⇧⌘.', 'Up a level'], ['⌥-click a bullet', 'Fold or unfold']]],
+    ['Pages and moving around', [
+      ['⌘N', 'New plan'], ['⇧⌘N', 'New project'], ['⌘1 – ⌘9', 'Go to a page in the sidebar'], ['⌘[', 'Back'], ['⇧⌘]', 'Forward'],
+      ['⌘F', 'Find on this page'], ['⌥⌘F', 'Search every page'], ['⌘G  ⇧⌘G', 'Next or previous match'],
+    ]],
+    ['View', [
+      ['⌘\\  ⌃⌘S', 'Show or hide the sidebar'], ['⇧⌘F', 'Focus mode'], ['⇧⌘H', 'Hide done lines'], ['⌘+  ⌘-  ⌘0', 'Zoom in, out, actual size'],
+      ['⌘,', 'Settings'], ['⌘/', 'This list'],
+    ]],
+    ['Not typing', [['Space', 'Pause or resume'], ['F', 'Focus mode'], ['E or ↵', 'Back to writing'], ['Esc', 'Close search, a filter or focus mode, or go up a level']]],
+  ];
+  function openKeys() {
+    const dlg = $('#keysDlg'); if (!dlg) return;
+    if (dlg.open) { dlg.close(); return; }
+    const kbd = (k) => k.split(/\s{2,}/).map((x) => `<kbd>${esc(x)}</kbd>`).join(' ');
+    dlg.innerHTML = `<div class="keys-head"><h3 id="keysTitle">Keyboard shortcuts</h3><button type="button" class="icon-btn sm" data-keys-close aria-label="Close" title="Close  Esc"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+      <div class="keys-body" tabindex="-1">${KEYS.map(([h, rows]) => `<section class="keys-sec"><h4>${esc(h)}</h4>${rows.map(([k, what]) => `<div class="keys-row"><span>${esc(what)}</span><span class="keys-k">${kbd(k)}</span></div>`).join('')}</section>`).join('')}</div>`;
+    dlg.showModal();
+    const body = dlg.querySelector('.keys-body'); body.scrollTop = 0; body.focus({ preventScroll: true }); // arrows scroll it
+  }
+  if (!IS_POP && $('#keysDlg')) {
+    const dlg = $('#keysDlg');
+    // A click on the backdrop (outside the box) or the close button closes it; the caret goes back where it was.
+    dlg.addEventListener('click', (e) => { if (e.target === dlg || e.target.closest('[data-keys-close]')) dlg.close(); });
   }
 
   // Settings is a page of its own in the main window (the menu bar panel asks the window to show it).
@@ -5706,6 +5762,9 @@ Marketing and planning - 3
   document.addEventListener('keydown', (e) => {
     const mod = e.metaKey || e.ctrlKey;
     const t = e.target, typing = t.tagName === 'TEXTAREA' || t.tagName === 'INPUT' || t.isContentEditable;
+    // ⌘/ shows every key (the panel asks the window to). With the list open, Esc is the list's own (it closes).
+    if (mod && !e.altKey && (e.code === 'Slash' || e.key === '/')) { e.preventDefault(); if (IS_POP) native({ type: 'showKeys' }); else openKeys(); return; }
+    if (!IS_POP && $('#keysDlg').open) return;
     // The View menu: Esc closes it. On the Settings page Esc goes back (other keys work as anywhere).
     if (e.key === 'Escape' && viewOpen()) { e.preventDefault(); closeViewMenu(true); return; }
     if (e.key === 'Escape' && settingsOn && !IS_POP && !(t.closest && t.closest('.tg-row'))) { e.preventDefault(); closeSettings(); return; }
