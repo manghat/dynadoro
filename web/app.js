@@ -42,6 +42,8 @@ Marketing and planning - 3
     theme: 'dark', edSpacing: 'regular', edTrack: 0,
     // The menu bar panel: 'glass' lets the desktop through (macOS vibrancy), 'solid' is opaque like the window.
     popStyle: 'glass',
+    // The face that shows on your screen while a block runs (Mac app; mac/Companion.swift).
+    pal: true,
     // The shell: the sidebar folded into its rail (⌘\), and focus mode (⇧⌘F) dimming all but the running step.
     sideHidden: false, focusMode: false,
     // Hide done (⇧⌘H): done lines leave the page, as Dynalist hides checked items. View state, every page.
@@ -286,6 +288,14 @@ Marketing and planning - 3
   // Break words (`coffee - 10`) are a rest block on any page, so their bare number is minutes everywhere (`brk`).
   const defaultUnit = (kind, brk) => (brk || kind === 'plan' ? 'm' : 'p');
   const unitOf = (u, kind, brk) => { u = (u || '').toLowerCase(); return !u ? defaultUnit(kind, brk) : /^h/.test(u) ? 'h' : /^m/.test(u) ? 'm' : 'p'; };
+  // The next value up or down on a line's number when it's dragged (Grab a number): fives for minutes (ones under five, or
+  // with ⇧), half hours, whole pomodoros. An odd number goes to the nearest one on that scale first.
+  const NUM_MAX = { m: 480, h: 12, p: 40 };
+  function stepNumber(v, unit, dir, fine) {
+    const s = unit === 'p' ? 1 : unit === 'h' ? (fine ? 0.25 : 0.5) : fine || v < 5 || (v === 5 && dir < 0) ? 1 : 5, min = unit === 'h' ? s : 1;
+    const n = dir > 0 ? Math.floor(v / s + 1e-6) * s + s : Math.ceil(v / s - 1e-6) * s - s, max = Math.max(v, NUM_MAX[unit]);
+    return Math.round(Math.max(Math.min(v, min), Math.min(max, n)) * 100) / 100;
+  }
   // n pomodoros back to back: focus, short break, focus … (a long break every `longEvery`, counted from `from`).
   function pomoSegs(n, from = 0) {
     const { pomo, short, long, longEvery } = S.settings, out = [];
@@ -937,9 +947,9 @@ Marketing and planning - 3
     const est = estimate ? ` hl-est${estimate === 'over' ? ' over' : ''}` : '';
     return `<span class="${cls}">${pre}${numHTML(m[2], kind, est, brk)}</span>`;
   }
-  // A line in a code block: plain text in the code font. Fences stay visible, quietly, so the block is easy to edit.
+  // A line in a code block: plain text in the code font. Its ``` marks show (quietly) only while the caret is in the block.
   function codeHTML(raw, l) {
-    const cl = (t) => (t ? `<span class="md-cl">${esc(t)}</span>` : ''), mk = (t) => (t ? `<span class="md-fence">${esc(t)}</span>` : '');
+    const cl = (t) => (t ? `<span class="md-cl">${esc(t)}</span>` : ''), mk = (t) => (t ? `<span class="md-fence${l.code ? ' beside' : ''}">${esc(t)}</span>` : '');
     if (l.fence === 'body') return cl(raw);
     if (!l.code) return mk(raw);
     // Text beside the marks: only the marks are quiet.
@@ -1766,6 +1776,89 @@ Marketing and planning - 3
     $('#pgReveal').disabled = !S.onDisk;
   }
 
+  // ─── A page as a link (docs/PRODUCT.md) ───
+  // The whole page is packed into the part of the address after `#`, which browsers never send to a server: nothing is
+  // uploaded and there's nothing to look after. The link opens the browser version (or, from there, the Mac app) with the
+  // page ready to start. `1` is deflated, `0` plain (WebKit before 16.4 can't deflate).
+  const SHARE_AT = 'https://dynadoro.app/app/', SHARE_MAX = 200000;
+  const b64url = (u) => { let s = ''; for (let i = 0; i < u.length; i += 8192) s += String.fromCharCode(...u.subarray(i, i + 8192)); return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); };
+  const unb64url = (s) => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0));
+  // Reads a stream to the end, giving up past SHARE_MAX bytes (a link can claim to unpack to anything).
+  async function drain(stream) {
+    const rd = stream.getReader(), out = []; let n = 0;
+    for (;;) { const { done, value } = await rd.read(); if (done) break; n += value.length; if (n > SHARE_MAX) { rd.cancel(); throw new Error('too long'); } out.push(value); }
+    const all = new Uint8Array(n); let i = 0; out.forEach((x) => { all.set(x, i); i += x.length; }); return all;
+  }
+  // What you send is the plan, not your day: ticks come off, so it starts from the top.
+  function shareText(d) {
+    const L = parseLines(d.text, d.kind);
+    return d.text.split('\n').map((raw, i) => {
+      if (L[i] && L[i].type === 'code') return raw;
+      const [, lead, body] = raw.match(/^([ \t]*)([\s\S]*)$/);
+      return lead + (MD_BOX_RE.test(body) ? body.replace(/\[[xX]\]/, '[ ]') : body.replace(DONE_RE, ''));
+    }).join('\n');
+  }
+  async function packPage(d) {
+    const raw = new TextEncoder().encode(JSON.stringify([d.kind === 'plan' ? 'plan' : 'project', d.name || '', shareText(d)]));
+    if (raw.length > SHARE_MAX) throw new Error('too long');
+    return typeof CompressionStream === 'function' ? '1' + b64url(await drain(new Blob([raw]).stream().pipeThrough(new CompressionStream('deflate-raw')))) : '0' + b64url(raw);
+  }
+  async function unpackPage(code) {
+    if (!/^[01][\w-]+$/.test(code) || code.length > SHARE_MAX * 1.4) throw new Error('not a page');
+    let u = unb64url(code.slice(1));
+    if (code[0] === '1') u = await drain(new Blob([u]).stream().pipeThrough(new DecompressionStream('deflate-raw')));
+    const [kind, name, text] = JSON.parse(new TextDecoder().decode(u));
+    if (typeof text !== 'string' || typeof name !== 'string') throw new Error('not a page');
+    const clean = (s) => s.replace(/\r\n?/g, '\n').replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g, '');
+    return { kind: kind === 'project' ? 'project' : 'plan', name: clean(name).replace(/\n/g, ' ').slice(0, 60), text: clean(text) };
+  }
+  async function copyLink(d) {
+    if (!d) return;
+    if (!d.text.trim()) return sayNote('There’s nothing on this page to send yet.');
+    const link = packPage(d).then((c) => `${SHARE_AT}#p=${c}`);
+    try {
+      if (isNative) native({ type: 'copy', text: await link });
+      else {
+        // Safari only lets a click write to the clipboard if the write starts right away, so it gets a promise.
+        try { await navigator.clipboard.write([new ClipboardItem({ 'text/plain': link.then((t) => new Blob([t], { type: 'text/plain' })) })]); }
+        catch (e) { copyText(await link); }
+      }
+      const n = (await link).length;
+      sayNote(n > 4000 ? 'Link copied. It’s a long one, so some chat apps may cut it short.' : 'Link copied. The whole page is in it.');
+    } catch (e) { sayNote('This page is too long for a link. Export it instead.'); }
+  }
+  // A link was opened: its page joins yours and opens. The same page twice is still one page.
+  async function openShared(code) {
+    if (IS_POP) return;
+    let p; try { p = await unpackPage(code); } catch (e) { return sayNote('That link doesn’t open. It may have been cut short.', null, null, 7000); }
+    let d = S.docs.find((x) => x.kind === p.kind && x.name === p.name && x.text === p.text);
+    if (!d) { d = blankDoc(p.kind, p.name, p.text); S.docs.push(d); }
+    S.current = d.id; settingsOn = false; tagView = null; find = null;
+    commit(); homeEd.ta.blur(); scrollTo(0, 0);
+    const mac = !isNative && /Mac/.test(navigator.platform || '') && !navigator.maxTouchPoints;
+    sayNote(`Someone sent you ${p.name ? `“${p.name}”` : 'a page'}. It’s yours now.`, mac ? 'Open in the Mac app' : null, () => { location.href = `dynadoro://open?p=${code}`; }, 12000);
+  }
+  function routeShared() {
+    const m = location.hash.match(/^#p=(.+)$/); if (!m || isNative) return;
+    history.replaceState(null, '', location.pathname + location.search); // a reload doesn't open it again
+    openShared(m[1]);
+  }
+  // A passing note at the foot of the window, with at most one button.
+  let noteT = 0;
+  // Above whatever is asking something at the foot of the window (a question, "take 5 min off instead"), never over its buttons.
+  function placeNote() {
+    const el = $('#note'); if (!el) return;
+    let up = 24;
+    ['#pageEnd', '#toast'].forEach((q) => { const x = $(q), b = x && x.childElementCount ? x.getBoundingClientRect() : null; if (b && b.height && b.top < innerHeight && b.bottom > innerHeight - 24 - el.offsetHeight) up = Math.max(up, Math.min(innerHeight * 0.6, innerHeight - b.top + 10)); });
+    el.style.bottom = `${Math.round(up)}px`;
+  }
+  function sayNote(text, label, fn, ms = 3200) {
+    let el = $('#note'); if (!el) { el = document.createElement('div'); el.id = 'note'; el.className = 'toast'; el.setAttribute('role', 'status'); document.body.append(el); }
+    el.innerHTML = `<div class="note-in"><span>${esc(text)}</span>${label ? `<button type="button" class="link-btn">${esc(label)}</button>` : ''}</div>`;
+    const b = el.querySelector('button'); if (b) b.onclick = () => { el.classList.remove('on'); fn(); };
+    placeNote(); requestAnimationFrame(() => el.classList.add('on')); clearTimeout(noteT); noteT = setTimeout(() => el.classList.remove('on'), ms);
+  }
+
   // ───────────────────────── Projects ─────────────────────────
   // "+" next to a task's dots plans one more pomodoro: the number in the text goes up,
   // so the text stays the single source of truth.
@@ -2551,7 +2644,7 @@ Marketing and planning - 3
       title: seg ? seg.title : '', isBreak: !!(seg && seg.isBreak),
       remaining: remainingMs(), total: active ? segTotal() : 0,
       timeline: timeline(),
-      settings: { sound: st.sound, ambience: st.ambience, volume: st.volume, warn: st.warn, barStyle: st.barStyle, barTitle: st.barTitle, autoUpdate: st.autoUpdate, popStyle: st.popStyle || 'glass' },
+      settings: { sound: st.sound, ambience: st.ambience, volume: st.volume, warn: st.warn, barStyle: st.barStyle, barTitle: st.barTitle, autoUpdate: st.autoUpdate, popStyle: st.popStyle || 'glass', pal: st.pal !== false },
     });
   }
 
@@ -2618,6 +2711,8 @@ Marketing and planning - 3
       }
       if (c === 'exportPage') return exportPage(curDoc());
       if (c === 'exportAll') return exportAll();
+      if (c === 'copyLink') return copyLink(curDoc());
+      if (c === 'palOn' || c === 'palOff') { setSetting('pal', c === 'palOn'); const b = $('#sPal'); if (b) b.checked = S.settings.pal; return; }
       if (c === 'reveal') return revealPage();
       // Edit → Find (the page usually handles the keys itself first).
       if (c === 'find' || c === 'findAll') return openFind(c === 'findAll');
@@ -2630,6 +2725,7 @@ Marketing and planning - 3
     flush: writeNow,
     disk: diskMsg,
     importFiles,
+    openShared,
     update(info) { UPD = info; renderUpdate(); if (!IS_POP) renderSide(); },
     pip(on) {
       document.body.classList.toggle('pip', !!on);
@@ -2664,6 +2760,19 @@ Marketing and planning - 3
     if (id === 'off') return;
     if (isNative) native({ type: 'preview', file: `${id}-focus` }); else playFile(`${id}-focus`);
     $$(`[data-snd="${id}"]`).forEach((el) => { el.classList.add('playing'); setTimeout(() => el.classList.remove('playing'), 2600); });
+  }
+  // One notch of the number dial: a tick you can feel on a Mac's trackpad, and barely hear.
+  let tickCtx = null;
+  function dialTick() {
+    native({ type: 'haptic' });
+    if (S.settings.sound === 'off' || !S.settings.volume) return;
+    try {
+      tickCtx = tickCtx || new (window.AudioContext || window.webkitAudioContext)(); if (tickCtx.state === 'suspended') tickCtx.resume();
+      const o = tickCtx.createOscillator(), g = tickCtx.createGain(), t = tickCtx.currentTime; o.type = 'triangle';
+      o.frequency.setValueAtTime(1900, t); o.frequency.exponentialRampToValueAtTime(900, t + 0.02);
+      g.gain.setValueAtTime(0.05 * (S.settings.volume / 100), t); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.025);
+      o.connect(g).connect(tickCtx.destination); o.start(t); o.stop(t + 0.03);
+    } catch (e) {}
   }
   let amb = null, ambName = '', ambPreviewUntil = 0;
   function previewAmb(id) {
@@ -2839,7 +2948,7 @@ Marketing and planning - 3
     // The page itself is editable: one div per view line, its indentation drawn as padding so a wrapped line hangs
     // under its own text. The text lives in a model (`val`: the view, leading indentation as tabs, as projectView makes
     // it); the browser never edits the DOM (beforeinput is cancelled) except while composing (IME, dictation).
-    host.innerHTML = `<div class="lg-bands" aria-hidden="true"></div>
+    host.innerHTML = `<div class="lg-bands" aria-hidden="true"></div><div class="lg-fx" aria-hidden="true"></div>
       <div class="lg-text"><div class="lg-mirror" contenteditable="true" role="textbox" aria-multiline="true" aria-label="Plan text" spellcheck="false" autocorrect="off" autocapitalize="off" translate="no"></div><div class="lg-gut"></div><div class="lg-caret" aria-hidden="true"></div></div>
       <div class="lg-ans"></div>`;
     // Above the page when zoomed: breadcrumbs, then the zoomed line as an editable heading with its total.
@@ -2862,7 +2971,7 @@ Marketing and planning - 3
     zTitle.setAttribute('contenteditable', 'plaintext-only');
     if (!zTitle.isContentEditable) zTitle.setAttribute('contenteditable', 'true');
     const ce = host.querySelector('.lg-mirror'), gut = host.querySelector('.lg-gut');
-    const ans = host.querySelector('.lg-ans'), bands = host.querySelector('.lg-bands'), textEl = host.querySelector('.lg-text'), caretEl = host.querySelector('.lg-caret');
+    const ans = host.querySelector('.lg-ans'), bands = host.querySelector('.lg-bands'), textEl = host.querySelector('.lg-text'), caretEl = host.querySelector('.lg-caret'), fxEl = host.querySelector('.lg-fx');
     let shown = [], lastAns = '', lastBands = '', lastGut = '', lastPath = '', lastTitle = '', lastSum = '', caret = -1, sig = '', hoverLine = -1;
     let prevDone = null; const glow = new Map();
     // One column of indentation (a leading tab of the view): 0.8em, less in the menu bar panel (--ind-k).
@@ -2948,6 +3057,11 @@ Marketing and planning - 3
           const r = document.createRange();
           toks.forEach((el) => { r.setStart(line, 0); r.setEndBefore(el); const a = r.toString().length; if (c >= a && c <= a + el.textContent.length) els.push(el); });
         }
+        // Anywhere in a code block shows both its fences.
+        if (line && line.classList.contains('ln-code')) {
+          let a = k; while (a > 0 && !ce.children[a].classList.contains('ln-code-open')) a--;
+          for (let j = a; j < ce.children.length && ce.children[j].classList.contains('ln-code') && (j === a || !ce.children[j].classList.contains('ln-code-open')); j++) els.push(...ce.children[j].querySelectorAll('.md-fence'));
+        }
       }
       if (els.length === openEls.length && els.every((x, i) => x === openEls[i])) return;
       openEls.forEach((x) => x.classList.remove('open'));
@@ -2962,7 +3076,7 @@ Marketing and planning - 3
         const d = getDoc(); if (!d) return;
         // Hiding done lines also depends on logged pomodoros (a branch with nothing left open is done).
         const s = `${d.text}\u0000${d.zoom || ''}\u0000${JSON.stringify(d.folded || {})}${S.settings.hideDone ? `\u0000${JSON.stringify(d.progress || {})}\u0000${(doneShown.get(d.id) || new Set()).size}` : ''}`;
-        if (d.id !== ed.docId) { ed.docId = d.id; prevDone = null; undoS = []; redoS = []; if (opts.find) filterSig = searchSig(); ed.reproject(false); }
+        if (d.id !== ed.docId) { ed.docId = d.id; prevDone = null; undoS = []; redoS = []; seenOutside = outsideEdits; if (opts.find) filterSig = searchSig(); ed.reproject(false); }
         else {
           // The page changed in this window but not by typing (split, +, a dot): ⌘Z can take that back too.
           // A change from outside (the other view, another app) starts the history afresh instead.
@@ -3011,6 +3125,8 @@ Marketing and planning - 3
         return true;
       },
       layout() { if (ed.view) paint(); },
+      fxTick() { fxTick(); },
+      fxWake(secs) { fxWake(secs); },
       // A line you arrived at (from a link, a tag or a backlink) glows once.
       flash(f) {
         const d = doc(), l = d && parseLines(d.text, d.kind)[f]; if (!l) return;
@@ -3144,11 +3260,14 @@ Marketing and planning - 3
       if (a !== lastAns) {
         // An answer focused from the keyboard (⌘T) keeps the focus when the column is redrawn under it.
         const fo = ans.contains(document.activeElement) && document.activeElement.dataset.aq ? document.activeElement : null;
+        const was = dial ? rowTexts() : null;
         ans.innerHTML = a; lastAns = a; mark(ans, 'caret', caretRow());
+        if (was) ripple(was);
         if (fo) { const n = ans.querySelector(`.aq-b[data-aq="${fo.dataset.aq}"][data-key="${CSS.escape(fo.dataset.key)}"]`) || ans.querySelector(`.aq[data-key="${CSS.escape(fo.dataset.key)}"] .aq-b`); if (n) n.focus({ preventScroll: true }); }
       }
       if (b !== lastBands) { bands.innerHTML = b; lastBands = b; }
       if (g !== lastGut) { gut.innerHTML = g; lastGut = g; mark(gut, 'hov', hoverFold()); }
+      placeFx(d, L, rows);
       renderTick();
     }
     // Breadcrumbs and the zoomed branch's name, above the page. The name is left alone while you edit it.
@@ -3575,7 +3694,7 @@ Marketing and planning - 3
       return -1;
     };
     const setHov = (k) => { if (k !== hoverLine) { hoverLine = k; mark(gut, 'hov', hoverFold()); placeGrip(); } };
-    host.addEventListener('mousemove', (e) => setHov(lineAtY(e.clientY)));
+    host.addEventListener('mousemove', (e) => { const k = lineAtY(e.clientY); setHov(k); if (fx && fx.k === k) fxWake(4); });
     host.addEventListener('mouseleave', () => setHov(-1));
     crumbs.addEventListener('click', (e) => {
       const z = e.target.closest('[data-zoom]'); if (!z) return;
@@ -3917,6 +4036,180 @@ Marketing and planning - 3
     grip.addEventListener('pointerdown', pickUp);
     grip.addEventListener('mousedown', (e) => e.preventDefault());
 
+    // ─── Lines that come alive (docs/PRODUCT.md): a word like "coffee" does something while its line runs. The words and
+    // the drawings are in fx.js; this decides when they move. It's lively for a moment when the block starts, when the
+    // pointer comes to the line, when you come back to the window and at the end. In between it rests: nothing loops,
+    // and what grows with the block (footprints, a garden) is redrawn about once a second. ───
+    let fx = null;
+    function placeFx(d, L, rows) {
+      const r = S.run, on = window.LineFX && ed.view && !ed.view.empty && isActive(r) && r.docId === d.id && !r.won && !r.held;
+      let k = -1, name = null;
+      if (on) k = ed.view.vis.findIndex((f) => rows[f] && /^now/.test(rows[f].band || ''));
+      const l = k >= 0 ? L[ed.view.vis[k]] : null;
+      // The break between two pomodoros of a step isn't the step.
+      if (l && !(segInfo().isBreak && !l.isBreak)) name = LineFX.find(`${l.title} ${l.note || ''}`);
+      const id = name ? `${name}|${l.key}|${r.kind === 'plan' ? r.index : ''}` : '';
+      if (fx && fx.id !== id) { const c = fx.c; cancelAnimationFrame(fx.raf); fx = null; c.classList.add('off'); setTimeout(() => c.remove(), 600); }
+      if (!name) return;
+      if (!fx) {
+        const c = document.createElement('canvas'); fxEl.append(c);
+        fx = { id, name, c, x: c.getContext('2d'), t: 0, e: 0, m: {}, raf: 0, until: 0, last: 0, sig: '' };
+        LineFX.theme(getComputedStyle(document.documentElement), document.documentElement.dataset.theme === 'light');
+        fxWake(12);
+      }
+      fx.k = k; fxSize();
+    }
+    function fxSize() {
+      const el = ce.children[fx.k]; if (!el) return;
+      const h = el.offsetHeight, over = Math.round(Math.min(40, h * 1.1)), w = fxEl.clientWidth, o = fxEl.getBoundingClientRect();
+      const row = ans.querySelector(`.ans-row[data-i="${fx.k}"]`), first = row && row.firstElementChild, rg = document.createRange(); rg.selectNodeContents(el);
+      const b = rg.getBoundingClientRect(), end = first ? first.getBoundingClientRect().left - o.left - 20 : w - 16;
+      const sig = [el.offsetTop, h, w, Math.round(b.left - o.left), Math.round(b.right - o.left), Math.round(end), window.devicePixelRatio].join();
+      if (sig === fx.sig) return; fx.sig = sig;
+      const dpr = window.devicePixelRatio || 1;
+      Object.assign(fx.c.style, { top: `${el.offsetTop - over}px`, height: `${h + over}px` });
+      fx.c.width = Math.round(w * dpr); fx.c.height = Math.round((h + over) * dpr); fx.dpr = dpr;
+      fx.g = { w, h, over, top: over, bot: over + h, mid: over + h / 2, x0: b.left - o.left, x1: b.right - o.left, end: Math.max(end, 60) };
+      fxDraw(0);
+    }
+    function fxWake(secs) {
+      if (!fx || reduceMotion() || !S.run || S.run.phase !== 'running') return;
+      fx.until = Math.max(fx.until, performance.now() + secs * 1000);
+      if (!fx.raf) { fx.last = performance.now(); fx.raf = requestAnimationFrame(fxFrame); }
+    }
+    function fxFrame(now) {
+      if (!fx) return;
+      const dt = Math.min(0.05, Math.max(0, (now - fx.last) / 1000)); fx.last = now; fx.t += dt;
+      const up = now < fx.until && S.run && S.run.phase === 'running';
+      fx.e = Math.max(0, Math.min(1, fx.e + (up ? dt / 0.8 : -dt / 1.6)));
+      fxDraw(dt);
+      fx.raf = up || fx.e > 0 ? requestAnimationFrame(fxFrame) : 0;
+    }
+    function fxDraw(dt) {
+      if (!fx || !fx.g || !isActive(S.run)) return;
+      const x = fx.x, g = fx.g; fx.drawn = Date.now();
+      x.setTransform(fx.dpr, 0, 0, fx.dpr, 0, 0); x.clearRect(0, 0, g.w, g.h + g.over);
+      g.left = remainingMs() / 1000;
+      LineFX.draw(fx.name, x, g, fracDone(), fx.t, fx.e, dt, fx.m, g.end - g.x1 > 120 ? 1 : 0.5);
+    }
+    // Called with the clock, four times a second.
+    function fxTick() {
+      if (!fx) return;
+      const left = remainingMs(); if (left <= 9000 || (left <= 60000 && left > 59000)) fxWake(9);
+      if (!fx.raf && Date.now() - (fx.drawn || 0) > 950) fxDraw(0);
+    }
+
+    // ─── Grab a number (docs/PRODUCT.md): press on a line's number and drag up or down; it turns like a dial, and every
+    // time after it follows. It types the number into the text, so the whole drag is one ⌘Z. A sideways drag selects text
+    // and a click puts the caret there, as before. ⇧ goes one minute at a time; Esc puts the number back. ───
+    const dialEl = document.createElement('div'); dialEl.className = 'lg-dial'; dialEl.setAttribute('aria-hidden', 'true'); textEl.append(dialEl);
+    const DIAL_STEP = 18; // px of travel per value
+    let dial = null, press = null;
+    ce.addEventListener('mousedown', (e) => {
+      if (dial) endDial();
+      const el = e.target.closest('.hl-num');
+      if (!el || e.button !== 0 || e.detail > 1 || e.shiftKey || e.altKey || e.metaKey || e.ctrlKey || e.defaultPrevented || composing || domVal !== val || !ed.view || ed.view.empty) return;
+      const ln = el.closest('.ln'), k = Array.prototype.indexOf.call(ce.children, ln), at = posAt(e.clientX, e.clientY); if (k < 0 || at == null) return;
+      const rg = document.createRange(); rg.setStart(ln, 0); rg.setEndBefore(el);
+      const m = el.textContent.match(/^(\d+(?:\.\d+)?)\s*(\p{L}*|🍅)/u); if (!m) return;
+      e.preventDefault(); ce.focus({ preventScroll: true }); setSel(at);
+      const d = doc(), l = parseLines(d.text, d.kind)[ed.view.vis[k]];
+      press = { el, k, at, x: e.clientX, y: e.clientY, col: leadAt(k) + rg.toString().length, num: m[1], unit: unitOf(m[2], d.kind, !!(l && l.isBreak)) };
+      addEventListener('mousemove', pressMove); addEventListener('mouseup', pressUp);
+    });
+    function pressEnd() { press = null; removeEventListener('mousemove', pressMove); removeEventListener('mouseup', pressUp); }
+    function pressUp() { pressEnd(); }
+    function pressMove(e) {
+      const p = press; if (!p) return; e.preventDefault();
+      const dx = e.clientX - p.x, dy = e.clientY - p.y;
+      if (!p.text) {
+        if (Math.hypot(dx, dy) < 4) return;
+        if (Math.abs(dy) > Math.abs(dx)) { pressEnd(); return startDial(p, e); }
+        p.text = true;
+      }
+      const to = posAt(e.clientX, e.clientY); if (to != null) setSel(p.at, to);
+    }
+    function startDial(p, e) {
+      const b = p.el.getBoundingClientRect(), o = textEl.getBoundingClientRect(), n = +p.num;
+      dial = { k: p.k, col: p.col, num: p.num, unit: p.unit, v: n, from: n, acc: 0, y: e.clientY, vy: 0, at: e.timeStamp, raf: 0, docId: ed.docId, line: val.slice(lineStart(p.k), lineEnd(p.k)), fine: e.shiftKey };
+      closeAc(); chip.classList.remove('on');
+      Object.assign(dialEl.style, { left: `${b.left - o.left}px`, top: `${b.top - o.top + b.height / 2}px`, minWidth: `${b.width}px` });
+      dialEl.classList.add('on'); host.classList.add('dialing'); document.body.classList.add('lg-dialing');
+      addEventListener('mousemove', dialMove); addEventListener('mouseup', dialUp); addEventListener('keydown', dialKey, true); addEventListener('blur', endDial);
+      drawDial();
+    }
+    function dialMove(e) {
+      if (!dial) return; e.preventDefault();
+      const dy = dial.y - e.clientY, dt = Math.max(1, e.timeStamp - dial.at);
+      dial.vy = dial.vy * 0.5 + (dy / dt) * 0.5; dial.y = e.clientY; dial.at = e.timeStamp; dial.fine = e.shiftKey;
+      turnDial(dy);
+    }
+    function turnDial(px) {
+      dial.acc += px;
+      while (dial && Math.abs(dial.acc) >= DIAL_STEP / 2 + 1) {
+        const dir = Math.sign(dial.acc), v = stepNumber(dial.v, dial.unit, dir, dial.fine);
+        if (v === dial.v) { dial.acc = dir * DIAL_STEP * 0.4; dial.vy = 0; break; } // the end of the dial
+        dial.acc -= dir * DIAL_STEP;
+        if (!setDial(v)) return endDial();
+        dialTick();
+      }
+      if (dial) drawDial();
+    }
+    // Types the new number over the old one. False when the line isn't the one that was grabbed any more.
+    function setDial(v) {
+      const d = doc(), ls = lineStart(dial.k); if (!d || d.id !== dial.docId || composing || val.slice(ls, lineEnd(dial.k)) !== dial.line) return false;
+      const a = ls + dial.col, t = String(v);
+      if (!dial.moved) { record('dial'); dial.moved = true; }
+      setVal(val.slice(0, a) + t + val.slice(a + dial.num.length));
+      dial.v = v; dial.num = t; dial.line = val.slice(lineStart(dial.k), lineEnd(dial.k));
+      s0 = s1 = lastEnd = a + t.length; back = false; selDirty = true;
+      commit(d); wantScroll = false;
+      return true;
+    }
+    // Let go: a flick keeps turning and slows down.
+    function dialUp() {
+      if (!dial) return;
+      removeEventListener('mousemove', dialMove); removeEventListener('mouseup', dialUp);
+      let v = performance.now() - dial.at > 70 || reduceMotion() ? 0 : Math.max(-1.6, Math.min(1.6, dial.vy)), last = performance.now();
+      const run = (now) => {
+        if (!dial) return;
+        const dt = Math.min(40, now - last); last = now; v *= Math.pow(0.994, dt);
+        if (Math.abs(v) > 0.05 && dial.vy) { turnDial(v * dt); if (dial) dial.raf = requestAnimationFrame(run); return; }
+        dial.acc *= Math.pow(0.98, dt); drawDial();
+        if (Math.abs(dial.acc) > 0.6) dial.raf = requestAnimationFrame(run); else endDial();
+      };
+      dial.raf = requestAnimationFrame(run);
+    }
+    function dialKey(e) {
+      if (/^(Shift|Meta|Alt|Control)$/.test(e.key)) return;
+      if (e.key !== 'Escape') return endDial();
+      e.preventDefault(); e.stopPropagation();
+      const moved = dial.moved; endDial(); if (moved) { undo(false); redoS = []; }
+    }
+    function endDial() {
+      if (!dial) return;
+      cancelAnimationFrame(dial.raf); dial = null;
+      removeEventListener('mousemove', dialMove); removeEventListener('mouseup', dialUp); removeEventListener('keydown', dialKey, true); removeEventListener('blur', endDial);
+      dialEl.classList.remove('on'); host.classList.remove('dialing'); document.body.classList.remove('lg-dialing');
+      scheduleCaret();
+    }
+    // The values around the one you're on, as a small wheel over the number.
+    function drawDial() {
+      const seq = [dial.v]; let a = dial.v, b = dial.v;
+      for (let i = 0; i < 2; i++) { const x = stepNumber(a, dial.unit, -1, dial.fine), y = stepNumber(b, dial.unit, 1, dial.fine); seq.unshift(x === a ? null : x); seq.push(y === b ? null : y); a = x; b = y; }
+      const f = dial.acc / DIAL_STEP;
+      dialEl.innerHTML = seq.map((v, i) => { const o = i - 2 - f, q = Math.abs(o); return v == null ? '' : `<b style="transform:translateY(${(o * 1.55).toFixed(3)}em) scale(${(1 - Math.min(0.3, q * 0.13)).toFixed(3)});opacity:${Math.max(0, 1 - q * 0.42).toFixed(3)}">${v}</b>`; }).join('');
+    }
+    // The answers that changed roll over, the nearest first, so the change is seen travelling down the page.
+    const rowTexts = () => { const m = {}; ans.querySelectorAll('.ans-row').forEach((r) => { m[r.dataset.i] = [...r.querySelectorAll('.a-t, .a-d, .a-q')].map((x) => x.textContent); }); return m; };
+    function ripple(was) {
+      if (reduceMotion()) return;
+      ans.querySelectorAll('.ans-row').forEach((r) => {
+        const o = was[r.dataset.i]; if (!o) return;
+        r.querySelectorAll('.a-t, .a-d, .a-q').forEach((x, i) => { if (o[i] != null && o[i] !== x.textContent) { x.classList.add('roll'); x.style.setProperty('--rd', `${Math.min(12, Math.abs(+r.dataset.i - dial.k)) * 26}ms`); } });
+      });
+    }
+
     editors.push(ed);
     return ed;
   }
@@ -4245,7 +4538,7 @@ Marketing and planning - 3
       editors, curDoc: () => curDoc(), select: (id) => select(id),
       nextTask, winsAnswer, syncRunFromDoc, advance, projectRunMins, restartPlan, segInfo, runEyebrow, runCardHTML, timeline, notesHTML, doneRun, askAct, wonPrimary,
       startTarget, timerCommand: (c) => timerCommand(c), focusLine: (f) => { homeEd.focusLine(f); homeEd.userAt = Date.now() + 1; }, presence: (i) => presence(i), holdsAt, cmd: (c) => cmd(c) };
-    Object.assign(window.TempoTest, { dropBlock, dropDepths });
+    Object.assign(window.TempoTest, { dropBlock, dropDepths, stepNumber, packPage, unpackPage, shareText });
   }
 
   const homeEd = IS_POP ? null : makeLedger($('#ledger'), curDoc, { find: true });
@@ -4264,6 +4557,7 @@ Marketing and planning - 3
   if (!IS_POP) {
     $('#docHead').innerHTML = `<input class="doc-title" id="docName" maxlength="60" aria-label="Name" spellcheck="false">
       <span class="doc-kind" id="docKind"></span>
+      <button class="icon-btn sm" data-act="copyLink" title="Copy this page as a link" aria-label="Copy this page as a link"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M10 14a4 4 0 0 0 5.700 0l3-3a4 4 0 0 0-5.700-5.700l-1 1"/><path d="M14 10a4 4 0 0 0-5.700 0l-3 3a4 4 0 0 0 5.700 5.700l1-1"/></svg></button>
       <button class="icon-btn sm" data-act="guide" id="guideBtn" title="How this works" aria-label="How this works"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M9.6 9.3a2.5 2.5 0 0 1 4.8.9c0 1.7-2.4 2.1-2.4 3.6"/><path d="M12 17.2h.01"/></svg></button>
       <button class="icon-btn sm danger" data-act="deleteDoc" title="Delete" aria-label="Delete">${ICON.trash}</button>`;
   }
@@ -4574,7 +4868,7 @@ Marketing and planning - 3
     if (pe._html !== html && !pe.querySelector('[data-armed]')) { pe._html = html; pe.innerHTML = html; }
     const tt = $('#toast'), th = notesHTML('dock', 'toast');
     if (tt._html !== th) { tt._html = th; tt.innerHTML = th; tt.classList.toggle('on', !!th); }
-    renderChip();
+    placeNote(); renderChip();
   }
   // Under the title: what the page adds up to, and the one way to start it (or carry on).
   function pageSumHTML(d) {
@@ -4826,7 +5120,9 @@ Marketing and planning - 3
   function focusLit(doc) {
     const L = parseLines(doc.text, doc.kind), f = runTaskLine(S.run, doc), lit = new Set();
     let i = f; for (; i <= L[f].end; i++) lit.add(i);
-    for (; i < L.length && L[i].type === 'note' && L[i].ind >= L[f].ind; i++) lit.add(i); // notes written right under it
+    // Notes and code blocks written right under it. A block's inner lines go with its opening fence, however they're indented.
+    const under = (l) => (l.type === 'note' && l.ind >= L[f].ind) || (l.type === 'code' && (l.fence === 'open' ? l.ind >= L[f].ind : lit.has(l.at)));
+    for (; i < L.length && under(L[i]); i++) lit.add(i);
     for (let a = L[f].parent; a >= 0; a = L[a].parent) lit.add(a);
     return lit;
   }
@@ -5383,7 +5679,7 @@ Marketing and planning - 3
     ]],
     ['Outline', [['⌘.', 'Open the line as its own page'], ['⇧⌘.', 'Up a level'], ['⌥-click a bullet', 'Fold or unfold']]],
     ['Pages and moving around', [
-      ['⌘N', 'New plan'], ['⇧⌘N', 'New project'], ['⌘1 – ⌘9', 'Go to a page in the sidebar'], ['⌘[', 'Back'], ['⇧⌘]', 'Forward'],
+      ['⌘N', 'New plan'], ['⇧⌘N', 'New project'], ['⇧⌘C', 'Copy the page as a link (Mac app)'], ['⌘1 – ⌘9', 'Go to a page in the sidebar'], ['⌘[', 'Back'], ['⇧⌘]', 'Forward'],
       ['⌘F', 'Find on this page'], ['⌥⌘F', 'Search every page'], ['⌘G  ⇧⌘G', 'Next or previous match'],
     ]],
     ['View', [
@@ -5416,6 +5712,7 @@ Marketing and planning - 3
     $('#sWarn').checked = S.settings.warn;
     $('#sVol').value = S.settings.volume;
     $('#sBarTitle').checked = S.settings.barTitle;
+    $('#sPal').checked = S.settings.pal !== false;
     $('#sAutoUpd').checked = S.settings.autoUpdate;
     if (!settingsOn) { settingsOn = true; closeViewMenu(); renderAll(); $('#doc').scrollTop = 0; scrollTo(0, 0); }
     renderPickers(); renderUpdate(); renderPages(); renderTagSettings(); markSetNav();
@@ -5458,6 +5755,7 @@ Marketing and planning - 3
   $('#sVol').addEventListener('input', (e) => setSetting('volume', +e.target.value));
   $('#sVol').addEventListener('change', () => previewSound(S.settings.sound));
   $('#sBarTitle').addEventListener('change', (e) => setSetting('barTitle', e.target.checked));
+  $('#sPal').addEventListener('change', (e) => setSetting('pal', e.target.checked));
   $('#pBarTitle').addEventListener('change', (e) => setSetting('barTitle', e.target.checked));
   $('#sAutoUpd').addEventListener('change', (e) => setSetting('autoUpdate', e.target.checked));
   $('#sWght').addEventListener('input', (e) => setSetting('edWeight', +e.target.value));
@@ -5679,6 +5977,7 @@ Marketing and planning - 3
     find: () => openFind(false),
     hideStarterTags: () => { S.settings.tagStarters = false; save(); renderAll(); },
     pip: () => native({ type: 'pip' }),
+    copyLink: () => copyLink(curDoc()),
     stop: (b) => arm(b, 'End it?', () => cmd('stop')),
     toggle: () => window.Tempo.command('toggle'),
     skip: () => cmd('skip'),
@@ -5838,9 +6137,14 @@ Marketing and planning - 3
       });
     }
     else { const rb = $('#runbar'); if (rb) rb.style.transform = ''; }
+    editors.forEach((e) => e.fxTick());
     if (!IS_POP) renderTitle();
     if (!isNative) ambienceTick();
   }
+
+  // Coming back to the window wakes the running line for a moment.
+  const wakeFx = () => { if (!document.hidden) editors.forEach((e) => e.fxWake(5)); };
+  addEventListener('focus', wakeFx); document.addEventListener('visibilitychange', wakeFx);
 
   // ───────────────────────── Celebration ─────────────────────────
   function confetti() {
@@ -5875,6 +6179,7 @@ Marketing and planning - 3
   // The main window persists what loading changed (a migration, pages found on disk). In the Mac app the menu bar
   // panel doesn't: its copy would overwrite the main window's and race it for the files.
   if (PRIMARY) save();
+  if (!IS_POP) { routeShared(); addEventListener('hashchange', routeShared); }
   // The Mac app shows the window once this first frame (in its font) is on screen, never an empty one.
   const T_BOOTED = performance.now();
   if (!IS_POP) document.fonts.ready.then(() => { const T_FONTS = performance.now(); requestAnimationFrame(() => {

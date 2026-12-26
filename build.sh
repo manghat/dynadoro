@@ -12,11 +12,11 @@ FW=(-framework Cocoa -framework WebKit -framework UserNotifications -framework A
 if [ "${1:-}" = "--universal" ]; then
   # Apple silicon + Intel in one binary, for releases.
   for a in arm64 x86_64; do
-    swiftc -O -swift-version 5 -target $a-apple-macos13.0 "${FW[@]}" mac/main.swift -o "$BUILD/Dynadoro-$a" 2>&1 | grep -v "libswiftCompatibilityPacks" || true
+    swiftc -O -swift-version 5 -target $a-apple-macos13.0 "${FW[@]}" mac/main.swift mac/Companion.swift -o "$BUILD/Dynadoro-$a" 2>&1 | grep -v "libswiftCompatibilityPacks" || true
   done
   lipo -create "$BUILD/Dynadoro-arm64" "$BUILD/Dynadoro-x86_64" -output "$APP/Contents/MacOS/Dynadoro"
 else
-  swiftc -O -swift-version 5 -target arm64-apple-macos13.0 "${FW[@]}" mac/main.swift -o "$APP/Contents/MacOS/Dynadoro"
+  swiftc -O -swift-version 5 -target arm64-apple-macos13.0 "${FW[@]}" mac/main.swift mac/Companion.swift -o "$APP/Contents/MacOS/Dynadoro"
 fi
 
 echo "→ Icon"

@@ -262,10 +262,30 @@ The owner: "let's make it fully markdown compatible": code blocks with copy, das
 - **Inline**: `**bold**` / `__bold__`, `*italic*` / `_italic_`, `~~struck~~`, `` `code` ``. Never inside a link or web address. Titles in the timer, breadcrumbs and notifications drop the marks.
 - **Lists**: `- ` / `* ` draw as a bullet, `1. ` as its number. Enter carries the list on (`2. ` after `1. `); Enter on an empty item drops its mark.
 - **Checkboxes**: `- [ ] ` is a box you click (or ⌘⇧↵) to tick; `- [x] ` is done like `✓ `. A step can be a checkbox: `- [ ] Write - 20` still runs.
-- **Code blocks**: a ``` (or ~~~) fence with an optional language. Typing ``` then Enter closes it for you. Lines inside are code: never steps, tags or links, and they ride under the fence like children. A quiet panel sits behind it with **Copy** at the top right. Only a closed fence makes a block, so typing one never turns the rest of the page into code on the way. In the file it's a real fence (under a line, a list item's fence), so other Markdown apps show it as code.
+- **Code blocks**: a ``` (or ~~~) fence with an optional language. Typing ``` then Enter closes it for you. Lines inside are code: never steps, tags or links, and they ride under the fence like children. A quiet panel sits behind it with **Copy** at the top right. Only a closed fence makes a block, so typing one never turns the rest of the page into code on the way. The fences hide until the caret is in the block (like every other mark), and focus mode lights a step's code block along with the step. In the file it's a real fence (under a line, a list item's fence), so other Markdown apps show it as code.
 - **``` right against the text works too** (owner pasted a prompt as `` ```Read … go.``` ``): a block can be one whole line, or open and close on the first and last lines of its text. One word after the opening is a language, more is the text. Copy leaves the marks out. In the file these stay line by line, since a real fence would hide the first line in other apps.
 - `> quote` and `---` rules are drawn too.
 - **Keys**: ⌘K makes a link (the selection is the label and the caret goes where the address goes; a selected address becomes the address; in a link, it selects the address). ⌘B bold, ⌘I italic, ⌘E inline code; each takes its mark off again if it's already there.
+
+## Delight (built, Dec 2026)
+The owner picked four of five prototypes (`prototypes/delight/`; the receipt wasn't chosen). **The look isn't settled**: the owner is exploring style separately, so each drawing sits apart from its behaviour and can be redone alone.
+
+### The face
+- While a run is on, a small character drops out of the menu bar and settles in one spot at the foot of the screen. **It never moves on its own** (owner: hopping between windows got in the way of work). It rests in breaks, works harder as a block goes on, and cheers when you finish.
+- A click sends it back until the run ends; drag it anywhere and it remembers; right-click for "Don't Come Out Again". Settings → Menu bar → "A face on your screen" and View → Face on Screen turn it off for good. On by default.
+- It never appears over a full-screen app. Paused or waiting for you, it goes in after five minutes. With Reduce Motion on it appears in place.
+- It asks for no permission.
+
+### Grab a number
+- Press on a line's number and drag up or down to turn it: fives for minutes (ones below five, or with ⇧), half hours, whole pomodoros. Later times roll as they change. It types into the text; one ⌘Z undoes the drag and Esc cancels it. A sideways drag still selects, a click still places the caret.
+
+### A page as a link
+- The link button on a page, or File → Copy Page as Link (⇧⌘C). The whole page is in the link, after the `#`, so it never reaches a server. Ticks come off: you send the plan, not your day.
+- It opens in the browser version, which offers "Open in the Mac app". A page that arrives is added to yours and nothing is replaced.
+
+### Lines that come alive
+- Some words do something while their line runs: coffee steams, a garden grows with the block. **It's an Easter egg** (owner): people find it themselves, so nothing in the app, the site or the release notes mentions it.
+- It moves for a few seconds at the start, near the end, or when you point at the line, then rests. A line with no known word does nothing.
 
 ## Known gaps
 - Outlining was tested in Chromium (headless) and the installed app was launched, but the new keys (Tab, Enter, ⌥⇧↑↓, ⌘., ⌘⇧↵) have not been exercised inside the native WKWebView yet.

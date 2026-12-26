@@ -133,6 +133,41 @@
     await check('A link shows as its label while the caret is elsewhere', 'project', 'Read [[Launch]] first|', [], 'Read [[Launch]] first|', { also: (d, ed) => { const t = ed.ta.children[0].innerText; return t === 'Read Launch first' ? '' : 'shown as ' + JSON.stringify(t); } });
     await check('Its brackets show while the caret is in it', 'project', 'Read [[Lau|nch]] first', [], 'Read [[Lau|nch]] first', { also: (d, ed) => { const t = ed.ta.children[0].innerText; return t === 'Read [[Launch]] first' ? '' : 'shown as ' + JSON.stringify(t); } });
     await check('A web link shows as its label', 'project', 'See [docs](https://example.com) now|', [], 'See [docs](https://example.com) now|', { also: (d, ed) => { const t = ed.ta.children[0].innerText; return t === 'See docs now' ? '' : 'shown as ' + JSON.stringify(t); } });
+    // ─── Grab a number (docs/PRODUCT.md): a drag up or down on a line's number ───
+    const wait = (ms) => new Promise((r) => W.setTimeout(r, ms));
+    const mouse = (type, target, x, y, o) => target.dispatchEvent(new W.MouseEvent(type, { bubbles: true, cancelable: true, view: W, clientX: x, clientY: y, detail: 1, ...o }));
+    // Presses the number on a view line, moves by dy in small steps, and (unless hold) lets go once it's still.
+    const drag = (line, dy, { dx = 0, hold = false, shift = false } = {}) => async (ed) => {
+      const el = ed.ta.children[line].querySelector('.hl-num'); if (!el) throw new Error('no number on line ' + line);
+      const b = el.getBoundingClientRect(), x = b.left + 3, y = b.top + b.height / 2, n = Math.max(1, Math.ceil(Math.max(Math.abs(dx), Math.abs(dy)) / 6));
+      mouse('mousedown', el, x, y);
+      for (let i = 1; i <= n; i++) { mouse('mousemove', W, x + dx * i / n, y + dy * i / n, { shiftKey: shift }); }
+      await wait(100);
+      if (!hold) { mouse('mouseup', W, x + dx, y + dy); await wait(500); if (D.querySelector('.dialing')) throw new Error('the dial stayed open'); }
+    };
+    const esc = async () => { D.activeElement.dispatchEvent(new W.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })); await tick(); mouse('mouseup', W, 0, 0); if (D.querySelector('.dialing')) throw new Error('Esc left the dial open'); };
+    await check('Dragging a number up turns it in fives', 'plan', 'Email - 20|\nBuild - 30', [drag(0, -54)], 'Email - 35|\nBuild - 30');
+    await check('Dragging it down stops at one minute', 'plan', 'Email - 10|', [drag(0, 400)], 'Email - 1|');
+    await check('One ⌘Z puts the whole drag back', 'plan', 'Email - 20\nBuild - 30|', [drag(1, -72), '⌘z'], 'Email - 20\nBuild - 30');
+    await check('Esc during a drag puts the number back', 'plan', 'Email - 20|', [drag(0, -72, { hold: true }), esc], 'Email - 20');
+    await check('A drag keeps the undo steps from before it', 'plan', 'Email - 20|', ['type:5', '⌘z', drag(0, -36), '⌘z'], 'Email - 20');
+    await check('A click on a number only places the caret', 'plan', 'Email - 20|', [drag(0, 0)], 'Email - 20', {});
+    await check('A project number turns in whole pomodoros', 'project', 'Copy - 2|', [drag(0, -36)], 'Copy - 4|');
+    // ─── Code blocks ───
+    const fences = (want) => (d, ed) => {
+      const got = [...ed.ta.querySelectorAll('.md-fence')].map((x) => { const c = W.getComputedStyle(x); return c.display !== 'none' && c.color !== 'rgba(0, 0, 0, 0)' ? 1 : 0; }).join('');
+      return got === want ? '' : 'fences shown: ' + got + ', want ' + want;
+    };
+    await check('Code fences hide with the caret outside the block', 'project', 'a|\n```\nx\n```\n```two words\ny\n```', [], 'a|\n```\nx\n```\n```two words\ny\n```', { also: fences('0000') });
+    await check('The caret inside a block shows its fences, not the next one\'s', 'project', 'a\n```\nx|\n```\n```two words\ny\n```', [], 'a\n```\nx|\n```\n```two words\ny\n```', { also: fences('1100') });
+    // ─── A page as a link ───
+    await check('A page survives the trip through a link, without its ticks', 'project', 'x|', [async () => {
+      const text = '✓ Café <b>&\n  naïve 🚀 - 2\n```\n✓ code\n```', back = await T.unpackPage(await T.packPage({ kind: 'project', name: 'A “page”', text }));
+      const got = JSON.stringify(back); if (!got.includes('Café <b>&') || !got.includes('naïve 🚀 - 2') || got.includes('✓ Café') || !got.includes('✓ code')) throw new Error(got);
+    }], 'x|');
+    await check('A damaged link is refused', 'project', 'x|', [async () => {
+      for (const c of ['', '1', '1!!!', '1AAAA', '0bm90anNvbg', '9abc']) { let r = null; try { r = await T.unpackPage(c); } catch (e) { continue; } if (r && r.text != null) throw new Error('opened ' + c); }
+    }], 'x|');
     // ─── Layout ───
     await check('A wrapped line hangs under its own text', 'project', 'Parent\n    a long note that goes on and on and on and on and on and on and on and on and on and on and on and on and on|', [], 'Parent\n    a long note that goes on and on and on and on and on and on and on and on and on and on and on and on and on|', { also: (d, ed) => {
       ed.ta.style.width = '260px'; const el = ed.ta.children[1], r = D.createRange(); r.selectNodeContents(el);

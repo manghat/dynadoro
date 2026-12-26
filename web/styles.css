@@ -1622,13 +1622,39 @@ body.lg-dragging, body.lg-dragging * { cursor: grabbing !important; -webkit-user
 .md-box.on::before { background: var(--break-ink); border-color: var(--break-ink);
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M2.6 6.3l2.3 2.2 4.5-4.8' fill='none' stroke='white' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
   background-size: 100% 100%; }
-/* Code blocks: the code font on a quiet panel; fences stay visible, faintly. Copy sits at the top right. */
+/* Code blocks: the code font on a quiet panel; fences show, faintly, while the caret is in the block. Copy sits at the top right. */
 .lg-mirror .ln-code { font-family: var(--mono); font-size: .86em; font-weight: 400; }
 .lg-mirror .ln-code-text { padding-right: 60px; } /* text on the first line stops short of Copy */
-.md-fence { color: var(--faint); }
+.md-fence { color: transparent; }
+.md-fence.beside { display: none; }
+.md-fence.open { display: inline; color: var(--faint); }
 .md-cl { color: var(--text); }
 .lg-codebg { position: absolute; border-radius: 8px; background: rgb(var(--ink) / .045); box-shadow: inset 0 0 0 1px rgb(var(--rule) / .08); }
 .lg-copy { position: absolute; right: 6px; height: var(--lh); display: flex; align-items: center; padding: 0 9px; pointer-events: auto;
   font: 500 11.5px/1 var(--sans); color: var(--muted); opacity: .55; transition: opacity .15s, color .15s; }
 .lg-copy:hover { opacity: 1; color: var(--text); }
 .lg-copy.done { opacity: 1; color: var(--break-ink); }
+
+/* ───────────────────────── Lines that come alive (drawn by fx.js, behind the words) ───────────────────────── */
+.lg-fx { position: absolute; top: 0; bottom: 0; left: -14px; right: -14px; pointer-events: none; }
+.lg-fx canvas { position: absolute; left: 0; width: 100%; transition: opacity .5s; }
+.lg-fx canvas.off { opacity: 0; }
+
+/* ───────────────────────── Grab a number ───────────────────────── */
+.lg-mirror .hl-num { cursor: ns-resize; border-radius: 5px; transition: background .15s; }
+.lg-mirror .hl-num:hover { background: color-mix(in srgb, var(--focus-b) 13%, transparent); }
+body.lg-dialing, body.lg-dialing * { cursor: ns-resize !important; -webkit-user-select: none; user-select: none; }
+.lg-dial {
+  position: absolute; z-index: 7; display: none; box-sizing: content-box; height: 6.4em; margin: -3.2em 0 0 -10px; padding: 0 10px; overflow: hidden; pointer-events: none; border-radius: 12px;
+  background: rgb(var(--raised)); box-shadow: 0 0 0 1px var(--line-hi), 0 14px 34px rgb(var(--shadow) / calc(.5 * var(--shadow-k)));
+  font-family: var(--ed-font); font-size: var(--fs); font-weight: var(--ed-wght); font-variation-settings: "ROND" var(--ed-rond); letter-spacing: var(--ed-track, 0); color: var(--focus-ink);
+}
+.lg-dial.on { display: block; }
+.lg-dial b { position: absolute; left: 10px; top: 50%; height: 1.5em; margin-top: -.75em; line-height: 1.5em; font-weight: inherit; transform-origin: 0 50%; }
+.ledger.dialing .lg-caret { display: none; }
+.ans-row .roll { animation: ansRoll .3s var(--ease) var(--rd, 0ms) backwards; }
+@keyframes ansRoll { from { transform: translateY(7px); opacity: .15; color: var(--focus-ink); } }
+
+/* ───────────────────────── A passing note (Link copied) ───────────────────────── */
+.note-in { display: flex; align-items: center; gap: 14px; padding: 11px 16px; border-radius: 12px; font-size: 13px; color: var(--text); background: rgb(var(--raised)); box-shadow: 0 0 0 1px var(--line-hi), 0 14px 34px rgb(var(--shadow) / calc(.45 * var(--shadow-k))); }
+.note-in button { white-space: nowrap; }

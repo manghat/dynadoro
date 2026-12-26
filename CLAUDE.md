@@ -13,6 +13,7 @@ New agent sessions are started as Rex tabs, each with a brief in `docs/handoff/N
 ## Layout
 - `web/`: the whole UI, vanilla HTML/CSS/JS, no build step. `index.html`, `styles.css`, `app.js` (one IIFE, sections marked with `// ─── Name ───` banners), `sounds/` (generated).
 - `mac/main.swift`: native shell (WKWebView, menu bar item + popover, notifications, sound, global hotkey, floating mini timer).
+- `web/fx.js`: the words and drawings behind lines that come alive (an Easter egg: never mention it in the app, site or release notes). `mac/Companion.swift`: the face on your screen.
 - `mac/make-sounds.mjs`: synthesises every sound into `web/sounds/`. `mac/make-icon.swift`: app icon.
 - `build.sh`: builds `dist/Dynadoro.app`; `--install` copies it to `~/Applications` and relaunches.
 - `site/`: the static launch page (`index.html`, `site.css`, `demo.js`). Its demo copies the parser rules from `app.js`; keep them in step.

@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dynadoro · five delight prototypes</title>
+<link rel="stylesheet" href="proto.css">
+</head>
+<body>
+<nav class="proto">
+  <div class="tabs" id="tabs"></div>
+  <span class="sp"></span>
+  <button class="go" id="mute" aria-pressed="false">Sound on</button>
+</nav>
+<header class="intro"><h1 id="title"></h1><p id="hint"></p></header>
+
+<!-- 1 · The face -->
+<section class="stage" data-s="1">
+  <div class="desk" id="desk">
+    <div class="mbar"><b>Pages</b><span>File</span><span>Edit</span><span>View</span><span class="sp"></span><span class="mb-item"><i id="home"></i><em id="mbT">25:00</em></span><span>Wed 10:24</span></div>
+    <div class="win" id="win">
+      <div class="wbar" id="wbar"><i></i><i></i><i></i><span>Proposal</span></div>
+      <div class="wdoc"><h2>A proposal for Fern &amp; Co</h2><p id="typed"></p></div>
+    </div>
+    <button id="pal" aria-label="The face. Click to send it back to the menu bar."></button>
+  </div>
+  <div class="ctl">
+    <button class="pri" id="fStart">Start</button>
+    <button class="go" id="fDone">Finish early</button>
+    <button class="go" id="fHome">Send it home</button>
+    <label>Through the block <input type="range" id="fScrub" min="0" max="1000" value="0"></label>
+    <span class="mood" id="mood"></span>
+  </div>
+</section>
+
+<!-- 2 · The receipt -->
+<section class="stage" data-s="2">
+  <div class="two">
+    <div class="page"><h2>Today</h2><div class="kind">all done at 1:02 pm</div><div id="doneList"></div>
+      <div class="ctl"><button class="pri" id="rPrint">Print the day</button><button class="go" id="rCopy" disabled>Copy image</button><button class="go" id="rSave" disabled>Save PNG</button></div>
+      <div class="kind" id="rNote" role="status"></div>
+    </div>
+    <div class="printer" id="printer"><div class="slot"></div><div class="feed" id="feed"><canvas id="rc"></canvas></div></div>
+  </div>
+</section>
+
+<!-- 3 · Grab a number -->
+<section class="stage" data-s="3">
+  <div class="page wide"><h2>Today</h2><div class="kind">numbers are minutes</div><div id="grab"></div><div class="shape" id="shape"></div></div>
+</section>
+
+<!-- 4 · A plan in a link -->
+<section class="stage" data-s="4">
+  <div class="two link">
+    <div class="page" id="lpage">
+      <div class="chips" id="ex"></div>
+      <textarea id="ltext" spellcheck="false" aria-label="Your page"></textarea>
+      <div class="ctl"><button class="pri" id="lCopy">Copy as link</button><a class="go" id="lReal" target="_blank" rel="noopener">Open the real link</a></div>
+      <div class="kind" id="lNote" role="status"></div>
+    </div>
+    <div class="phone" id="phone">
+      <div class="chat" id="chat"><div class="who">Maya</div><div class="msg in">what are you doing for dinner</div><div class="msg in">send me that thing you make</div><button class="msg out" id="bubble" hidden></button></div>
+      <div class="open" id="open" hidden><div class="url"><span id="ourl"></span><button id="oback" aria-label="Back to the chat">✕</button></div><h2 id="otitle"></h2><div class="kind" id="okind"></div><div id="olist"></div><div class="ctl"><button class="pri" id="ostart">Start</button><span class="kind">runs 60× fast here</span></div></div>
+    </div>
+  </div>
+</section>
+
+<!-- 5 · Lines that come alive -->
+<section class="stage" data-s="5">
+  <div class="page wide"><h2>Sunday</h2><div class="kind">click a line to run it</div><div id="alive"></div></div>
+</section>
+<script src="proto.js"></script>
+</body>
+</html>
