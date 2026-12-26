@@ -6575,7 +6575,9 @@ Marketing and planning - 3
     if (share) { share.classList.toggle('on', on); share.title = on ? 'Shared: changes go both ways' : 'Share this page'; }
     if (shareOpen()) renderShareMenu();
     const a = Sync.account(), st = Sync.status(), kept = $('.trial-note');
-    if (kept) kept.textContent = a && a.key ? 'Your pages sync, encrypted' : 'Your pages stay in this browser';
+    // Signed in but still locked must not look like signed out: say what's missing, and go there on a click.
+    const locked = !!(a && !a.key);
+    if (kept) { kept.textContent = locked ? 'Not syncing yet: enter your recovery key' : a ? 'Your pages sync, encrypted' : 'Your pages stay in this browser'; kept.classList.toggle('locked', locked); }
     $('#set-sync').hidden = !syncAvailable && !a; $('[data-sec="set-sync"]').hidden = $('#set-sync').hidden;
     if (!settingsOn) return;
     const btn = (act, label, cls = 'secondary') => `<button type="button" class="${cls} small" data-sync="${act}">${label}</button>`;
@@ -6595,14 +6597,25 @@ Marketing and planning - 3
     setHTML('#syncRows', h);
     const inp = $('#syncServer'); if (inp && document.activeElement !== inp) inp.value = Sync.server();
   }
+  async function unlock() {
+    if (!(await Sync.enterKey($('#syncKey').value))) sayNote('That key doesn’t open your pages.');
+  }
   function bindSync() {
     if (IS_POP) return;
+    $('.trial-note').addEventListener('click', (e) => {
+      if (!e.target.classList.contains('locked')) return;
+      openSettings(); $('#set-sync').scrollIntoView(); const inp = $('#syncKey'); if (inp) inp.focus();
+    });
+    $('#set-sync').addEventListener('keydown', (e) => {
+      if (e.key !== 'Enter' || e.target.id !== 'syncKey') return;
+      e.preventDefault(); unlock().then(renderSync, () => sayNote('Couldn’t reach the sync server.'));
+    });
     $('#set-sync').addEventListener('click', async (e) => {
       const b = e.target.closest('[data-sync]'); if (!b) return;
       const act = b.dataset.sync;
       try {
         if (act === 'in') await signIn();
-        else if (act === 'unlock') { if (!(await Sync.enterKey($('#syncKey').value))) sayNote('That key doesn’t open your pages.'); }
+        else if (act === 'unlock') await unlock();
         else if (act === 'out') await Sync.signOut();
         else if (act === 'showKey') showKey = true;
         else if (act === 'hideKey') { showKey = false; Sync.savedKey(); }

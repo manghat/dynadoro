@@ -1692,6 +1692,7 @@ body.lg-dialing, body.lg-dialing * { cursor: ns-resize !important; -webkit-user-
 /* Sync and live links */
 #shareBtn.on { color: var(--focus-a); }
 .share-wrap { position: relative; display: inline-flex; }
+.trial-note.locked { color: var(--focus-a); cursor: pointer; text-decoration: underline; }
 .sync-key { user-select: all; overflow-wrap: anywhere; }
 #syncKey, #syncServer { min-width: 0; font: inherit; color: var(--text); background: transparent; border: 1px solid var(--line); border-radius: 8px; padding: 5px 8px; }
 #syncServer { width: 18em; max-width: 100%; }
