@@ -300,7 +300,7 @@ final class Companion: NSObject {
 
     private func build() {
         guard panel == nil else { return }
-        let p = NSPanel(contentRect: NSRect(origin: .zero, size: box), styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        let p = PalPanel(contentRect: NSRect(origin: .zero, size: box), styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         p.isOpaque = false; p.backgroundColor = .clear; p.hasShadow = false; p.level = .floating; p.hidesOnDeactivate = false
         p.canHide = false; p.isReleasedWhenClosed = false; p.ignoresMouseEvents = true; p.isExcludedFromWindowsMenu = true
         p.collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle]
@@ -313,6 +313,12 @@ final class Companion: NSObject {
         v.setAccessibilityElement(false)
         p.contentView = v; panel = p; art = a
     }
+}
+
+// macOS pushes a window down to keep it under the menu bar. Ours is mostly empty air, and if it's moved the face is
+// drawn somewhere other than where we listen for clicks, so it can't be picked up again.
+final class PalPanel: NSPanel {
+    override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect { frameRect }
 }
 
 // Takes the clicks: click to send it home, drag to put it somewhere else, right-click for its two choices.
