@@ -191,7 +191,7 @@ The owner: "Keyboard functionality while editing. This really feels broken … w
 
 ## Today draws from the projects (first piece built, Dec 2026)
 A project is what there is to do; a plan is when. Design in `docs/MODES.md`, section 3.
-- **A plan line that opens with a link to a project step stands for that step** (`[[Launch › Copy]] - 2p`; tags, a note or ` - a date` may follow). Pomodoros the plan runs fill the step's dots (a step in minutes gets the minutes). Checking or unchecking the line does the same to the step; checking it off early counts the pomodoro, as in the project. Checking the step in the project leaves the plan line alone.
+- **A plan line that opens with a link to a project step stands for that step** (`[[Launch › Copy]] - 2p`; tags, a note or ` - a date` may follow). Pomodoros the plan runs fill the step's dots (a step in minutes gets the minutes). Checking or unchecking the line does the same to the step; checking it off early counts the pomodoro, as in the project. Checking the step in the project does the same to the plan lines that link it. A block running on one side shows on the other too, with the same countdown and controls.
 - **The plan's number is how much you'll do in this block; the project's is how big the step is.** Scheduling never changes the estimate.
 - **`[[` in a plan offers the open steps** with what's left of each, and picking one writes that size in.
 - **A link to a whole project or a branch only links** (owner's pick, Dec 2026). Its pomodoros count nowhere; link a step to have them counted. Don't guess a step for it.

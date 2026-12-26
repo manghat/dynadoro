@@ -1669,7 +1669,10 @@ body.lg-dialing, body.lg-dialing * { cursor: ns-resize !important; -webkit-user-
 .ledger.compact .a-for { display: none; }
 /* The button takes room only when it shows; a page with steps planned gets a wider answer column for the labels. */
 .ans-row:not(:hover):not(.caret) .a-for:not(:focus-visible) { position: absolute; pointer-events: none; }
-.ledger:not(.compact):has(.a-when) { --ans-w: 320px; }
+.ledger:not(.compact):has(.a-when) { --ans-w: 340px; }
+/* A step's label is never cut off: "split" steps aside for it, and a long row may reach into the gap. */
+.ans-row:has(.a-when) { overflow: visible; }
+.ans-row:has(.a-when) .a-split { display: none; }
 .ledger.compact .a-when { display: none; }
 @media (max-width: 1000px) { .ledger:not(.compact):has(.a-when) { --ans-w: 250px; } .ans-row:has(.a-dots) .a-for { display: none; } }
 @media (max-width: 860px) { .a-when { display: none; } .ledger:not(.compact):has(.a-when) { --ans-w: 158px; } }
