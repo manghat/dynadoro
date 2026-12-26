@@ -324,7 +324,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
             mi("New Project", #selector(menuNewProject), "n", [.command, .shift]),
             .separator(),
             mi("Import Markdown…", #selector(menuImport), "o"),
-            mi("Copy Page as Link", #selector(menuCopyLink), "c", [.command, .shift]),
+            mi("Send a Copy as a Link", #selector(menuCopyLink), "c", [.command, .shift]),
             mi("Export Page as Markdown…", #selector(menuExport), "e", [.command, .shift]),
             mi("Export All Pages…", #selector(menuExportAll)),
             .separator(),

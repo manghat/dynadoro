@@ -4780,8 +4780,8 @@ Marketing and planning - 3
   if (!IS_POP) {
     $('#docHead').innerHTML = `<input class="doc-title" id="docName" maxlength="60" aria-label="Name" spellcheck="false">
       <span class="doc-kind" id="docKind"></span>
-      <button class="icon-btn sm" data-act="copyLink" title="Copy this page as a link" aria-label="Copy this page as a link"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M10 14a4 4 0 0 0 5.700 0l3-3a4 4 0 0 0-5.700-5.700l-1 1"/><path d="M14 10a4 4 0 0 0-5.700 0l-3 3a4 4 0 0 0 5.700 5.700l1-1"/></svg></button>
-      <button class="icon-btn sm" data-act="liveLink" id="liveBtn" title="Live link: edit this page together" aria-label="Live link"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="2"/><path d="M8.500 8.500a5 5 0 0 0 0 7M15.500 8.500a5 5 0 0 1 0 7M5.600 5.600a9 9 0 0 0 0 12.800M18.400 5.600a9 9 0 0 1 0 12.800"/></svg></button>
+      <span class="share-wrap"><button class="icon-btn sm" data-act="shareMenu" id="shareBtn" title="Share this page" aria-label="Share" aria-haspopup="true" aria-expanded="false" aria-controls="shareMenu"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M10 14a4 4 0 0 0 5.700 0l3-3a4 4 0 0 0-5.700-5.700l-1 1"/><path d="M14 10a4 4 0 0 0-5.700 0l-3 3a4 4 0 0 0 5.700 5.700l1-1"/></svg></button>
+        <div class="view-menu" id="shareMenu" role="menu" aria-label="Share" hidden></div></span>
       <button class="icon-btn sm" data-act="guide" id="guideBtn" title="How this works" aria-label="How this works"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M9.6 9.3a2.5 2.5 0 0 1 4.8.9c0 1.7-2.4 2.1-2.4 3.6"/><path d="M12 17.2h.01"/></svg></button>
       <button class="icon-btn sm danger" data-act="deleteDoc" title="Delete" aria-label="Delete">${ICON.trash}</button>`;
   }
@@ -5906,7 +5906,7 @@ Marketing and planning - 3
     ]],
     ['Outline', [['⌘.', 'Open the line as its own page'], ['⇧⌘.', 'Up a level'], ['⌥-click a bullet', 'Fold or unfold']]],
     ['Pages and moving around', [
-      ['⌘N', 'New plan'], ['⇧⌘N', 'New project'], ['⇧⌘C', 'Copy the page as a link (Mac app)'], ['⌘1 – ⌘9', 'Go to a page in the sidebar'], ['⌘[', 'Back'], ['⇧⌘]', 'Forward'],
+      ['⌘N', 'New plan'], ['⇧⌘N', 'New project'], ['⇧⌘C', 'Send a copy as a link (Mac app)'], ['⌘1 – ⌘9', 'Go to a page in the sidebar'], ['⌘[', 'Back'], ['⇧⌘]', 'Forward'],
       ['⌘F', 'Find on this page'], ['⌥⌘F', 'Search every page'], ['⌘G  ⇧⌘G', 'Next or previous match'],
     ]],
     ['View', [
@@ -6165,7 +6165,7 @@ Marketing and planning - 3
     if (!p) return shake();
     nav.at += dir; nav.busy = true;
     const y = p.y || 0;
-    closeViewMenu();
+    closeViewMenu(); closeShareMenu();
     if (p.k === 'settings') { if (find) find = null; tagView = null; openSettings(); }
     else if (p.k === 'find') {
       settingsOn = false; tagView = null; tagFilter = null;
@@ -6238,8 +6238,10 @@ Marketing and planning - 3
     find: () => openFind(false),
     hideStarterTags: () => { S.settings.tagStarters = false; save(); renderAll(); },
     pip: () => native({ type: 'pip' }),
-    copyLink: () => copyLink(curDoc()),
-    liveLink: () => liveLink(curDoc()),
+    shareMenu: () => (shareOpen() ? closeShareMenu() : openShareMenu()),
+    copyLink: () => { closeShareMenu(); copyLink(curDoc()); },
+    liveLink: () => { closeShareMenu(); liveLink(curDoc()); },
+    stopShare: () => { closeShareMenu(); stopShare(curDoc().id); },
     stop: (b) => arm(b, 'End it?', () => cmd('stop')),
     toggle: () => window.Tempo.command('toggle'),
     skip: () => cmd('skip'),
@@ -6329,6 +6331,11 @@ Marketing and planning - 3
     if (!IS_POP && $('#keysDlg').open) return;
     // The View menu: Esc closes it. On the Settings page Esc goes back (other keys work as anywhere).
     if (e.key === 'Escape' && viewOpen()) { e.preventDefault(); closeViewMenu(true); return; }
+    if (e.key === 'Escape' && shareOpen()) { e.preventDefault(); closeShareMenu(true); return; }
+    if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && shareOpen()) {
+      const bs = [...$('#shareMenu').querySelectorAll('.vm-item')], i = bs.indexOf(document.activeElement);
+      e.preventDefault(); bs[(i + (e.key === 'ArrowDown' ? 1 : -1) + bs.length) % bs.length].focus(); return;
+    }
     if (e.key === 'Escape' && settingsOn && !IS_POP && !(t.closest && t.closest('.tg-row'))) { e.preventDefault(); closeSettings(); return; }
     // The question on a line, focused (⌘T): Y done, + not yet, Esc later, ←/→ between its answers.
     const q = t.closest && t.closest('.aq');
@@ -6507,13 +6514,41 @@ Marketing and planning - 3
     if (Sync.active()) { clearTimeout(syncT); syncT = setTimeout(runSync, 900); }
   }
 
+  // One Share button, two plain choices: the same page for both of you, or a copy that goes its own way.
+  const shareOpen = () => { const m = $('#shareMenu'); return !!m && !m.hidden; };
+  function renderShareMenu() {
+    const m = $('#shareMenu'), d = curDoc(); if (!m || !d) return;
+    const on = !!Sync.linked(d.id);
+    const item = (act, name, sub) => `<button type="button" class="vm-item vm-link" role="menuitem" data-act="${act}"><span class="vm-text"><span class="vm-name">${name}</span><span class="vm-sub">${sub}</span></span></button>`;
+    const html = (on ? item('liveLink', 'Copy live link', 'This page is shared. Changes go both ways') + item('stopShare', 'Stop sharing', 'The link stops updating')
+      : syncAvailable ? item('liveLink', 'Edit together', 'A live link. Changes go both ways') : '')
+      + item('copyLink', 'Send a copy', 'They get their own. Later edits stay apart');
+    if (m._html !== html) { m._html = html; m.innerHTML = html; }
+  }
+  function openShareMenu() {
+    const m = $('#shareMenu'); if (!m) return;
+    renderShareMenu(); m.hidden = false; $('#shareBtn').setAttribute('aria-expanded', 'true');
+    m.querySelector('.vm-item').focus({ preventScroll: true });
+  }
+  function closeShareMenu(refocus) {
+    if (!shareOpen()) return;
+    $('#shareMenu').hidden = true; $('#shareBtn').setAttribute('aria-expanded', 'false');
+    if (refocus) $('#shareBtn').focus({ preventScroll: true });
+  }
+  const stopShare = (id) => Sync.stop(id).then(() => sayNote('No longer shared.'), () => sayNote('Couldn’t reach the server, so it’s still shared.'));
+
   async function liveLink(d) {
     if (!d) return;
     if (!d.text.trim()) return sayNote('There’s nothing on this page to share yet.');
     try {
-      const url = await Sync.share(d.id);
-      if (isNative) native({ type: 'copy', text: url }); else copyText(url);
-      sayNote('Live link copied. Anyone with it can edit this page.', 'Stop sharing', () => Sync.stop(d.id).then(() => sayNote('No longer shared.'), () => sayNote('Couldn’t reach the server, so it’s still shared.')), 9000);
+      const link = Sync.share(d.id);
+      if (isNative) native({ type: 'copy', text: await link });
+      else {
+        // As in copyLink: Safari needs the clipboard write to start with the click.
+        try { await navigator.clipboard.write([new ClipboardItem({ 'text/plain': link.then((t) => new Blob([t], { type: 'text/plain' })) })]); }
+        catch (e) { copyText(await link); }
+      }
+      sayNote('Live link copied. Anyone with it can edit this page.', 'Stop sharing', () => stopShare(d.id), 9000);
     } catch (e) { sayNote('Couldn’t reach the sync server.', null, null, 6000); }
   }
   async function joinLive(code) {
@@ -6536,8 +6571,9 @@ Marketing and planning - 3
   const syncedAgo = (t) => { const s = Math.round((Date.now() - t) / 1000); return s < 10 ? 'just now' : s < 90 ? `${s}s ago` : `${Math.round(s / 60)}m ago`; };
   function renderSync() {
     if (IS_POP) return;
-    const live = $('#liveBtn'), d = curDoc(), on = !!(d && Sync.linked(d.id));
-    if (live) { live.hidden = !syncAvailable && !on; live.classList.toggle('on', on); live.setAttribute('aria-pressed', String(on)); }
+    const share = $('#shareBtn'), d = curDoc(), on = !!(d && Sync.linked(d.id));
+    if (share) { share.classList.toggle('on', on); share.title = on ? 'Shared: changes go both ways' : 'Share this page'; }
+    if (shareOpen()) renderShareMenu();
     const a = Sync.account(), st = Sync.status(), kept = $('.trial-note');
     if (kept) kept.textContent = a && a.key ? 'Your pages sync, encrypted' : 'Your pages stay in this browser';
     $('#set-sync').hidden = !syncAvailable && !a; $('[data-sec="set-sync"]').hidden = $('#set-sync').hidden;
@@ -6583,6 +6619,7 @@ Marketing and planning - 3
   }
   function bootSync() {
     lastRun = runFingerprint();
+    document.addEventListener('pointerdown', (e) => { if (shareOpen() && !e.target.closest('.share-wrap')) closeShareMenu(); }, true);
     addEventListener('pointerdown', () => { lastInput = Date.now(); pointerHeld = true; }, true);
     ['pointerup', 'pointercancel', 'blur'].forEach((t) => addEventListener(t, () => { pointerHeld = false; }, true));
     addEventListener('keydown', () => { lastInput = Date.now(); }, true);

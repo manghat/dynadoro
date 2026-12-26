@@ -291,7 +291,8 @@ The owner picked four of five prototypes (`prototypes/delight/`; the receipt was
 - Press on a line's number and drag up or down to turn it: fives for minutes (ones below five, or with ⇧), half hours, whole pomodoros. Later times roll as they change. It types into the text; one ⌘Z undoes the drag and Esc cancels it. A sideways drag still selects, a click still places the caret.
 
 ### A page as a link
-- The link button on a page, or File → Copy Page as Link (⇧⌘C). The whole page is in the link, after the `#`, so it never reaches a server. Ticks come off: you send the plan, not your day.
+- The Share button on a page offers two choices: **Edit together** (a live link, docs/SYNC.md) and **Send a copy** (owner: two look-alike buttons were confusing). File → Send a Copy as a Link (⇧⌘C) sends a copy.
+- A copy: The whole page is in the link, after the `#`, so it never reaches a server. Ticks come off: you send the plan, not your day.
 - It opens in the browser version, which offers "Open in the Mac app". A page that arrives is added to yours and nothing is replaced.
 
 ### Lines that come alive
