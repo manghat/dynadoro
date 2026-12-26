@@ -66,6 +66,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
     var ambience = "off"
     var volume: Float = 0.7
     var warnOn = true
+    var quiet = false // another of your devices is the one you're using (web/app.js Sync): it rings, this Mac doesn't
     var barStyle = "clock"
     var barTitle = false
     // The menu bar panel: "glass" (macOS vibrancy) or "solid". popWant is the height its content asks for.
@@ -326,7 +327,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
             mi("New Project", #selector(menuNewProject), "n", [.command, .shift]),
             .separator(),
             mi("Import Markdown…", #selector(menuImport), "o"),
-            mi("Copy Page as Link", #selector(menuCopyLink), "c", [.command, .shift]),
+            mi("Send a Copy as a Link", #selector(menuCopyLink), "c", [.command, .shift]),
             mi("Export Page as Markdown…", #selector(menuExport), "e", [.command, .shift]),
             mi("Export All Pages…", #selector(menuExportAll)),
             .separator(),
@@ -695,6 +696,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
         isBreak = body["isBreak"] as? Bool ?? false
         pausedRemaining = (body["remaining"] as? Double ?? 0) / 1000
         pausedTotal = max(1, (body["total"] as? Double ?? 0) / 1000)
+        quiet = body["quiet"] as? Bool ?? false
         if let s = body["settings"] as? [String: Any] {
             pack = s["sound"] as? String ?? "bowl"
             ambience = s["ambience"] as? String ?? "off"
@@ -777,12 +779,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
                 // first. Away, the block will wait, so don't sound its start to an empty room.
                 let idle = idleSeconds()
                 sendPresence(idle)
-                if !(seg.holdAway && idle >= 120) { playCue(seg.cue) }
+                if !quiet && !(seg.holdAway && idle >= 120) { playCue(seg.cue) }
                 send("tick")
             } else if now.timeIntervalSince(presenceSent) >= 10 {
                 sendPresence(idleSeconds())
             }
-            if warnOn, let cur = timeline.first(where: { $0.endAt > now }) {
+            if warnOn, !quiet, let cur = timeline.first(where: { $0.endAt > now }) {
                 let rem = cur.endAt.timeIntervalSince(now), len = cur.endAt.timeIntervalSince(cur.startAt)
                 let key = cur.endAt.timeIntervalSince1970
                 if len >= 180, rem <= 60, rem > 50, !warned.contains(key) {
@@ -1011,7 +1013,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
     func scheduleNotifications() {
         let center = UNUserNotificationCenter.current()
         center.removeAllPendingNotificationRequests()
-        guard phase == "running" else { return }
+        guard phase == "running", !quiet else { return }
         for (i, seg) in timeline.enumerated() where seg.endAt.timeIntervalSinceNow > 0.5 {
             let content = UNMutableNotificationContent()
             content.title = seg.nTitle

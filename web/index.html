@@ -96,6 +96,7 @@
             <a href="#set-writing" data-sec="set-writing">Writing</a>
             <a href="#set-bar" data-sec="set-bar" class="native-only">Menu bar</a>
             <a href="#set-files" data-sec="set-files">Pages</a>
+            <a href="#set-sync" data-sec="set-sync">Sync</a>
           </nav>
 
           <section class="set-sec" id="set-timer" aria-labelledby="set-timer-h">
@@ -177,6 +178,14 @@
               <label class="set-row"><span class="set-txt"><span>Look for updates</span><span class="set-sub">Once a day. Installing is always up to you.</span></span><input type="checkbox" class="switch" id="sAutoUpd"></label>
             </div>
           </section>
+
+          <section class="set-sec" id="set-sync" aria-labelledby="set-sync-h">
+            <div class="set-sec-head"><h3 id="set-sync-h">Sync</h3><p>Keep your devices in step. Everything works without it.</p></div>
+            <div class="set-group" id="syncRows"></div>
+            <div class="set-group">
+              <label class="set-row"><span class="set-txt"><span>Server</span><span class="set-sub">Ours, or one you run yourself. Used for sync and new live links.</span></span><input type="url" id="syncServer" spellcheck="false" autocomplete="off"></label>
+            </div>
+          </section>
         </section>
       </main>
     </div>
@@ -226,6 +235,8 @@
 
 
   <script src="fx.js"></script>
+  <script src="sync/merge.js"></script>
+  <script src="sync/client.js"></script>
   <script src="app.js"></script>
 </body>
 </html>
