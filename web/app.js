@@ -640,6 +640,22 @@ Marketing and planning - 3
     const add = t.line.count != null ? pomos : mins; if (!add) return;
     t.doc.progress[t.line.key] = Math.round(((t.doc.progress[t.line.key] || 0) + add) * 100) / 100;
   }
+  // A step checked or unchecked in its project does the same to the plan lines that link it.
+  function mirrorStepChecks(proj, A, B, pairs) {
+    const changed = new Map(pairs.filter(([i, j]) => A[i].type === 'task' && B[j].type === 'task' && A[i].name === B[j].name && A[i].done !== B[j].done).map(([i, j]) => [A[i].key, B[j].done]));
+    if (!changed.size) return;
+    S.docs.forEach((plan) => {
+      if (plan.kind !== 'plan' || !plan.text.includes('[[')) return;
+      const fs = parseLines(plan.text, 'plan').filter((l) => {
+        if (l.type !== 'task') return false;
+        const t = linkedStep(plan, l.name);
+        return !!t && t.doc === proj && changed.has(t.line.key) && l.done !== changed.get(t.line.key);
+      }).map((l) => l.line);
+      // One at a time: toggling a mix of checked and open lines would only check.
+      fs.forEach((f) => { const m = toggleChecks(plan.text, 'plan', [f]); if (m) { plan.text = m.text; plan.updated = Date.now(); } });
+      if (fs.length && S.run && S.run.docId === plan.id) scheduleRunSync();
+    });
+  }
   // Lines of a plan that were just checked or unchecked do the same to their steps.
   function mirrorChecks(planDoc, A, B, pairs) {
     pairs.forEach(([i, j]) => {
@@ -664,7 +680,7 @@ Marketing and planning - 3
     for (let i = 0; i < p; i++) pairs.push([i, i]);
     if (!known && a.length === b.length) for (let i = p; i < a.length - s; i++) pairs.push([i, i]);
     for (let k = 0; k < s; k++) pairs.push([a.length - 1 - k, b.length - 1 - k]);
-    if (doc.kind === 'plan') mirrorChecks(doc, A, B, pairs);
+    if (doc.kind === 'plan') mirrorChecks(doc, A, B, pairs); else mirrorStepChecks(doc, A, B, pairs);
     const keysOf = (L) => new Set(L.filter((l) => l.type !== 'blank').map((l) => l.key));
     const oldKeys = keysOf(A), newKeys = keysOf(B), r = S.run, mine = r && r.docId === doc.id;
     doc.folded = doc.folded || {};
@@ -1976,6 +1992,24 @@ Marketing and planning - 3
       row.html = row.html.replace('<button class="a-play"', `<button class="a-for" data-for="${l.line}" data-docid="${doc.id}" title="${doc.kind === 'plan' ? 'Move to another list' : 'Plan for…'}  ⇧⌘T" aria-label="Plan ${esc(l.title)} for…">${FOR_ICON}</button><button class="a-play"`);
       const p = planned && planned.get(stepId(doc, l.key));
       if (p) row.html = whenChip(p, times) + row.html;
+    });
+    return out;
+  }
+  // A block running on one side of a link shows on the other too, with the same countdown and controls.
+  function liveMarks(doc, L, out) {
+    const r = S.run; if (!isActive(r) || r.won || r.docId === doc.id) return out;
+    const from = docById(r.docId); if (!from) return out;
+    let lines = [];
+    if (r.kind === 'plan' && doc.kind === 'project') {
+      const l = parseLines(from.text, 'plan').find((x) => x.type === 'task' && x.key === r.curKey), t = l && linkedStep(from, l.name);
+      if (t && t.doc === doc) lines = L.filter((x) => x.type === 'task' && x.key === t.line.key);
+    } else if (r.kind === 'project' && doc.kind === 'plan' && !r.isBreak && r.taskKey) {
+      lines = L.filter((x) => { if (x.type !== 'task' || x.done) return false; const t = linkedStep(doc, x.name); return !!t && t.doc === from && t.line.key === r.taskKey; }).slice(0, 1);
+    }
+    lines.forEach((l) => {
+      const b = segInfo().isBreak ? ' b' : '', had = out[l.line] ? out[l.line].html : '';
+      const dots = doc.kind === 'project' ? (had.match(/<span class="a-dots">.*?<\/span>/) || [''])[0].replace('class="dot  "', 'class="dot  cur"') : '';
+      out[l.line] = { html: `${dots}${runCtl(r)}${livePill(r, b, '', `${esc(docName(from))} · `)}`, cls: 'now mirror' + (r.phase === 'paused' ? ' paused' : ''), band: 'now' + b };
     });
     return out;
   }
@@ -4591,7 +4625,7 @@ Marketing and planning - 3
     return true;
   }
   // What each line "means" right now, as HTML for the answer column. Indexed by page line.
-  const ledgerRows = (doc) => planMarks(doc, parseLines(doc.text, doc.kind), baseRows(doc));
+  const ledgerRows = (doc) => { const L = parseLines(doc.text, doc.kind); return liveMarks(doc, L, planMarks(doc, L, baseRows(doc))); };
   function baseRows(doc) {
     const L = parseLines(doc.text, doc.kind), R = rollup(doc, L), out = [], r = S.run, big = 4 * S.settings.pomo;
     const P = doc.kind === 'plan' ? planSchedule(doc) : null;

@@ -834,6 +834,19 @@
       });
     });
 
+    check('linked · a run shows on the other side of the link, both ways', ({ has, eq }) => {
+      const x = linked('[[Launch › Copy]] - 2p', 'Copy - 4');
+      try {
+        run(x.p); has('project row', row(x.j, 'Copy'), 'Test'); eq('project live', rowRaw(x.j, 'Copy').band, 'now');
+        S.run = { docId: x.j.id, kind: 'project', phase: 'running', isBreak: false, taskKey: 'copy', title: 'Copy', segStart: Date.now(), extra: 0 };
+        eq('plan live', (T.ledgerRows(x.p)[0] || {}).band, 'now');
+      } finally { unlink(x); }
+    });
+    check('linked · checking the step in the project checks the plan line, and back', ({ eq }) => {
+      const x = linked('[[Launch › Copy]] - 2p', 'Copy - 4');
+      try { T.onDocText(x.j, '✓ Copy - 4'); eq('checked', x.p.text, '✓ [[Launch › Copy]] - 2p'); T.onDocText(x.j, 'Copy - 4'); eq('unchecked', x.p.text, '[[Launch › Copy]] - 2p'); } finally { unlink(x); }
+    });
+
     done(results);
   });
 
