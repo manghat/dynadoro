@@ -215,6 +215,16 @@ test('account: a device that lost its pages doesn’t delete them everywhere', a
   assert.deepEqual(Object.keys(b.docs).sort(), ['x', 'y']);
 });
 
+test('account: a sign-in finishes on the server it started with', async () => {
+  sub = 'person-4';
+  const d = device();
+  const start = await fetch(await d.sync.signInUrl('web'), { redirect: 'manual' });
+  d.sync.setServer('https://elsewhere.invalid');
+  const back = await fetch(`${base}/api/auth/callback?code=c&state=${new URL(start.headers.get('location')).searchParams.get('state')}`, { redirect: 'manual' });
+  await d.sync.redeem(back.headers.get('location').split('#auth=')[1]);
+  assert.ok(d.sync.account()); assert.equal(d.sync.server(), base);
+});
+
 test('server: sign-in codes need the right secret and work once; web files can’t be escaped', async () => {
   sub = 'person-2';
   const d = device();

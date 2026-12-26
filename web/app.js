@@ -6563,7 +6563,7 @@ Marketing and planning - 3
     if (isNative) native({ type: 'openURL', url }); else location.href = url;
   }
   async function finishSignIn(code) {
-    try { await Sync.redeem(code); } catch (e) { return sayNote('Sign-in didn’t finish. Try it again from Settings.', null, null, 7000); }
+    try { await Sync.redeem(code); } catch (e) { return sayNote(`Sign-in didn’t finish (${e.message}). Try it again from Settings.`, null, null, 12000); }
     openSettings(); renderSync(); $('#set-sync').scrollIntoView();
   }
 

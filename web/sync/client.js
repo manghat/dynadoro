@@ -224,15 +224,16 @@
     // ─── Accounts ───
     // The page opens this address; the server sends back a one-time code that only this device can redeem.
     async function signInUrl(flow) {
-      st.verifier = b64(random(32)); keep();
+      // The sign-in finishes on the server it started with, whatever the setting says by then.
+      st.verifier = b64(random(32)); st.pending = cleanServer(serverURL()); keep();
       const challenge = b64(new Uint8Array(await C.subtle.digest('SHA-256', enc.encode(st.verifier))));
-      return `${cleanServer(serverURL())}/api/auth/google?flow=${flow}&challenge=${challenge}`;
+      return `${st.pending}/api/auth/google?flow=${flow}&challenge=${challenge}`;
     }
     async function redeem(code) {
       if (!st.verifier) throw new Error('start signing in from here first');
-      const s = cleanServer(serverURL());
+      const s = st.pending || cleanServer(serverURL());
       const r = await call(s, 'POST', '/api/auth/redeem', { code, verifier: st.verifier });
-      st.verifier = null;
+      st.verifier = null; st.pending = null; st.server = s === server ? null : s;
       const old = st.archive[r.account];
       st.account = { server: s, id: r.account, token: r.token, email: r.email, key: old ? old.key : null, isNew: false };
       st.base = old ? old.base : null; st.version = 0;
