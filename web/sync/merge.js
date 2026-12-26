@@ -1,0 +1,200 @@
+// Three-way merging for sync and live links (docs/SYNC.md). Pure: no DOM, no network, no clock.
+// `base` is what both sides last agreed on, `mine` is this device, `theirs` is the other side.
+// The rule everywhere: a change on one side wins over no change; when both sides changed the same
+// thing, nothing anyone wrote is thrown away.
+(function (root) {
+  'use strict';
+
+  // Equality that ignores key order.
+  const stable = (v) => {
+    if (v === undefined) return 'u';
+    if (v === null || typeof v !== 'object') return JSON.stringify(v);
+    if (Array.isArray(v)) return `[${v.map(stable).join(',')}]`;
+    return `{${Object.keys(v).filter((k) => v[k] !== undefined).sort().map((k) => `${JSON.stringify(k)}:${stable(v[k])}`).join(',')}}`;
+  };
+  const same = (a, b) => stable(a) === stable(b);
+  const pick = (b, m, t) => (same(m, b) ? t : m);
+  const clone = (v) => (v === undefined ? v : JSON.parse(JSON.stringify(v)));
+
+  // ─── Lines ───
+  // A line is its indentation, its tick or checkbox, and the rest. Each merges on its own, so ticking a
+  // line on one device and rewording it on another gives one line with both.
+  const PARTS = /^([ \t]*)((?:✓|✔)[ \t]*|\[[xX]\][ \t]*|[-*+][ \t]+\[[ xX]\][ \t]*)?([\s\S]*)$/;
+  const parts = (s) => { const m = PARTS.exec(s); return { indent: m[1], mark: m[2] || '', body: m[3] }; };
+  // The line's name without its estimate: "Write - 20" and "Write - 30" are the same line, changed.
+  const identity = (s) => parts(s).body.replace(/\s*[-–—:|=@]\s*[\d.]+\s*[a-z🍅]*\s*$/i, '').trim().toLowerCase();
+
+  // How alike two lines are: 0 (not the same line) to 3 (identical).
+  function score(a, b) {
+    if (a === b) return 3;
+    const x = identity(a), y = identity(b);
+    if (!x || !y) return 0;
+    if (x === y) return 2;
+    let p = 0, q = 0;
+    const n = Math.min(x.length, y.length);
+    while (p < n && x[p] === y[p]) p++;
+    while (q < n - p && x[x.length - 1 - q] === y[y.length - 1 - q]) q++;
+    const r = (p + q) / Math.max(x.length, y.length);
+    return r >= 0.5 ? r : 0;
+  }
+
+  // Pairs of [index in a, index in b] for lines that are the same line, in order (a weighted LCS).
+  function align(a, b) {
+    let s = 0, e = 0;
+    while (s < a.length && s < b.length && a[s] === b[s]) s++;
+    while (e < a.length - s && e < b.length - s && a[a.length - 1 - e] === b[b.length - 1 - e]) e++;
+    const n = a.length - s - e, m = b.length - s - e, pairs = [];
+    for (let i = 0; i < s; i++) pairs.push([i, i]);
+    if (n && m && n * m <= 4e6) {
+      const W = m + 1, T = new Float32Array((n + 1) * W), S = new Float32Array(n * m);
+      for (let i = n - 1; i >= 0; i--) for (let j = m - 1; j >= 0; j--) {
+        const w = S[i * m + j] = score(a[s + i], b[s + j]);
+        T[i * W + j] = Math.max(T[(i + 1) * W + j], T[i * W + j + 1], w ? w + T[(i + 1) * W + j + 1] : 0);
+      }
+      for (let i = 0, j = 0; i < n && j < m;) {
+        const w = S[i * m + j];
+        if (w && T[i * W + j] === Math.fround(w + T[(i + 1) * W + j + 1])) { pairs.push([s + i, s + j]); i++; j++; }
+        else if (T[(i + 1) * W + j] >= T[i * W + j + 1]) i++;
+        else j++;
+      }
+    }
+    for (let i = e; i > 0; i--) pairs.push([a.length - i, b.length - i]);
+    return pairs;
+  }
+
+  // Both sides changed one line. Returns the lines to keep: one if the changes fit together, both if not.
+  function mergeLine(base, mine, theirs) {
+    if (mine === theirs) return [mine];
+    if (mine === base) return [theirs];
+    if (theirs === base) return [mine];
+    const b = parts(base), m = parts(mine), t = parts(theirs);
+    if (m.body !== b.body && t.body !== b.body && m.body !== t.body) return [mine, theirs];
+    return [pick(b.indent, m.indent, t.indent) + pick(b.mark, m.mark, t.mark) + pick(b.body, m.body, t.body)];
+  }
+
+  // Where each base line went on one side, and what was added before it.
+  function side(base, other) {
+    const at = new Array(base.length).fill(null), added = Array.from({ length: base.length + 1 }, () => []);
+    let j = 0, i = 0;
+    for (const [bi, oi] of align(base, other)) {
+      // Lines added between two kept ones go just before the next base line.
+      added[bi].push(...other.slice(j, oi));
+      at[bi] = other[oi]; j = oi + 1; i = bi + 1;
+    }
+    added[base.length].push(...other.slice(j));
+    return { at, added, i };
+  }
+
+  // Lines both sides added in the same place: once each, however many times they arrived.
+  function union(m, t) {
+    const left = new Map();
+    for (const x of m) left.set(x, (left.get(x) || 0) + 1);
+    return m.concat(t.filter((x) => { const n = left.get(x); if (n) { left.set(x, n - 1); return false; } return true; }));
+  }
+
+  function mergeText(base, mine, theirs) {
+    if (mine === theirs || theirs === base) return mine;
+    if (mine === base) return theirs;
+    const lines = (s) => (s === '' ? [] : s.split('\n'));
+    const b = lines(base), M = side(b, lines(mine)), T = side(b, lines(theirs)), out = [];
+    for (let i = 0; i <= b.length; i++) {
+      const gm = M.added[i], gt = T.added[i];
+      out.push(...(same(gm, gt) ? gm : union(gm, gt)));
+      if (i === b.length) break;
+      const l = b[i], m = M.at[i], t = T.at[i];
+      if (m != null && t != null) out.push(...mergeLine(l, m, t));
+      // Deleted on one side: gone, unless the other side changed it.
+      else if (m != null && m !== l) out.push(m);
+      else if (t != null && t !== l) out.push(t);
+    }
+    return out.join('\n');
+  }
+
+  // Where line `i` of `from` is in `to` (or the nearest place to it), so a caret can stay with its line.
+  function followLine(from, to, i) {
+    const pairs = align(from.split('\n'), to.split('\n'));
+    let before = null;
+    for (const [a, b] of pairs) {
+      if (a === i) return b;
+      if (a > i) break;
+      before = [a, b];
+    }
+    const max = to.split('\n').length - 1;
+    return Math.max(0, Math.min(max, before ? before[1] + (i - before[0]) : i));
+  }
+
+  // ─── Keyed values: per key, one side's change wins; both changed → `both(mine, theirs)` (default: mine) ───
+  function mergeMap(base, mine, theirs, both) {
+    const b = base || {}, m = mine || {}, t = theirs || {}, out = {};
+    for (const k of new Set([...Object.keys(m), ...Object.keys(t)])) {
+      let v;
+      if (same(m[k], t[k])) v = m[k];
+      else if (same(m[k], b[k])) v = t[k];
+      else if (same(t[k], b[k])) v = m[k];
+      else if (m[k] === undefined) v = t[k];
+      else if (t[k] === undefined) v = m[k];
+      else v = both ? both(m[k], t[k]) : m[k];
+      if (v !== undefined) out[k] = clone(v);
+    }
+    return out;
+  }
+  // Counts (pomodoros logged) never go backwards when both sides moved.
+  const most = (a, b) => (typeof a === 'number' && typeof b === 'number' ? Math.max(a, b) : a);
+
+  // ─── Pages ───
+  const EMPTY_PAGE = { name: '', text: '' };
+  function mergePage(base, mine, theirs) {
+    const b = base || EMPTY_PAGE, out = {};
+    for (const k of new Set([...Object.keys(mine), ...Object.keys(theirs)])) {
+      let v;
+      if (k === 'text') v = mergeText(b.text || '', mine.text || '', theirs.text || '');
+      else if (k === 'progress') v = mergeMap(b[k], mine[k], theirs[k], most);
+      else if (k === 'took' || k === 'folded') v = mergeMap(b[k], mine[k], theirs[k]);
+      else v = clone(pick(b[k], mine[k], theirs[k]));
+      if (v !== undefined) out[k] = v;
+    }
+    return out;
+  }
+  function mergePages(base, mine, theirs) {
+    const b = base || {}, out = {};
+    for (const id of new Set([...Object.keys(mine || {}), ...Object.keys(theirs || {})])) {
+      const o = b[id], m = (mine || {})[id], t = (theirs || {})[id];
+      if (m && t) out[id] = mergePage(o, m, t);
+      else {
+        const left = m || t;
+        // Missing on one side: new (keep), deleted and untouched here (drop), or deleted there but edited here (keep).
+        if (!o || !same(o, left)) out[id] = clone(left);
+      }
+    }
+    return out;
+  }
+
+  // ─── The whole account ───
+  // { pages: { id: page }, order: [id], settings, wins: { day, n }, pomoStreak, run: { v, at }, links: { id: link } }
+  function mergeVault(base, mine, theirs) {
+    if (!theirs) return mine;
+    const b = base || {};
+    const pages = mergePages(b.pages, mine.pages, theirs.pages);
+    const order = [];
+    for (const id of [...(mine.order || []), ...(theirs.order || []), ...Object.keys(pages)]) if (pages[id] && !order.includes(id)) order.push(id);
+    const out = { pages, order };
+    if (mine.settings || theirs.settings) out.settings = mergeMap(b.settings, mine.settings, theirs.settings);
+    if (mine.links || theirs.links) out.links = mergeMap(b.links, mine.links, theirs.links);
+    if (mine.wins || theirs.wins) {
+      const m = mine.wins || { day: '', n: 0 }, t = theirs.wins || { day: '', n: 0 };
+      out.wins = clone(m.day === t.day ? { day: m.day, n: Math.max(m.n, t.n) } : m.day > t.day ? m : t);
+    }
+    if (mine.pomoStreak !== undefined || theirs.pomoStreak !== undefined) {
+      const o = b.pomoStreak, m = mine.pomoStreak, t = theirs.pomoStreak;
+      out.pomoStreak = m === o && t !== undefined ? t : t === o || t === undefined ? m : Math.max(m || 0, t);
+    }
+    // One timer: whoever touched it last. `at` is stamped only by something a person did.
+    const mr = mine.run, tr = theirs.run;
+    if (mr || tr) out.run = clone(!tr ? mr : !mr ? tr : same(mr, b.run) ? tr : same(tr, b.run) ? mr : tr.at > mr.at ? tr : mr);
+    return out;
+  }
+
+  const api = { stable, same, align, mergeLine, mergeText, followLine, mergeMap, mergePage, mergeVault };
+  if (typeof module === 'object' && module.exports) module.exports = api;
+  else root.DynaMerge = api;
+})(typeof self !== 'undefined' ? self : globalThis);

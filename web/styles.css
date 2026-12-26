@@ -1685,3 +1685,10 @@ body.lg-dialing, body.lg-dialing * { cursor: ns-resize !important; -webkit-user-
 .ls-key { font: 500 11px/1 var(--sans); color: var(--faint); }
 .tg-x:disabled { visibility: hidden; }
 .ls-add { font: 550 12.5px/1 var(--sans); color: var(--text); background: rgb(var(--ink) / .05); border: 1px solid var(--line); border-radius: 99px; padding: 6px 10px; }
+
+/* Sync and live links */
+#liveBtn.on { color: var(--focus-a); }
+.sync-key { user-select: all; overflow-wrap: anywhere; }
+#syncKey, #syncServer { min-width: 0; font: inherit; color: var(--text); background: transparent; border: 1px solid var(--line); border-radius: 8px; padding: 5px 8px; }
+#syncServer { width: 18em; max-width: 100%; }
+#set-sync[hidden], [data-sec="set-sync"][hidden], #liveBtn[hidden] { display: none; }

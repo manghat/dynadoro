@@ -1,0 +1,231 @@
+// Merging, live links and account sync: two simulated devices against the real server. `node --test tests/sync.test.mjs`
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createServer } from 'node:http';
+import { mkdtemp, readdir, readFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { createRequire } from 'node:module';
+import { createApp } from '../server/server.mjs';
+
+const require = createRequire(import.meta.url);
+const M = require('../web/sync/merge.js');
+const C = require('../web/sync/client.js');
+
+const L = (...x) => x.join('\n');
+
+test('merge: changes to different lines both land, including neighbours', () => {
+  assert.equal(M.mergeText(L('a - 1', 'b - 2'), L('a - 3', 'b - 2'), L('a - 1', 'b - 5')), L('a - 3', 'b - 5'));
+});
+test('merge: a tick and a new line under it don’t duplicate the line', () => {
+  assert.equal(M.mergeText(L('Write - 20'), L('✓ Write - 20'), L('Write - 20', 'Email - 10')), L('✓ Write - 20', 'Email - 10'));
+});
+test('merge: a tick and a new estimate join on one line', () => {
+  assert.equal(M.mergeText('Write - 20', '✓ Write - 20', 'Write - 30'), '✓ Write - 30');
+});
+test('merge: the same line reworded twice keeps both', () => {
+  assert.equal(M.mergeText('Write - 20', 'Write - 25', 'Write - 30'), L('Write - 25', 'Write - 30'));
+});
+test('merge: the same change arriving twice counts once', () => {
+  assert.equal(M.mergeText('a', L('a', 'b'), L('a', 'b')), L('a', 'b'));
+  assert.equal(M.mergeText('a', L('a', 'b', 'c'), L('a', 'b')), L('a', 'b', 'c'));
+});
+test('merge: a deleted line stays deleted unless the other side changed it', () => {
+  assert.equal(M.mergeText(L('a', 'b', 'c'), L('a', 'c'), L('a', 'b', 'c', 'd')), L('a', 'c', 'd'));
+  assert.equal(M.mergeText(L('a', 'write - 1', 'c'), L('a', 'c'), L('a', 'write - 2', 'c')), L('a', 'write - 2', 'c'));
+});
+test('merge: blank lines and indentation survive', () => {
+  assert.equal(M.mergeText(L('A', '  b', '', '? finish'), L('A', '  b', '  c', '', '? finish'), L('A', '  b', '', '? finish', '? left')), L('A', '  b', '  c', '', '? finish', '? left'));
+});
+test('merge: nothing either side added is ever lost (random edits)', () => {
+  let seed = 7; const rnd = (n) => (seed = (seed * 16807) % 2147483647) % n;
+  for (let round = 0; round < 400; round++) {
+    const base = Array.from({ length: rnd(8) }, (_, i) => `step ${i} - ${1 + rnd(3)}`);
+    const edit = (tag) => { const x = [...base]; for (let k = rnd(4); k >= 0; k--) { const at = rnd(x.length + 1), how = rnd(3); if (how === 0) x.splice(at, 0, `${tag} new ${round}-${k}`); else if (how === 1 && at < x.length) x.splice(at, 1); else if (at < x.length) x[at] = `✓ ${x[at].replace(/^✓ /, '')}`; } return x; };
+    const a = edit('mine'), b = edit('theirs'), out = M.mergeText(base.join('\n'), a.join('\n'), b.join('\n')).split('\n');
+    for (const line of [...a, ...b].filter((l) => l.includes(' new '))) assert.ok(out.some((o) => o.endsWith(line)), `${line} missing from ${JSON.stringify({ base, a, b, out })}`);
+  }
+});
+test('merge: deleting a page loses to editing it', () => {
+  const p = { kind: 'plan', name: 'P', text: 'a' };
+  assert.deepEqual(M.mergeVault({ pages: { x: p } }, { pages: {}, order: [] }, { pages: { x: p }, order: ['x'] }).pages, {});
+  assert.equal(M.mergeVault({ pages: { x: p } }, { pages: {}, order: [] }, { pages: { x: { ...p, text: 'b' } }, order: ['x'] }).pages.x.text, 'b');
+});
+
+test('recovery key round trips, forgiving the usual slips', () => {
+  const key = Buffer.alloc(32, 7).toString('base64url');
+  const r = C.toRecovery(key);
+  assert.equal(C.fromRecovery(r), key);
+  assert.equal(C.fromRecovery(r.toLowerCase().replace(/-/g, ' ').replace(/0/g, 'o')), key);
+  assert.equal(C.fromRecovery('nope'), null);
+});
+
+// ─── Against a real server ───
+let base, dir, http, google, redis, sub = 'person-1';
+const onRedis = process.env.STORE === 'redis';
+
+// Just enough of Upstash's REST API, in memory.
+function fakeRedis() {
+  const data = new Map();
+  const live = (k) => { const x = data.get(k); if (x && x.until && Date.now() > x.until) data.delete(k); return data.get(k); };
+  const run = {
+    GET: (k) => live(k)?.v ?? null,
+    SET: (k, v, ...o) => { if (o.includes('NX') && live(k)) return null; const px = o.indexOf('PX'); data.set(k, { v: String(v), until: px < 0 ? 0 : Date.now() + +o[px + 1] }); return 'OK'; },
+    DEL: (k) => (data.delete(k) ? 1 : 0),
+    INCR: (k) => { const x = live(k); x.v = String(+x.v + 1); return +x.v; },
+    SCAN: (_c, _m, pattern) => ['0', [...data.keys()].filter((k) => k.startsWith(pattern.slice(0, -1)))],
+    EVAL: (_script, _n, k, mine) => (live(k)?.v === mine && data.delete(k) ? 1 : 0),
+  };
+  const server = createServer(async (req, res) => {
+    let s = ''; for await (const c of req) s += c;
+    const [name, ...args] = JSON.parse(s);
+    res.end(JSON.stringify({ result: run[name](...args) }));
+  });
+  return { server, data };
+}
+test.before(async () => {
+  google = createServer(async (req, res) => {
+    for await (const _ of req);
+    const claims = { aud: 'client', iss: 'https://accounts.google.com', exp: Date.now() / 1000 + 600, sub, email: 'someone@example.com' };
+    res.end(JSON.stringify({ id_token: `x.${Buffer.from(JSON.stringify(claims)).toString('base64url')}.x` }));
+  });
+  await new Promise((ok) => google.listen(0, ok));
+  dir = await mkdtemp(join(tmpdir(), 'dyna-'));
+  http = createServer();
+  await new Promise((ok) => http.listen(0, ok));
+  base = `http://localhost:${http.address().port}`;
+  const env = { DATA_DIR: dir, PUBLIC_URL: base, GOOGLE_CLIENT_ID: 'client', GOOGLE_CLIENT_SECRET: 'secret', GOOGLE_TOKEN_URL: `http://localhost:${google.address().port}/token` };
+  if (!onRedis) return http.on('request', (await createApp(env)).handler);
+  // As deployed: the Vercel function, reached the way vercel.json's rewrite reaches it.
+  redis = fakeRedis();
+  await new Promise((ok) => redis.server.listen(0, ok));
+  Object.assign(process.env, env, { KV_REST_API_URL: `http://localhost:${redis.server.address().port}`, KV_REST_API_TOKEN: 't' });
+  const fn = (await import('../api/index.mjs')).default, files = (await createApp(env)).handler;
+  http.on('request', async (req, res) => {
+    if (!req.url.startsWith('/api/')) return files(req, res);
+    // Vercel has read the body before the function sees the request.
+    if (req.method === 'POST' || req.method === 'PUT') { let s = ''; for await (const c of req) s += c; req.body = s ? JSON.parse(s) : {}; }
+    const u = new URL(req.url, base);
+    req.url = `/api?route=${u.pathname.slice(5)}${u.search.replace('?', '&')}`;
+    return fn(req, res);
+  });
+});
+test.after(async () => { http.close(); google.close(); redis?.server.close(); await rm(dir, { recursive: true, force: true }); });
+
+function device(pages = {}) {
+  const d = {
+    docs: structuredClone(pages), settings: { pomo: 25, theme: 'dark' }, run: null, notes: [], n: 0, net: true, samples: new Set(), saved: null,
+  };
+  const host = {
+    pages: () => structuredClone(d.docs), order: () => Object.keys(d.docs),
+    extras: () => structuredClone({ settings: d.settings, wins: { day: '', n: 0 }, pomoStreak: 0, run: d.run }),
+    apply: (v) => { d.docs = structuredClone(v.pages); d.settings = { ...v.settings }; d.run = structuredClone(v.run.v); },
+    page: (id) => (d.docs[id] ? { ...d.docs[id] } : null),
+    applyPage: (id, p) => { Object.assign(d.docs[id], p); },
+    addPage: (p) => { const id = `got${d.n++}${Math.random()}`; d.docs[id] = { ...p }; return id; },
+    untouched: (id) => d.samples.has(id), busy: () => false, backup: () => {}, changed: () => {}, note: (t) => d.notes.push(t),
+  };
+  d.sync = C.createSync({ host, server: base, storage: { get: () => d.saved, set: (s) => { d.saved = s; } }, fetch: (...a) => (d.net ? fetch(...a) : Promise.reject(new TypeError('offline'))) });
+  return d;
+}
+const page = (text, name = 'Today') => ({ kind: 'plan', name, text });
+async function signIn(d) {
+  const start = await fetch(await d.sync.signInUrl('web'), { redirect: 'manual' });
+  const state = new URL(start.headers.get('location')).searchParams.get('state');
+  const back = await fetch(`${base}/api/auth/callback?code=c&state=${encodeURIComponent(state)}`, { redirect: 'manual' });
+  await d.sync.redeem(back.headers.get('location').split('#auth=')[1]);
+}
+
+test('live link: both sides see each other, offline edits merge, the owner can end it', async () => {
+  const a = device({ p: page('Write - 20') }), b = device();
+  const url = await a.sync.share('p');
+  const id = await b.sync.join(url.split('#p=')[1]);
+  assert.equal(b.docs[id].text, 'Write - 20');
+  b.docs[id].text = L('✓ Write - 20', 'Email - 10'); await b.sync.sync(); await a.sync.sync();
+  assert.equal(a.docs.p.text, L('✓ Write - 20', 'Email - 10'));
+  a.net = false; a.docs.p.text += '\nfrom a'; await a.sync.sync(); assert.equal(a.sync.status().error, 'offline');
+  b.docs[id].text += '\nfrom b'; await b.sync.sync();
+  a.net = true; await a.sync.sync(); await b.sync.sync();
+  assert.equal(a.docs.p.text, b.docs[id].text);
+  assert.match(a.docs.p.text, /from a/); assert.match(a.docs.p.text, /from b/);
+  await a.sync.stop('p'); await b.sync.sync();
+  assert.equal(b.sync.linked(id), null); assert.equal(b.notes.length, 1); assert.ok(b.docs[id], 'their copy stays');
+});
+
+test('live link: deleting your shared page ends the link', async () => {
+  const a = device({ p: page('x') }), b = device();
+  const id = await b.sync.join((await a.sync.share('p')).split('#p=')[1]);
+  delete a.docs.p; await a.sync.sync(); await b.sync.sync();
+  assert.equal(b.sync.linked(id), null); assert.ok(b.docs[id]);
+});
+
+test('account: a second device needs the recovery key, then everything follows, unreadable to the server', async () => {
+  const mac = device({ m1: page('secret plan - 20') }), web = device({ s1: page('sample', 'Sample') });
+  web.samples.add('s1'); web.settings.theme = 'light';
+  await signIn(mac);
+  assert.ok(mac.sync.account().isNew);
+  await signIn(web);
+  assert.equal(web.sync.account().key, null);
+  assert.equal(await web.sync.enterKey(C.toRecovery(Buffer.alloc(32, 1).toString('base64url'))), false);
+  assert.equal(await web.sync.enterKey(mac.sync.recoveryKey()), true);
+  assert.deepEqual(Object.keys(web.docs), ['m1'], 'untouched sample stays behind');
+  assert.equal(web.settings.theme, 'dark', 'the account’s settings win on a new device');
+
+  web.docs.m1.text = L('secret plan - 20', 'from web - 5'); web.docs.w = page('new page', 'W'); web.settings.pomo = 50;
+  await web.sync.sync(); await mac.sync.sync();
+  assert.deepEqual(mac.docs, web.docs); assert.equal(mac.settings.pomo, 50);
+
+  // The timer: the last person to touch it wins, and only that device rings.
+  mac.run = { docId: 'm1', phase: 'running' }; mac.sync.touchedRun(); await mac.sync.sync(); await web.sync.sync();
+  assert.equal(web.run.phase, 'running'); assert.equal(web.sync.quiet(), true); assert.equal(mac.sync.quiet(), false);
+  await new Promise((ok) => setTimeout(ok, 5));
+  web.run = { docId: 'm1', phase: 'paused' }; web.sync.touchedRun(); await web.sync.sync(); await mac.sync.sync();
+  assert.equal(mac.run.phase, 'paused'); assert.equal(mac.sync.quiet(), true);
+
+  delete mac.docs.w; await mac.sync.sync(); await web.sync.sync();
+  assert.equal(web.docs.w, undefined);
+
+  // A live link made on one device follows the account to the other.
+  await mac.sync.share('m1'); await mac.sync.sync(); await web.sync.sync();
+  assert.ok(web.sync.linked('m1'));
+  assert.equal(web.docs.m1.text, mac.docs.m1.text, 'the two routes don’t double lines');
+
+  const stored = [];
+  if (onRedis) stored.push(...[...redis.data.values()].map((x) => x.v));
+  else for (const kind of ['vaults', 'rooms']) for (const f of await readdir(join(dir, kind))) stored.push(await readFile(join(dir, kind, f), 'utf8'));
+  assert.ok(stored.length);
+  for (const s of stored) assert.doesNotMatch(s, /secret plan/);
+
+  // Signing out and in again doesn't double anything.
+  await web.sync.signOut(); web.docs.m1.text += '\nwhile out - 1'; await signIn(web); await mac.sync.sync();
+  assert.equal(mac.docs.m1.text, web.docs.m1.text);
+  assert.equal(mac.docs.m1.text.split('from web').length, 2);
+
+  await mac.sync.deleteAccount(); await web.sync.sync();
+  assert.equal(web.sync.account(), null); assert.ok(web.docs.m1, 'pages stay on the device');
+});
+
+test('account: a device that lost its pages doesn’t delete them everywhere', async () => {
+  sub = 'person-3';
+  const a = device({ x: page('one', 'One'), y: page('two', 'Two') }), b = device();
+  await signIn(a); await signIn(b); await b.sync.enterKey(a.sync.recoveryKey());
+  b.docs = { fresh: page('sample', 'Sample') }; b.samples.add('fresh');
+  await b.sync.sync(); await a.sync.sync();
+  assert.deepEqual(Object.keys(a.docs).sort(), ['x', 'y']);
+  assert.deepEqual(Object.keys(b.docs).sort(), ['x', 'y']);
+});
+
+test('server: sign-in codes need the right secret and work once; web files can’t be escaped', async () => {
+  sub = 'person-2';
+  const d = device();
+  const start = await fetch(await d.sync.signInUrl('app'), { redirect: 'manual' });
+  const state = new URL(start.headers.get('location')).searchParams.get('state');
+  const html = await (await fetch(`${base}/api/auth/callback?code=c&state=${state}`)).text();
+  const code = /p=A([\w-]+)/.exec(html)[1];
+  const redeem = (verifier) => fetch(`${base}/api/auth/redeem`, { method: 'POST', body: JSON.stringify({ code, verifier }) });
+  assert.equal((await redeem('wrong')).status, 400);
+  assert.equal((await redeem(JSON.parse(d.saved).verifier)).status, 400, 'used up');
+  assert.equal((await fetch(`${base}/api/vault`)).status, 401);
+  assert.equal((await fetch(`${base}/app/..%2fserver%2fserver.mjs`)).status, 404);
+  assert.equal((await fetch(`${base}/app/`)).status, 200);
+});

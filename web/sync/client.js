@@ -1,0 +1,290 @@
+// The sync client: encryption, live links and account sync (docs/SYNC.md). No DOM. It gets the network, a place
+// to keep its own state, and the app's pages from outside, so tests can run two "devices" against one server.
+//
+// host: {
+//   pages() → { id: page }, order() → [id], extras() → { settings, wins, pomoStreak, run },
+//   apply(vault, mine),            // make the app match `vault`; `mine` is what it held a moment ago
+//   page(id) → page | null, applyPage(id, page), addPage(page) → id,
+//   untouched(id) → bool,          // a sample page nobody edited
+//   busy() → bool,                 // mid-composition or mid-drag: apply later
+//   backup(),                      // before the first account sync
+//   changed(),                     // status or links changed: redraw
+//   note(text) }
+(function (root) {
+  'use strict';
+  const M = typeof module === 'object' && module.exports ? require('./merge.js') : root.DynaMerge;
+  const C = root.crypto || (typeof require === 'function' ? require('crypto').webcrypto : null);
+  const enc = new TextEncoder(), dec = new TextDecoder();
+  const MAX = 4e6;
+
+  // ─── Bytes ───
+  const b64 = (u) => { let s = ''; for (let i = 0; i < u.length; i += 8192) s += String.fromCharCode(...u.subarray(i, i + 8192)); return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); };
+  const unb64 = (s) => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0));
+  const random = (n) => C.getRandomValues(new Uint8Array(n));
+  async function through(bytes, stream) {
+    const rd = new Blob([bytes]).stream().pipeThrough(stream).getReader(), out = []; let n = 0;
+    for (;;) { const { done, value } = await rd.read(); if (done) break; n += value.length; if (n > MAX * 2) throw new Error('too long'); out.push(value); }
+    const all = new Uint8Array(n); let i = 0; for (const x of out) { all.set(x, i); i += x.length; }
+    return all;
+  }
+
+  // ─── Encryption: AES-GCM over (deflated) JSON. The first byte says how it was packed. ───
+  const aes = (key) => C.subtle.importKey('raw', unb64(key), 'AES-GCM', false, ['encrypt', 'decrypt']);
+  async function seal(key, value) {
+    const raw = enc.encode(JSON.stringify(value));
+    const packed = typeof CompressionStream === 'function' ? await through(raw, new CompressionStream('deflate-raw')) : null;
+    const body = new Uint8Array(1 + (packed || raw).length); body[0] = packed ? 1 : 0; body.set(packed || raw, 1);
+    const iv = random(12), ct = new Uint8Array(await C.subtle.encrypt({ name: 'AES-GCM', iv }, await aes(key), body));
+    const out = new Uint8Array(12 + ct.length); out.set(iv); out.set(ct, 12);
+    return b64(out);
+  }
+  async function open(key, data) {
+    const u = unb64(data);
+    let body;
+    try { body = new Uint8Array(await C.subtle.decrypt({ name: 'AES-GCM', iv: u.subarray(0, 12) }, await aes(key), u.subarray(12))); }
+    catch (e) { throw Object.assign(new Error('wrong key'), { wrongKey: true }); }
+    const raw = body[0] === 1 ? await through(body.subarray(1), new DecompressionStream('deflate-raw')) : body.subarray(1);
+    return JSON.parse(dec.decode(raw));
+  }
+
+  // ─── The recovery key: the account key itself, written so a person can copy it (Crockford base32) ───
+  const ABC = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
+  function toRecovery(key) {
+    let bits = 0, v = 0, out = '';
+    for (const byte of unb64(key)) { v = (v << 8) | byte; bits += 8; while (bits >= 5) { out += ABC[(v >>> (bits - 5)) & 31]; bits -= 5; } v &= (1 << bits) - 1; }
+    if (bits) out += ABC[(v << (5 - bits)) & 31];
+    return out.match(/.{1,4}/g).join('-');
+  }
+  function fromRecovery(text) {
+    const s = String(text || '').toUpperCase().replace(/[^0-9A-Z]/g, '').replace(/O/g, '0').replace(/[IL]/g, '1');
+    if (s.length !== 52) return null;
+    const out = new Uint8Array(32); let bits = 0, v = 0, n = 0;
+    for (const ch of s) { const x = ABC.indexOf(ch); if (x < 0) return null; v = (v << 5) | x; bits += 5; if (bits >= 8) { out[n++] = (v >>> (bits - 8)) & 255; bits -= 8; } v &= (1 << bits) - 1; }
+    return b64(out);
+  }
+
+  // ─── Live link codes: "L" + [server, room, key]. They travel after the # like copy links do. ───
+  const cleanServer = (s) => {
+    try { const u = new URL(String(s).trim()); if (u.protocol !== 'https:' && !(u.protocol === 'http:' && /^(localhost|127\.0\.0\.1)$/.test(u.hostname))) return null; return (u.origin + u.pathname).replace(/\/+$/, ''); } catch (e) { return null; }
+  };
+  const linkCode = (l) => 'L' + b64(enc.encode(JSON.stringify([l.s, l.r, l.k])));
+  function readLink(code) {
+    try {
+      const [s, r, k] = JSON.parse(dec.decode(unb64(code.slice(1))));
+      if (code[0] !== 'L' || !cleanServer(s) || !/^[\w-]{10,40}$/.test(r) || !/^[\w-]{43}$/.test(k)) return null;
+      return { s: cleanServer(s), r, k };
+    } catch (e) { return null; }
+  }
+  // What someone else's link sends is theirs to write: only these three fields, bounded, no control characters.
+  function cleanPage(p, kind) {
+    if (!p || typeof p.text !== 'string' || typeof p.name !== 'string') throw new Error('not a page');
+    const clean = (s) => s.replace(/\r\n?/g, '\n').replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g, '');
+    return { kind: kind || (p.kind === 'project' ? 'project' : 'plan'), name: clean(p.name).replace(/\n/g, ' ').slice(0, 60), text: clean(p.text).slice(0, 200000) };
+  }
+  const copy = (v) => JSON.parse(JSON.stringify(v));
+  const shared = (p) => ({ kind: p.kind, name: p.name, text: p.text });
+
+  function createSync({ host, storage, fetch: f, server }) {
+    const blank = () => ({ device: b64(random(9)), server: null, account: null, base: null, version: 0, links: {}, rooms: {}, archive: {}, runAt: 0, ringer: null, verifier: null });
+    const load = () => { try { return { ...blank(), ...JSON.parse(storage.get() || '{}') }; } catch (e) { return blank(); } };
+    let st = load(), status = { at: 0, error: '' };
+    const keep = () => storage.set(JSON.stringify(st));
+    const serverURL = () => st.server || server;
+
+    async function call(base, method, path, body, token) {
+      const res = await f(base + path, { method, headers: { ...(body ? { 'content-type': 'application/json' } : {}), ...(token ? { authorization: `Bearer ${token}` } : {}) }, body: body ? JSON.stringify(body) : undefined, cache: 'no-store' });
+      let json = null; try { json = await res.json(); } catch (e) {}
+      if (!res.ok && res.status !== 409) throw Object.assign(new Error((json && json.error) || `server said ${res.status}`), { status: res.status });
+      return { status: res.status, ...json };
+    }
+
+    const snapshot = () => {
+      const x = host.extras();
+      return { pages: host.pages(), order: host.order(), settings: x.settings, wins: x.wins, pomoStreak: x.pomoStreak, run: { v: x.run, at: st.runAt, by: st.ringer }, links: st.links };
+    };
+    // The app changed underneath the person: everything except the links, which live here.
+    const withoutLinks = (v) => ({ ...v, links: null });
+
+    // Joining an account for the first time on this device: its settings win over this device's, untouched sample
+    // pages stay behind, and a page that's already there under another id isn't added twice.
+    function firstJoin(mine, theirs) {
+      const have = new Set(Object.values(theirs.pages || {}).map((p) => M.stable(shared(p))));
+      const drop = Object.keys(mine.pages).filter((id) => !(theirs.pages || {})[id] && (host.untouched(id) || have.has(M.stable(shared(mine.pages[id])))));
+      const pages = { ...mine.pages }; drop.forEach((id) => delete pages[id]);
+      const local = { ...mine, pages, order: mine.order.filter((id) => pages[id]) };
+      return { local, base: { pages: {}, settings: mine.settings, run: mine.run, wins: mine.wins, pomoStreak: mine.pomoStreak, links: {} } };
+    }
+
+    async function syncAccount() {
+      const a = st.account; if (!a || !a.key) return;
+      for (let tries = 0; tries < 4; tries++) {
+        const got = await call(a.server, 'GET', `/api/vault?v=${st.version}`, null, a.token);
+        const theirs = got.data ? await open(a.key, got.data) : got.version && got.version === st.version ? st.base : null;
+        if (st.account !== a) return; // signed out while waiting
+        if (host.busy()) return;
+        const mine = copy(snapshot());
+        let local = mine, base = st.base;
+        // Every page this device knew about is gone at once: that's lost storage, not a decision. Join afresh.
+        const known = base ? Object.keys(base.pages || {}) : [];
+        if (known.length > 1 && !known.some((id) => mine.pages[id])) base = null;
+        if (!base && theirs) ({ local, base } = firstJoin(mine, theirs));
+        const merged = M.mergeVault(base, local, theirs);
+        st.links = copy(merged.links || {}); // a copy: the base must not move when a link is added or removed
+        if (!M.same(withoutLinks(merged), withoutLinks(mine))) {
+          host.apply(merged, mine);
+          st.runAt = merged.run ? merged.run.at : st.runAt; st.ringer = merged.run ? merged.run.by : st.ringer;
+        }
+        if (theirs && M.same(merged, theirs)) { st.base = theirs; st.version = got.version; keep(); return; }
+        const put = await call(a.server, 'PUT', '/api/vault', { data: await seal(a.key, merged), version: got.version || 0 }, a.token);
+        if (put.status !== 409) { st.base = copy(merged); st.version = put.version; keep(); return; }
+        keep(); // someone else wrote first: go round again
+      }
+    }
+
+    async function syncRoom(id) {
+      const link = st.links[id]; if (!link) return;
+      // Deleting a page you shared ends its link too.
+      if (!host.page(id)) {
+        if (link.o) { try { await call(link.s, 'DELETE', `/api/rooms/${link.r}`, null, link.o); } catch (e) { if (e.status !== 404) return; } }
+        delete st.links[id]; delete st.rooms[id]; keep(); return;
+      }
+      for (let tries = 0; tries < 4; tries++) {
+        const room = st.rooms[id] || { base: null, version: 0 };
+        let got;
+        try { got = await call(link.s, 'GET', `/api/rooms/${link.r}?v=${room.version}`); }
+        catch (e) {
+          if (e.status !== 404) throw e;
+          delete st.links[id]; delete st.rooms[id]; keep(); host.note('That live link has ended. Your copy of the page stays.'); host.changed(); return;
+        }
+        const theirs = got.data ? cleanPage(await open(link.k, got.data), room.base && room.base.kind) : room.base;
+        if (host.busy()) return;
+        const page = host.page(id); if (!page || !theirs) return;
+        const mine = shared(page), merged = M.mergePage(room.base || undefined, mine, theirs);
+        merged.kind = mine.kind;
+        if (!M.same(merged, mine)) host.applyPage(id, merged);
+        if (M.same(merged, theirs)) { st.rooms[id] = { base: theirs, version: got.version }; keep(); return; }
+        const put = await call(link.s, 'PUT', `/api/rooms/${link.r}`, { data: await seal(link.k, merged), version: got.version });
+        if (put.status !== 409) { st.rooms[id] = { base: merged, version: put.version }; keep(); return; }
+      }
+    }
+
+    // One round at a time; a call during a round asks for one more.
+    let running = null, again = false;
+    function sync() {
+      if (running) { again = true; return running; }
+      running = (async () => {
+        do {
+          again = false;
+          let error = '';
+          try { await syncAccount(); }
+          catch (e) {
+            if (e.status === 401) { signOutHere(); host.note('You’ve been signed out. Your pages are still on this device.'); }
+            else if (e.wrongKey) { st.account.key = null; keep(); }
+            else error = e.status ? e.message : 'offline';
+          }
+          for (const id of Object.keys(st.links)) {
+            try { await syncRoom(id); } catch (e) { error = error || (e.status ? e.message : 'offline'); }
+          }
+          status = { at: Date.now(), error }; host.changed();
+        } while (again);
+      })().finally(() => { running = null; });
+      return running;
+    }
+
+    // ─── Live links ───
+    async function share(id) {
+      if (!st.links[id]) {
+        const s = cleanServer(serverURL()), page = shared(host.page(id)), k = b64(random(32));
+        const made = await call(s, 'POST', '/api/rooms', { data: await seal(k, page) });
+        st.links[id] = { s, r: made.id, k, o: made.owner };
+        st.rooms[id] = { base: page, version: made.version };
+        keep(); host.changed();
+      }
+      const l = st.links[id];
+      return `${l.s}/app/#p=${linkCode(l)}`;
+    }
+    async function join(code) {
+      const link = readLink(code); if (!link) throw new Error('not a link');
+      const known = Object.keys(st.links).find((id) => st.links[id].r === link.r && host.page(id));
+      if (known) return known;
+      const got = await call(link.s, 'GET', `/api/rooms/${link.r}?v=0`);
+      const page = cleanPage(await open(link.k, got.data));
+      const id = host.addPage(page);
+      st.links[id] = link; st.rooms[id] = { base: page, version: got.version };
+      keep(); host.changed();
+      return id;
+    }
+    // The person who made the link ends it for everyone; anyone else just leaves it.
+    async function stop(id) {
+      const l = st.links[id]; if (!l) return;
+      if (l.o) { try { await call(l.s, 'DELETE', `/api/rooms/${l.r}`, null, l.o); } catch (e) { if (e.status !== 404) throw e; } }
+      delete st.links[id]; delete st.rooms[id]; keep(); host.changed(); sync();
+    }
+
+    // ─── Accounts ───
+    // The page opens this address; the server sends back a one-time code that only this device can redeem.
+    async function signInUrl(flow) {
+      st.verifier = b64(random(32)); keep();
+      const challenge = b64(new Uint8Array(await C.subtle.digest('SHA-256', enc.encode(st.verifier))));
+      return `${cleanServer(serverURL())}/api/auth/google?flow=${flow}&challenge=${challenge}`;
+    }
+    async function redeem(code) {
+      if (!st.verifier) throw new Error('start signing in from here first');
+      const s = cleanServer(serverURL());
+      const r = await call(s, 'POST', '/api/auth/redeem', { code, verifier: st.verifier });
+      st.verifier = null;
+      const old = st.archive[r.account];
+      st.account = { server: s, id: r.account, token: r.token, email: r.email, key: old ? old.key : null, isNew: false };
+      st.base = old ? old.base : null; st.version = 0;
+      host.backup();
+      // A new account: this device makes the key, and claims the account by writing first.
+      if (!st.account.key && !r.hasData) { st.account.key = b64(random(32)); st.account.isNew = true; }
+      keep(); host.changed();
+      await sync();
+    }
+    async function enterKey(text) {
+      const a = st.account, key = fromRecovery(text);
+      if (!a || !key) return false;
+      const got = await call(a.server, 'GET', '/api/vault?v=0', null, a.token);
+      if (got.data) { try { await open(key, got.data); } catch (e) { return false; } }
+      a.key = key; keep(); host.changed(); await sync();
+      return true;
+    }
+    // The key and what was last agreed stay here (not the session), so signing in again doesn't double pages.
+    function signOutHere() {
+      const a = st.account; if (!a) return;
+      if (a.key) st.archive[a.id] = { key: a.key, base: st.base };
+      st.account = null; st.base = null; st.version = 0; keep(); host.changed();
+    }
+    async function signOut() {
+      const a = st.account; if (!a) return;
+      try { await call(a.server, 'POST', '/api/auth/logout', null, a.token); } catch (e) {}
+      signOutHere();
+    }
+    async function deleteAccount() {
+      const a = st.account; if (!a) return;
+      await call(a.server, 'DELETE', '/api/account', null, a.token);
+      delete st.archive[a.id]; st.account = null; st.base = null; st.version = 0; keep(); host.changed();
+    }
+
+    return {
+      savedKey() { if (st.account) { st.account.isNew = false; keep(); } },
+      sync, share, join, stop, signInUrl, redeem, enterKey, signOut, deleteAccount,
+      // Something a person did to the timer: this device now rings, and its timer is the newest.
+      touchedRun() { if (!running) st = load(); st.runAt = Date.now(); st.ringer = st.device; keep(); },
+      quiet: () => !!(st.account && st.account.key && st.ringer && st.ringer !== st.device),
+      linked: (id) => st.links[id] || null,
+      active: () => !!((st.account && st.account.key) || Object.keys(st.links).length),
+      account: () => st.account,
+      recoveryKey: () => (st.account && st.account.key ? toRecovery(st.account.key) : ''),
+      server: serverURL,
+      setServer(s) { const c = s ? cleanServer(s) : null; if (s && !c) return false; st.server = c; keep(); host.changed(); return true; },
+      status: () => status,
+      reload() { st = load(); },
+    };
+  }
+
+  const api = { createSync, seal, open, toRecovery, fromRecovery, linkCode, readLink, cleanServer };
+  if (typeof module === 'object' && module.exports) module.exports = api;
+  else root.DynaSync = api;
+})(typeof self !== 'undefined' ? self : globalThis);

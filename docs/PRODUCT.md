@@ -305,3 +305,6 @@ The owner picked four of five prototypes (`prototypes/delight/`; the receipt was
 - At narrow widths the "numbers are minutes / pomodoros" label under the title is hidden for space, and the menu bar panel never shows it; the placeholder and the guide still say it.
 - The menu bar panel's answer column is narrow, so long answers (`? focus` → "3h 50m of fo…") are cut off. Widening it wraps task names instead, which is worse.
 - Signed ad hoc and built for `arm64` only; fine for this Mac, not for distribution (no Developer ID signing or notarisation yet).
+
+## Sync and accounts (agreed Dec 2026, being built)
+Local-first: everything keeps working offline with no account. Live links need no account. An optional account (Google first, Apple later) syncs everything between your own devices, end-to-end encrypted. This replaces "no account, no sync" for the browser version. The code is public and anyone may run their own server; running it for people is the paid part. Design: `docs/SYNC.md`.

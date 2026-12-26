@@ -1,6 +1,8 @@
-# Only the launch page is served (outputDirectory: site), so upload nothing else.
+# The launch page (outputDirectory: site), the sync function (api/, server/) and nothing else.
 # web/ is copied to site/app at deploy time (vercel.json buildCommand): the app you can try in a browser.
 /*
 !/site
 !/web
+!/api
+!/server
 !/vercel.json

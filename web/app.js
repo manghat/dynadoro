@@ -158,6 +158,7 @@ Marketing and planning - 3
     try { localStorage.setItem(STORE, data); } catch (e) {}
     const msg = { type: 'save', data, ...pages };
     native(msg);
+    syncChanged();
     return JSON.stringify(msg);
   }
 
@@ -1860,6 +1861,8 @@ Marketing and planning - 3
   // A link was opened: its page joins yours and opens. The same page twice is still one page.
   async function openShared(code) {
     if (IS_POP) return;
+    if (code[0] === 'L') return joinLive(code);
+    if (code[0] === 'A') return finishSignIn(code.slice(1));
     let p; try { p = await unpackPage(code); } catch (e) { return sayNote('That link doesn’t open. It may have been cut short.', null, null, 7000); }
     let d = S.docs.find((x) => x.kind === p.kind && x.name === p.name && x.text === p.text);
     if (!d) { d = blankDoc(p.kind, p.name, p.text); S.docs.push(d); }
@@ -1869,9 +1872,9 @@ Marketing and planning - 3
     sayNote(`Someone sent you ${p.name ? `“${p.name}”` : 'a page'}. It’s yours now.`, mac ? 'Open in the Mac app' : null, () => { location.href = `dynadoro://open?p=${code}`; }, 12000);
   }
   function routeShared() {
-    const m = location.hash.match(/^#p=(.+)$/); if (!m || isNative) return;
+    const m = location.hash.match(/^#(p|auth)=(.+)$/); if (!m || isNative) return;
     history.replaceState(null, '', location.pathname + location.search); // a reload doesn't open it again
-    openShared(m[1]);
+    if (m[1] === 'auth') finishSignIn(m[2]); else openShared(m[2]);
   }
   // A passing note at the foot of the window, with at most one button.
   let noteT = 0;
@@ -2177,6 +2180,7 @@ Marketing and planning - 3
     return end - lastActive() >= AWAY_MS;
   }
   function holdsAt(end) {
+    if (syncQuiet() && (S.settings.startNext || 'ask') === 'away') return false; // you're on another device
     const m = S.settings.startNext || 'ask';
     return m === 'ask' || (m === 'away' && awayAt(end));
   }
@@ -2813,8 +2817,9 @@ Marketing and planning - 3
       type: 'state', phase: r ? (r.held ? 'ready' : r.phase) : 'idle',
       title: seg ? seg.title : '', isBreak: !!(seg && seg.isBreak),
       remaining: remainingMs(), total: active ? segTotal() : 0,
+      quiet: syncQuiet(), // another of your devices is the one you're using: it rings, this one doesn't
       timeline: timeline(),
-      settings: { sound: st.sound, ambience: st.ambience, volume: st.volume, warn: st.warn, barStyle: st.barStyle, barTitle: st.barTitle, autoUpdate: st.autoUpdate, popStyle: st.popStyle || 'glass', pal: st.pal !== false },
+      settings: { sound: st.sound, ambience: syncQuiet() ? 'off' : st.ambience, volume: st.volume, warn: st.warn, barStyle: st.barStyle, barTitle: st.barTitle, autoUpdate: st.autoUpdate, popStyle: st.popStyle || 'glass', pal: st.pal !== false },
     });
   }
 
@@ -2861,12 +2866,14 @@ Marketing and planning - 3
     if (S.run && S.run.kind === 'plan' && !S.run.items.length) syncRunFromDoc();
     if (PRIMARY) { syncNative(); if (S.run && S.run.phase === 'running') advance(); }
     applyTagTints(); // the other window may have changed Settings → Tags
+    syncChanged(isNative); // in a browser the other tab has already noted its own changes
     renderAll();
   }
 
   window.Tempo = {
     presence(idle) { presence(idle); },
     command(c) {
+      if (c !== 'tick') lastInput = Date.now(); // a menu or hotkey: a person did this (see Sync)
       if (TIMER_CMDS.has(c)) return timerCommand(c);
       if (c === 'tick') { advance(); return; }
       if (c === 'settings') return openSettings();
@@ -2919,7 +2926,7 @@ Marketing and planning - 3
   function cueFired(cue, manual) {
     // A block waiting for you ('held') sounds the soft heads-up, not the start of focus. The Mac app voices it from the timeline.
     if (isNative) { if (manual) native({ type: 'cue', cue: cue === 'held' ? 'warn' : cue }); }
-    else { playFile(`${S.settings.sound}-${cue === 'held' ? 'warn' : cue}`); browserNotify(cue); }
+    else if (manual || !syncQuiet()) { playFile(`${S.settings.sound}-${cue === 'held' ? 'warn' : cue}`); browserNotify(cue); }
     if (cue === 'done' && !IS_POP) setTimeout(confetti, 250);
   }
   function playFile(name, vol) {
@@ -2952,7 +2959,7 @@ Marketing and planning - 3
   // Browser fallback for ambience; the Mac app does this natively.
   function ambienceTick() {
     const s = S.settings; let target = 0;
-    if (s.ambience !== 'off') {
+    if (s.ambience !== 'off' && !syncQuiet()) {
       const r = S.run;
       if (r && r.phase === 'running' && !segInfo().isBreak) {
         target = (s.volume / 100) * 0.5 * Math.min(1, remainingMs() / 10000) * (elapsedMs() < 1500 ? 0 : 1);
@@ -3270,7 +3277,7 @@ Marketing and planning - 3
         if (keepCaret && ed.view && !ed.view.empty) {
           readSel();
           const k = lineOf(s0), f = ed.view.vis[k];
-          at = { f, col: toPageCol(rawLine(ed.view, f), ed.view.base, s0 - lineStart(k)) };
+          at = { f: ed.remap ? ed.remap(f) : f, col: toPageCol(rawLine(ed.view, f), ed.view.base, s0 - lineStart(k)) };
         }
         ed.view = project(d); ed.lastFull = d.text;
         setVal(ed.view.lines.join('\n'));
@@ -4740,6 +4747,7 @@ Marketing and planning - 3
     $('#docHead').innerHTML = `<input class="doc-title" id="docName" maxlength="60" aria-label="Name" spellcheck="false">
       <span class="doc-kind" id="docKind"></span>
       <button class="icon-btn sm" data-act="copyLink" title="Copy this page as a link" aria-label="Copy this page as a link"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M10 14a4 4 0 0 0 5.700 0l3-3a4 4 0 0 0-5.700-5.700l-1 1"/><path d="M14 10a4 4 0 0 0-5.700 0l-3 3a4 4 0 0 0 5.700 5.700l1-1"/></svg></button>
+      <button class="icon-btn sm" data-act="liveLink" id="liveBtn" title="Live link: edit this page together" aria-label="Live link"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="2"/><path d="M8.500 8.500a5 5 0 0 0 0 7M15.500 8.500a5 5 0 0 1 0 7M5.600 5.600a9 9 0 0 0 0 12.800M18.400 5.600a9 9 0 0 1 0 12.800"/></svg></button>
       <button class="icon-btn sm" data-act="guide" id="guideBtn" title="How this works" aria-label="How this works"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M9.6 9.3a2.5 2.5 0 0 1 4.8.9c0 1.7-2.4 2.1-2.4 3.6"/><path d="M12 17.2h.01"/></svg></button>
       <button class="icon-btn sm danger" data-act="deleteDoc" title="Delete" aria-label="Delete">${ICON.trash}</button>`;
   }
@@ -5900,7 +5908,7 @@ Marketing and planning - 3
     $('#sPal').checked = S.settings.pal !== false;
     $('#sAutoUpd').checked = S.settings.autoUpdate;
     if (!settingsOn) { settingsOn = true; closeViewMenu(); renderAll(); $('#doc').scrollTop = 0; scrollTo(0, 0); }
-    renderPickers(); renderUpdate(); renderPages(); renderListSettings(); renderTagSettings(); markSetNav();
+    renderPickers(); renderUpdate(); renderPages(); renderListSettings(); renderTagSettings(); renderSync(); markSetNav();
   }
   // Back to the page you were on (Done, Esc, or picking anything in the sidebar).
   function closeSettings() {
@@ -6197,6 +6205,7 @@ Marketing and planning - 3
     hideStarterTags: () => { S.settings.tagStarters = false; save(); renderAll(); },
     pip: () => native({ type: 'pip' }),
     copyLink: () => copyLink(curDoc()),
+    liveLink: () => liveLink(curDoc()),
     stop: (b) => arm(b, 'End it?', () => cmd('stop')),
     toggle: () => window.Tempo.command('toggle'),
     skip: () => cmd('skip'),
@@ -6383,6 +6392,180 @@ Marketing and planning - 3
     })(t0);
   }
 
+  // ─── Sync and live links (docs/SYNC.md; the engine is sync/client.js, merging is sync/merge.js) ───
+  // Off until you make or open a live link, or sign in: until then nothing here touches the network. Its own state
+  // (session, keys, what was last agreed) is kept apart from S, which the other view can replace wholesale.
+  const SYNC_STORE = 'dynadoro.sync', HOSTED = 'https://www.dynadoro.app'; // www: the bare domain redirects, which API requests can't follow
+  // These belong to one machine or one window, so they don't follow you.
+  const LOCAL_SETTINGS = new Set(['pal', 'popStyle', 'barStyle', 'barTitle', 'autoUpdate', 'sideHidden', 'zoom']);
+  const clone = (v) => (v === undefined ? v : JSON.parse(JSON.stringify(v)));
+  const sameVal = (a, b) => DynaMerge.stable(a) === DynaMerge.stable(b);
+  let lastInput = 0, lastRun = null, applying = false, composing = false, pointerHeld = false, syncT = 0, syncAvailable = isNative;
+  const runFingerprint = () => (S.run ? JSON.stringify({ ...S.run, toast: null }) : '');
+  const syncedSettings = () => Object.fromEntries(Object.entries(S.settings).filter(([k]) => !LOCAL_SETTINGS.has(k)));
+  const syncPage = (d) => clone({ kind: d.kind, name: d.name, text: d.text, progress: d.progress, took: d.took || {}, folded: d.folded, zoom: d.zoom || null, meta: d.meta, created: d.created });
+  // A page changed from elsewhere: whoever is typing in it keeps the caret on the same line.
+  function followCaret(d, before) {
+    [homeEd, popEd].forEach((ed) => { if (ed && ed.docId === d.id && before !== d.text) ed.remap = (f) => DynaMerge.followLine(before, d.text, f); });
+  }
+  function showSynced() {
+    applying = true;
+    try {
+      settleDocs(); outsideEdits++; lastRun = runFingerprint();
+      save(); applyType(); applyTagTints(); syncNative(); renderAll(); renderPickers();
+      if (S.run && S.run.kind === 'plan') scheduleRunSync();
+    } finally { applying = false; [homeEd, popEd].forEach((ed) => { if (ed) ed.remap = null; }); }
+  }
+  const syncHost = {
+    pages: () => Object.fromEntries(S.docs.map((d) => [d.id, syncPage(d)])),
+    order: () => S.docs.map((d) => d.id),
+    extras: () => ({ settings: clone(syncedSettings()), wins: clone(S.wins), pomoStreak: S.pomoStreak || 0, run: clone(S.run) }),
+    apply(v) {
+      S.docs.filter((d) => !v.pages[d.id]).forEach((d) => forgetFile(d, true)); // the Mac app puts its file in the Trash
+      S.docs = v.order.map((id) => {
+        const p = clone(v.pages[id]); let d = docById(id);
+        if (!d) return { ...blankDoc(p.kind), ...pageFields(p), id };
+        if (!sameVal(syncPage(d), p)) { const before = d.text; Object.assign(d, pageFields(p)); followCaret(d, before); }
+        return d;
+      });
+      if (v.settings) Object.entries(v.settings).forEach(([k, x]) => { if (!LOCAL_SETTINGS.has(k)) S.settings[k] = clone(x); });
+      if (v.wins) S.wins = clone(v.wins);
+      if (v.pomoStreak !== undefined) S.pomoStreak = v.pomoStreak;
+      if (v.run) S.run = clone(v.run.v) || null;
+      showSynced();
+    },
+    page: (id) => { const d = docById(id); return d ? syncPage(d) : null; },
+    applyPage(id, p) {
+      const d = docById(id); if (!d) return;
+      const before = d.text;
+      carryKeys(d, before, p.text); d.text = p.text; d.name = p.name; followCaret(d, before);
+      showSynced();
+    },
+    addPage(p) { const d = blankDoc(p.kind, p.name, p.text); S.docs.push(d); commit(); return d.id; },
+    // A sample nobody touched stays behind when this device joins an account.
+    untouched: (id) => { const d = docById(id); return !!d && !Object.keys(d.progress || {}).length && ((d.name === 'Today' && d.text === SAMPLE_PLAN) || (d.name === 'Launch' && d.text === SAMPLE_PROJECT)); },
+    // Mid-composition or mid-drag, or with the pages folder unreadable, nothing is changed underneath you.
+    busy: () => composing || pointerHeld || !!(isNative && DISK && !DISK.ok),
+    backup: () => { try { localStorage.setItem('dynadoro.backup-before-sync', JSON.stringify(S)); } catch (e) {} },
+    changed: () => { renderSync(); syncNative(); },
+    note: (t) => sayNote(t, null, null, 7000),
+  };
+  const Sync = DynaSync.createSync({
+    host: syncHost,
+    server: isNative || !/^https?:$/.test(location.protocol) ? HOSTED : location.origin,
+    storage: { get: () => localStorage.getItem(SYNC_STORE), set: (s) => { try { localStorage.setItem(SYNC_STORE, s); } catch (e) {} } },
+    fetch: (url, o) => fetch(url, o),
+  });
+  const syncQuiet = () => Sync.quiet();
+  // One round at a time across tabs too, each starting from what the last one saved.
+  function runSync() {
+    if (!PRIMARY || !Sync.active()) return Promise.resolve();
+    if (!navigator.locks) return Sync.sync();
+    return navigator.locks.request('dynadoro-sync', () => { Sync.reload(); return Sync.sync(); });
+  }
+  // Called after every save: note whether a person just changed the timer, then send what's new.
+  // Only the main view writes sync state: the menu bar panel's changes arrive here through external().
+  function syncChanged(fromPanel) {
+    if (applying || !PRIMARY) return;
+    const sig = runFingerprint();
+    if (lastRun !== null && sig !== lastRun && (fromPanel || Date.now() - lastInput < 2500)) Sync.touchedRun();
+    lastRun = sig;
+    if (Sync.active()) { clearTimeout(syncT); syncT = setTimeout(runSync, 900); }
+  }
+
+  async function liveLink(d) {
+    if (!d) return;
+    if (!d.text.trim()) return sayNote('There’s nothing on this page to share yet.');
+    try {
+      const url = await Sync.share(d.id);
+      if (isNative) native({ type: 'copy', text: url }); else copyText(url);
+      sayNote('Live link copied. Anyone with it can edit this page.', 'Stop sharing', () => Sync.stop(d.id).then(() => sayNote('No longer shared.'), () => sayNote('Couldn’t reach the server, so it’s still shared.')), 9000);
+    } catch (e) { sayNote('Couldn’t reach the sync server.', null, null, 6000); }
+  }
+  async function joinLive(code) {
+    let id;
+    try { id = await Sync.join(code); } catch (e) { return sayNote(e.status === 404 ? 'That live link has ended.' : 'That live link doesn’t open.', null, null, 7000); }
+    S.current = id; settingsOn = false; tagView = null; find = null; commit(); scrollTo(0, 0);
+    const mac = !isNative && /Mac/.test(navigator.platform || '') && !navigator.maxTouchPoints;
+    sayNote('This page is shared. Changes go both ways.', mac ? 'Open in the Mac app' : null, () => { location.href = `dynadoro://open?p=${code}`; }, 12000);
+  }
+  async function signIn() {
+    const url = await Sync.signInUrl(isNative ? 'app' : 'web');
+    if (isNative) native({ type: 'openURL', url }); else location.href = url;
+  }
+  async function finishSignIn(code) {
+    try { await Sync.redeem(code); } catch (e) { return sayNote('Sign-in didn’t finish. Try it again from Settings.', null, null, 7000); }
+    openSettings(); renderSync(); $('#set-sync').scrollIntoView();
+  }
+
+  let showKey = false;
+  const syncedAgo = (t) => { const s = Math.round((Date.now() - t) / 1000); return s < 10 ? 'just now' : s < 90 ? `${s}s ago` : `${Math.round(s / 60)}m ago`; };
+  function renderSync() {
+    if (IS_POP) return;
+    const live = $('#liveBtn'), d = curDoc(), on = !!(d && Sync.linked(d.id));
+    if (live) { live.hidden = !syncAvailable && !on; live.classList.toggle('on', on); live.setAttribute('aria-pressed', String(on)); }
+    const a = Sync.account(), st = Sync.status(), kept = $('.trial-note');
+    if (kept) kept.textContent = a && a.key ? 'Your pages sync, encrypted' : 'Your pages stay in this browser';
+    $('#set-sync').hidden = !syncAvailable && !a; $('[data-sec="set-sync"]').hidden = $('#set-sync').hidden;
+    if (!settingsOn) return;
+    const btn = (act, label, cls = 'secondary') => `<button type="button" class="${cls} small" data-sync="${act}">${label}</button>`;
+    const row = (title, sub, right = '') => `<div class="set-row"><span class="set-txt set-grow"><span>${title}</span>${sub ? `<span class="set-sub">${sub}</span>` : ''}</span>${right ? `<span class="set-btns">${right}</span>` : ''}</div>`;
+    const state = st.error ? (st.error === 'offline' ? 'Offline. Changes send when you’re back.' : esc(st.error)) : st.at ? `Synced ${syncedAgo(st.at)}.` : 'Ready.';
+    let h;
+    if (!a) h = row('Sync across your devices', 'Optional. Your pages are encrypted before they leave this device.', btn('in', 'Sign in with Google', 'primary'));
+    else if (!a.key) h = row('Enter your recovery key', `Signed in as ${esc(a.email)}. The key is shown in Settings on your other device.`, btn('out', 'Sign out'))
+      + `<div class="set-row"><input type="text" id="syncKey" class="set-grow" spellcheck="false" autocomplete="off" aria-label="Recovery key" placeholder="XXXX-XXXX-…">${btn('unlock', 'Unlock', 'primary')}</div>`;
+    else {
+      h = row(esc(a.email), state, btn('out', 'Sign out'));
+      h += showKey || a.isNew
+        ? row('Recovery key', `<code class="sync-key">${Sync.recoveryKey()}</code><br>Save this somewhere safe. A new device needs it, and we can’t get it back for you.`, btn('copyKey', 'Copy') + btn('hideKey', 'I’ve saved it'))
+        : row('Recovery key', 'For signing in on another device.', btn('showKey', 'Show'));
+      h += row('Delete account', 'Removes the synced copy. Pages on your devices stay.', btn('delete', 'Delete…', 'secondary danger'));
+    }
+    setHTML('#syncRows', h);
+    const inp = $('#syncServer'); if (inp && document.activeElement !== inp) inp.value = Sync.server();
+  }
+  function bindSync() {
+    if (IS_POP) return;
+    $('#set-sync').addEventListener('click', async (e) => {
+      const b = e.target.closest('[data-sync]'); if (!b) return;
+      const act = b.dataset.sync;
+      try {
+        if (act === 'in') await signIn();
+        else if (act === 'unlock') { if (!(await Sync.enterKey($('#syncKey').value))) sayNote('That key doesn’t open your pages.'); }
+        else if (act === 'out') await Sync.signOut();
+        else if (act === 'showKey') showKey = true;
+        else if (act === 'hideKey') { showKey = false; Sync.savedKey(); }
+        else if (act === 'copyKey') { if (isNative) native({ type: 'copy', text: Sync.recoveryKey() }); else copyText(Sync.recoveryKey()); sayNote('Recovery key copied.'); }
+        else if (act === 'delete') arm(b, 'Delete for good?', () => Sync.deleteAccount().catch(() => sayNote('Couldn’t reach the server.')));
+      } catch (err) { sayNote('Couldn’t reach the sync server.'); }
+      renderSync();
+    });
+    $('#syncServer').addEventListener('change', (e) => {
+      if (Sync.account()) { sayNote('Sign out before changing the server.'); return renderSync(); }
+      if (!Sync.setServer(e.target.value.trim())) sayNote('That needs to be an https address.');
+      renderSync();
+    });
+  }
+  function bootSync() {
+    lastRun = runFingerprint();
+    addEventListener('pointerdown', () => { lastInput = Date.now(); pointerHeld = true; }, true);
+    ['pointerup', 'pointercancel', 'blur'].forEach((t) => addEventListener(t, () => { pointerHeld = false; }, true));
+    addEventListener('keydown', () => { lastInput = Date.now(); }, true);
+    document.addEventListener('compositionstart', () => { composing = true; }, true);
+    document.addEventListener('compositionend', () => { composing = false; }, true);
+    bindSync();
+    let n = 0;
+    if (PRIMARY) setInterval(() => { if (!document.hidden || ++n % 8 === 0) runSync(); if (settingsOn) renderSync(); }, 4000);
+    addEventListener('online', runSync); addEventListener('focus', runSync);
+    runSync();
+    // In a browser, the server that sent the page says whether it can sync; a plain static host can't.
+    if (!isNative && /^https?:$/.test(location.protocol)) fetch(`${Sync.server()}/api/config`).then((r) => r.json()).then((c) => { syncAvailable = !!c.dynadoro; renderSync(); }).catch(() => renderSync());
+    renderSync();
+    // The browser version opens without a connection (sw.js).
+    if (!isNative && 'serviceWorker' in navigator && !/[?&]test/.test(location.search)) navigator.serviceWorker.register('sw.js').catch(() => {});
+  }
+
   // ───────────────────────── Boot ─────────────────────────
   bootDisk(); // the Mac app: pages come from their Markdown files
   if (!IS_POP) bindDrop();
@@ -6399,6 +6582,7 @@ Marketing and planning - 3
   // The main window persists what loading changed (a migration, pages found on disk). In the Mac app the menu bar
   // panel doesn't: its copy would overwrite the main window's and race it for the files.
   if (PRIMARY) save();
+  bootSync();
   if (!IS_POP) { routeShared(); addEventListener('hashchange', routeShared); }
   // The Mac app shows the window once this first frame (in its font) is on screen, never an empty one.
   const T_BOOTED = performance.now();

@@ -1,0 +1,74 @@
+# Sync, accounts and live links (being built)
+
+Agreed with the owner, Dec 2026. See "State of the build" at the end.
+
+## Decided
+- **Local-first.** Every feature works offline with no account, as it does today. Sync sits on top.
+- **Live links** need no account: the link is the key.
+- **Accounts** are for keeping your own devices (Mac, web) in step. Google sign-in first, Apple later.
+- **Everything syncs** between your devices.
+- **End-to-end encrypted.** The server stores what it can't read.
+
+## Hosting and money
+The repo stays public, server included. Anyone can host their own; we charge for hosting it for people (owner, Dec 2026). So the server runs with plain Node and files on disk, not only on Vercel; both apps let you set the server address; self-hosters bring their own Google client. The licence stays MIT unless the owner changes it.
+
+## Signing in
+- **Web:** ordinary Google sign-in (authorisation code flow), handled by a few functions on the existing Vercel project.
+- **Mac app:** Google blocks sign-in inside embedded web views, so the app opens the default browser. The web page signs in, then returns to the app with `dynadoro://auth?code=…`. The app makes a random secret before opening the browser and must present it to redeem the code, so another app that catches the link gets nothing. Codes are single use and short-lived. `application(_:open:)` in `mac/main.swift` needs to accept this second kind of link.
+- **Apple, later:** needs the paid Apple developer account. An account is our own ID with one or more sign-ins attached, so Apple is added from a signed-in device. Don't match accounts by email: Apple can hide it.
+
+## Encryption
+Google says who you are but gives no secret to encrypt with. So:
+- The first device makes the account key and shows a **recovery key** to save.
+- Another device gets the key by entering the recovery key, which a signed-in device can show. (Approval from a signed-in device is not built.)
+- Losing every signed-in device and the recovery key loses the synced copy. Say so plainly when showing it. Local files are unaffected.
+- On the web the code that decrypts is served by us, so this protects stored data, not against a tampered site.
+
+## What syncs
+| Data | How two devices' changes combine |
+|---|---|
+| Page text and ticks | Three-way merge by line. Same line changed twice: keep both |
+| New, renamed, deleted pages | Deletions are recorded, so an offline device doesn't bring a page back. An edit beats a deletion |
+| Progress, folds, zoom | Per line; if both changed, the device that syncs last wins (counts: the higher) |
+| Settings | Per setting; if both changed, the device that syncs last wins |
+| Running timer | One timer across devices; the latest action (start, pause, done) wins |
+| Wins, streak | Counted once, however many devices saw it |
+
+Proposed, for the owner to confirm:
+- Things tied to one machine stay on it: the pages folder, window and face positions, the hotkey, update checks.
+- Every device shows the running timer; only the one you last used rings. A browser tab that is closed or asleep can't be relied on to ring.
+- A device that was offline must not restart or end a timer with stale actions.
+
+## Live links
+A link holds a room ID and a key after the `#`. It shares one page (text and ticks), never settings or the timer. Needs: stop sharing, expiry, size and rate limits. Anyone with the link can edit. The current "copy" link stays.
+
+## Risks to settle first
+- **Two sync systems.** Mac pages sync through iCloud Drive today. The owner will drop that once our sync works (Dec 2026). Until then, treat a change that arrives twice as one change. When dropping it: back up, move pages to a local folder, and note that `~/Documents` itself syncs through iCloud if "Desktop & Documents Folders" is on. People with no account lose the Mac-to-Mac sync they get now.
+- **Losing writing.** Merge needs tests before it touches real pages, and a backup of `state.json` and the pages folder before first sync.
+- **First sign-in** combines what's on the device with what's in the account. It never replaces either. Untouched sample pages aren't uploaded.
+- **Signing out** keeps the pages on the device.
+- Deleting an account deletes its server data.
+
+## Build order
+1. Merge and change tracking, with tests. No network.
+2. Offline web app (service worker).
+3. Live links.
+4. Google sign-in, encryption, page sync.
+5. Settings, timer, wins.
+6. Apple sign-in.
+
+## Needed from the owner before steps 3 and 4
+- A Google Cloud OAuth client for `dynadoro.app`, with a privacy policy page.
+- A database on the Vercel project for the hosted service (choose when deploying).
+- Site copy that says "No account, no network" changes to say both are optional.
+
+## State of the build (Dec 2026, branch `worktree-sync`)
+Built: merge (`web/sync/merge.js`), client and encryption (`web/sync/client.js`), server (`server/`), offline web app (`web/sw.js`), live links, Google sign-in, sync of pages, settings, timer and wins, quiet on devices you aren't using. Tests: `node --test tests/sync.test.mjs` (files), and with `STORE=redis` in front (the Vercel function on Redis).
+
+Hosting is on Vercel (owner, Dec 2026): `api/index.mjs` with Upstash Redis (`server/redis.mjs`), at `https://www.dynadoro.app`. Not deployed yet; not yet run against a real Upstash database.
+
+Not built: Apple sign-in; approval from a signed-in device; privacy policy and site copy; a menu item for live links in the Mac app.
+
+Not tested: real Google sign-in; the sync UI inside the installed Mac app (the web view was checked for encryption, storage and network only); returning from the browser through `dynadoro://`; two Macs with iCloud Drive; phones; a self-hosted `http://localhost` server from the Mac app.
+
+Known limits: moving a line on one device while another edits it can leave both copies. Two tabs or devices typing in the same line keep both versions. Deleting an account leaves its live links until they expire.
