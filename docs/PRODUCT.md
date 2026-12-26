@@ -189,6 +189,14 @@ The owner: "Keyboard functionality while editing. This really feels broken … w
 - **Links show as their label** and open with a click (see "Tags and links").
 - Kept from before: ⌥⇧↑/↓ moves lines (Dynalist uses ⌘↑/↓, which on the Mac is the start and end of the page, so Dynadoro keeps them), ⌘↵ starts, ⌘⇧↵ checks, ⌘. zooms, ⌘⇧. / Esc go back up (⌘[ is Back, see "Back and forward").
 
+## Today draws from the projects (first piece built, Dec 2026)
+A project is what there is to do; a plan is when. Design in `docs/MODES.md`, section 3.
+- **A plan line that opens with a link to a project step stands for that step** (`[[Launch › Copy]] - 2p`; tags, a note or ` - a date` may follow). Pomodoros the plan runs fill the step's dots (a step in minutes gets the minutes). Checking or unchecking the line does the same to the step; checking it off early counts the pomodoro, as in the project. Checking the step in the project leaves the plan line alone.
+- **The plan's number is how much you'll do in this block; the project's is how big the step is.** Scheduling never changes the estimate.
+- **`[[` in a plan offers the open steps** with what's left of each, and picking one writes that size in.
+- **A link to a whole project or a branch only links** (owner's pick, Dec 2026). Its pomodoros count nowhere; link a step to have them counted. Don't guess a step for it.
+- **Not built yet:** "send to today" from a project step, the `today 9:00` marker on it, and Plan for… (Today, Tomorrow, Someday).
+
 ## Tags and links (built, Dec 2026)
 The owner asked for "tags that nest" (`#work/clients` sits under `#work`, ready to browse) and "wiki links … exactly like Dynalist, so notes become a web you can walk through". This reverses the earlier "Not doing: links, tags" line in `docs/OUTLINE.md`. Decisions (owner's picks where noted):
 - **`#word` is a tag anywhere in a line** (owner's pick); the line stays a task or note. A `#` before a space, digit or another `#` is still a comment, which matches Markdown headings. `Issue #12` isn't a tag. A task's name in the timer and dock drops its tags; the text and the line's key keep them.

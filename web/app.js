@@ -623,6 +623,33 @@ Marketing and planning - 3
     return { full, view: { ...view, lines: newLines, vis, to, empty: false, full } };
   }
 
+  // ─── A plan line that is a project step (docs/PRODUCT.md, "Today draws from the projects") ───
+  // A plan line that opens with a link to a step in a project (`[[Launch › Copy]] - 2p`; tags, a (note) or ` - a date`
+  // may follow, other words make it a line of its own) stands for that step: what runs here is logged there, and its check follows. Links to a whole page or a branch only link.
+  function linkedStep(planDoc, name) {
+    const m = String(name || '').replace(TAG_RE, '$1').trim().match(/^\[\[([^[\]\n]+)\]\](?:\s*\([^()]*\))?(?:\s*[-–—:|]\s.*)?$/);
+    const r = m && resolveLink(m[1], planDoc);
+    return r && r.doc && r.doc.kind === 'project' && r.line && r.line.type === 'task' ? r : null;
+  }
+  // Time a plan block spent, on its linked step: finished pomodoros for a step in pomodoros, minutes for one in minutes.
+  function creditStep(planDoc, key, pomos, mins) {
+    const l = planDoc && parseLines(planDoc.text, 'plan').find((x) => x.type === 'task' && x.key === key);
+    const t = l && !l.isBreak && linkedStep(planDoc, l.name); if (!t) return;
+    const add = t.line.count != null ? pomos : mins; if (!add) return;
+    t.doc.progress[t.line.key] = Math.round(((t.doc.progress[t.line.key] || 0) + add) * 100) / 100;
+  }
+  // Lines of a plan that were just checked or unchecked do the same to their steps.
+  function mirrorChecks(planDoc, A, B, pairs) {
+    pairs.forEach(([i, j]) => {
+      const o = A[i], n = B[j];
+      if (o.type !== 'task' || n.type !== 'task' || o.name !== n.name || o.done === n.done) return;
+      const t = linkedStep(planDoc, n.name); if (!t || t.line.done === n.done) return;
+      const m = toggleChecks(t.doc.text, 'project', [t.line.line]); if (!m) return;
+      t.doc.text = m.text; t.doc.updated = Date.now();
+      if (S.run && S.run.docId === t.doc.id) scheduleRunSync();
+    });
+  }
+
   // Keep logged pomodoros, folds, zoom and the running timer attached to lines when they're renamed or re-parented.
   // Lines are matched by position around the edit; a key that still exists elsewhere is never moved.
   // A structural edit that knows where every line went (a move) passes `known` pairs of [old line, new line].
@@ -635,6 +662,7 @@ Marketing and planning - 3
     for (let i = 0; i < p; i++) pairs.push([i, i]);
     if (!known && a.length === b.length) for (let i = p; i < a.length - s; i++) pairs.push([i, i]);
     for (let k = 0; k < s; k++) pairs.push([a.length - 1 - k, b.length - 1 - k]);
+    if (doc.kind === 'plan') mirrorChecks(doc, A, B, pairs);
     const keysOf = (L) => new Set(L.filter((l) => l.type !== 'blank').map((l) => l.key));
     const oldKeys = keysOf(A), newKeys = keysOf(B), r = S.run, mine = r && r.docId === doc.id;
     doc.folded = doc.folded || {};
@@ -2120,8 +2148,10 @@ Marketing and planning - 3
       if (r.kind === 'plan') {
         // How long the block really took (+5 min, early finishes), for an honest estimate vs actual.
         // Ten more minutes on a step is time spent, not more planned.
-        const it = r.items[r.index];
-        if (planSeg(r) && subOf(r) < it.segs.length - 1) {
+        const it = r.items[r.index], part = planSeg(r);
+        if (part && !part.isBreak) creditStep(docById(r.docId), it.key, 1, part.mins);
+        else if (it && !it.segs && !it.isBreak) creditStep(docById(r.docId), it.key, 0, segTotal() / 60000);
+        if (part && subOf(r) < it.segs.length - 1) {
           cue = nextSub(r, end);
           if (!manual && cue === 'focus' && holdsAt(end)) { hold(r, end); cue = 'held'; break; }
           continue;
@@ -2243,6 +2273,7 @@ Marketing and planning - 3
         const now = Date.now(), it = old[r.index], spent = Math.max(0, (r.pausedAt || now) - r.segStart) / 60000 + subSpent(r) - leadSpent(r), resting = onLead(r);
         const left = Math.max(0, segTotal() - elapsedMs()) + segTail(r) * 60000;
         const inBreaks = r.subKey === r.curKey ? r.subBreaks || 0 : 0;
+        const part = planSeg(r);
         r.subKey = null;
         // Still on the break before it: it never ran, so there's nothing to log or win, and the break carries on.
         if (it && !resting) logTook(r, { key: it.key, mins: spent, planned: r.more === it.key ? 0 : it.mins - (it.lead || 0), breaks: inBreaks });
@@ -2250,6 +2281,8 @@ Marketing and planning - 3
         // Checked off (not deleted) while it ran: finishing early is a win.
         const line = it && parseLines(doc.text, 'plan').find((l) => l.type === 'task' && l.key === it.key);
         const won = !!(line && line.done && !it.isBreak && !resting);
+        // As in a project, a pomodoro checked off early counts.
+        if (won) creditStep(doc, it.key, part && !part.isBreak ? 1 : 0, spent);
         // Carry on with the first step after it that still exists (or after the last step already passed).
         const has = (x) => items.some((y) => y.key === x.key);
         const after = old.slice(r.index + 1).find(has), before = old.slice(0, r.index).reverse().find(has);
@@ -3806,11 +3839,17 @@ Marketing and planning - 3
       if (kind === 'tag') return tagSuggestions(q);
       const pages = S.docs.filter((x) => fits(norm(docName(x)))).map((x) => ({ insert: docName(x), label: docName(x), sub: x.kind === 'plan' ? 'Plan' : 'Project', page: true, rank: norm(docName(x)).startsWith(nq) ? 0 : 1 }));
       const lines = [], here = ed.view && !ed.view.empty ? ed.view.vis[lineOf(s0)] : -1;
-      if (words.length) {
+      // In a plan the open project steps are offered before you type anything, each with what's left of it.
+      const plan = d.kind === 'plan';
+      if (words.length || plan) {
         [d, ...S.docs.filter((x) => x !== d)].forEach((x) => parseLines(x.text, x.kind).forEach((l) => {
           if (!linkable(l) || l.type === 'comment' || lines.length > 60 || (x === d && l.line === here)) return;
           const label = plainText(l.title).replace(TAG_RE, '$1').trim(); if (!label || !fits(norm(label))) return;
-          lines.push({ insert: linkTextFor(x, l, d), label, sub: [docName(x), ...l.path.map(plainText)].join(' › '), rank: (norm(label).startsWith(nq) ? 2 : 3) + (x === d ? 0 : 0.5) });
+          const step = plan && x.kind === 'project' && l.type === 'task' && !l.isBreak && isOpen(x, l);
+          if (!words.length && !step) return;
+          const left = step ? Math.max(1, Math.round((l.count != null ? l.count : l.mins) - (x.progress[l.key] || 0))) : 0;
+          lines.push({ insert: linkTextFor(x, l, d), label, sub: [...(step ? [stepLeft(x, l)] : []), [docName(x), ...l.path.map(plainText)].join(' › ')].join(' · '),
+            size: step ? `${left}${l.count != null ? 'p' : 'm'}` : '', rank: !words.length ? -1 : (norm(label).startsWith(nq) ? 2 : 3) + (x === d ? 0 : 0.5) });
         }));
       }
       const out = [...pages, ...lines].sort((a, b) => a.rank - b.rank).slice(0, 8);
@@ -3838,7 +3877,12 @@ Marketing and planning - 3
       const x = ac && ac.items[i]; if (!x) return;
       const st = s0, start = ac.start, kind = ac.kind;
       closeAc();
-      if (kind === 'wiki') replace(start, val.slice(st, st + 2) === ']]' ? st + 2 : st, `[[${x.insert}]]`);
+      if (kind === 'wiki') {
+        const end = val.slice(st, st + 2) === ']]' ? st + 2 : st;
+        // A project step picked into a plan brings its size, unless the line already says more.
+        const bare = x.size && /^[ \t]*(\n|$)/.test(val.slice(end));
+        replace(start, end, `[[${x.insert}]]${bare ? ` - ${x.size}` : ''}`);
+      }
       else replace(start, st, x.insert + (/^\s/.test(val.slice(st)) || st === val.length ? '' : ' '));
       closeAc();
     }
@@ -4532,7 +4576,7 @@ Marketing and planning - 3
 
   // tests/outline.html loads the app with ?test and checks the roll-up through these (no effect otherwise).
   if (/[?&]test\b/.test(location.search)) {
-    window.TempoTest = { state: () => S, parseLines, writeUnits, measure, pomoSegs, rollup, projectStats, planSnapshot, planSchedule, ledgerRows, answerQ, zoomSummary,
+    window.TempoTest = { state: () => S, onDocText, parseLines, writeUnits, measure, pomoSegs, rollup, projectStats, planSnapshot, planSchedule, ledgerRows, answerQ, zoomSummary,
       dockHTML, budgetMarks, hlLine, toggleChecks, moveBlock, carryKeys, doneBranches, lineMarks, renderAll: () => renderAll(),
       tokenAt, resolveLink, tagIndex, tagged, litLines, backlinks, linkTextFor, tagSuggestions, starterTags, tagsHTML: () => tagsHTML(),
       editors, curDoc: () => curDoc(), select: (id) => select(id),
@@ -4605,6 +4649,7 @@ Marketing and planning - 3
           ${row('break (call mom) - 5', '5 min rest. Break, lunch, walk and coffee make rest blocks')}
           ${shared('? finish')}
         </div>
+        <p class="g-foot">A line that links a project step (type <b>[[</b> and pick one) logs its pomodoros there, and checking it off here checks it off there.</p>
         <p class="g-foot">Questions you can ask: <b>finish</b>, <b>left</b>, <b>focus</b>, <b>breaks</b>, <b>next</b>, <b>wins</b>. Want to count pomodoros across days instead? Use a <button class="g-link" data-act="newProject">project</button>.</p>
         ${outlineFoot}`;
     }

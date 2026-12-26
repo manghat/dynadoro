@@ -776,6 +776,39 @@
       eq('project', [tj(0), tj(1), tj(2), tj(4), tj(5), tj(6)], ['build › api', 'build › api in build', 'build › api', 'build › ui', 'ship', 'ship']);
     });
 
+    // ─── Today draws from the projects ───
+    const linked = (planText, projText, progress = {}) => {
+      const j = doc('project', projText, progress, { name: 'Launch' }), p = doc('plan', planText);
+      S.docs.push(j, p); S.settings.autoBreak = true;
+      return { p, j };
+    };
+    const unlink = (x) => { S.run = null; S.docs = S.docs.filter((d) => d !== x.p && d !== x.j); };
+    const run = (p) => { T.restartPlan(p.id); };
+    const pass = () => { S.run.segStart = Date.now() - 26 * 60000; S.run.phase = 'running'; S.run.pausedAt = null; S.run.held = null; T.advance(true); };
+    check('linked · each pomodoro run from the plan fills a dot on the project step', ({ eq }) => {
+      const x = linked('[[Launch › Copy]] - 2p\nEmail - 20', 'Site\n  Copy - 4');
+      try { run(x.p); pass(); eq('after one', x.j.progress['site › copy'], 1); pass(); eq('the break adds nothing', x.j.progress['site › copy'], 1); pass(); eq('after two', x.j.progress['site › copy'], 2); pass(); eq('other lines add nothing', Object.keys(x.j.progress), ['site › copy']); } finally { unlink(x); }
+    });
+    check('linked · a step in minutes gets the minutes; a page or branch link gets nothing', ({ eq }) => {
+      const x = linked('[[Launch › Call]] - 10\n[[Launch]] - 1p\n[[Launch › Site]] - 1p', 'Site\n  Copy - 4\nCall - 15m');
+      try { run(x.p); pass(); eq('minutes', x.j.progress.call, 10); for (let i = 0; i < 6; i++) pass(); eq('keys', Object.keys(x.j.progress), ['call']); } finally { unlink(x); }
+    });
+    check('linked · checking and unchecking in the plan does the same in the project', ({ eq }) => {
+      const x = linked('[[Launch › Copy]] #work (today) - 2p', 'Copy - 4');
+      try {
+        const tick = () => { const m = x.p.text.startsWith('✓ ') ? x.p.text.slice(2) : '✓ ' + x.p.text; T.onDocText(x.p, m); };
+        tick(); eq('checked', x.j.text, '✓ Copy - 4'); tick(); eq('unchecked', x.j.text, 'Copy - 4');
+      } finally { unlink(x); }
+    });
+    check('linked · a date after the link still links; other words do not', ({ eq }) => {
+      const x = linked('[[Launch › Copy]] - Jan 7 12 noon 1p\n[[Launch › Copy]] follow up - 1p', 'Copy - 4');
+      try { run(x.p); for (let i = 0; i < 4; i++) pass(); eq('dots', x.j.progress.copy, 1); } finally { unlink(x); }
+    });
+    check('linked · checked off early counts the pomodoro', ({ eq }) => {
+      const x = linked('[[Launch › Copy]] - 2p\nB - 10', 'Copy - 4');
+      try { run(x.p); T.onDocText(x.p, '✓ [[Launch › Copy]] - 2p\nB - 10'); eq('step', x.j.text, '✓ Copy - 4'); eq('dots', x.j.progress.copy, 1); } finally { unlink(x); }
+    });
+
     done(results);
   });
 
