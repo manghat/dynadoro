@@ -62,13 +62,15 @@ A link holds a room ID and a key after the `#`. It shares one page (text and tic
 - A database on the Vercel project for the hosted service (choose when deploying).
 - Site copy that says "No account, no network" changes to say both are optional.
 
-## State of the build (Dec 2026, branch `worktree-sync`)
-Built: merge (`web/sync/merge.js`), client and encryption (`web/sync/client.js`), server (`server/`), offline web app (`web/sw.js`), live links, Google sign-in, sync of pages, settings, timer and wins, quiet on devices you aren't using. Tests: `node --test tests/sync.test.mjs` (files), and with `STORE=redis` in front (the Vercel function on Redis).
+## State of the build (Dec 2026)
+Built: merge (`web/sync/merge.js`), client and encryption (`web/sync/client.js`), server (`server/`), offline web app (`web/sw.js`), live links, Google sign-in, sync of pages, settings, timer and wins, quiet on devices you aren't using, a privacy page. Tests: `node --test tests/sync.test.mjs` (files), and with `STORE=redis` in front (the Vercel function on Redis).
 
-Hosting is on Vercel (owner, Dec 2026): `api/index.mjs` with Upstash Redis (`server/redis.mjs`), at `https://www.dynadoro.app`. Not deployed yet; not yet run against a real Upstash database.
+Hosting is on Vercel (owner, Dec 2026): `api/index.mjs` with Upstash Redis (`server/redis.mjs`), at `https://www.dynadoro.app`.
 
-Not built: Apple sign-in; approval from a signed-in device; privacy policy and site copy; a menu item for live links in the Mac app.
+Tried by the owner: live links on a preview deployment (real Upstash); real Google sign-in and sync against a local server, between two browser windows and the Mac app, including the return through `dynadoro://`.
 
-Not tested: real Google sign-in; the sync UI inside the installed Mac app (the web view was checked for encryption, storage and network only); returning from the browser through `dynadoro://`; two Macs with iCloud Drive; phones; a self-hosted `http://localhost` server from the Mac app.
+Not built: Apple sign-in; approval from a signed-in device; a menu item for live links in the Mac app; a Mac release with sync (2.8 doesn't have it).
+
+Not tested: Google sign-in on the live site; two Macs; phones.
 
 Known limits: moving a line on one device while another edits it can leave both copies. Two tabs or devices typing in the same line keep both versions. Deleting an account leaves its live links until they expire.
