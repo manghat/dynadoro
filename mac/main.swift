@@ -42,6 +42,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
     var webView: WKWebView!
     var popWeb: WKWebView!
     var popover: NSPopover!
+    // The menu bar panel's page (and its web process, ~27 MB) loads the first time the panel is opened.
+    var popLoaded = false, popWaiting = false
+    var popInjected: String?   // the state the panel's page started from
+    var liveViews: [WKWebView] { [webView, popLoaded ? popWeb : nil].compactMap { $0 } }
     var statusItem: NSStatusItem!
     var ticker: Timer?
     var activity: NSObjectProtocol?
@@ -193,13 +197,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
         launched = true
         window.alphaValue = 1
         trace("visible")
-        load(popWeb, pop: true) // the menu bar panel loads second, so it doesn't slow the main window
     }
 
     // Saves in the web views are debounced; write any pending one before quitting.
     var quitReplied = false
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        let views = [webView, popWeb].compactMap { $0 }
+        let views = liveViews
         if views.isEmpty { return .terminateNow }
         let group = DispatchGroup()
         for w in views {
@@ -434,6 +437,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
     }
     @objc func togglePopover() {
         if popover.isShown { popover.performClose(nil); return }
+        if !popLoaded {
+            // First open: load the page, and show the panel once it has (didFinish). A second press cancels.
+            popWaiting = true; popLoaded = true; popInjected = latestState
+            load(popWeb, pop: true)
+            return
+        }
+        if popWeb.isLoading { popWaiting.toggle(); return }
+        showPopover()
+    }
+    func showPopover() {
+        popWaiting = false
         guard let b = statusItem.button else { return }
         NSApp.activate(ignoringOtherApps: true)
         fitPopover(screen: b.window?.screen)
@@ -442,6 +456,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
         popover.contentViewController?.view.window?.makeKey()
         popWeb.window?.makeFirstResponder(popWeb)
         send("popShown", to: popWeb)
+        trace("popover shown")
     }
     // The panel's width (body.v-pop.browser in styles.css matches it).
     let popWidth: CGFloat = 420
@@ -586,6 +601,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
     func webView(_ w: WKWebView, didFinish navigation: WKNavigation!) {
         trace(w === popWeb ? "pop loaded" : "main loaded")
         pushUpdate(to: w)
+        if w === popWeb {
+            // A save that landed while the panel was loading found no page to take it.
+            if let s = latestState, s != popInjected { w.evaluateJavaScript("window.Tempo && window.Tempo.external(\(s))", completionHandler: nil) }
+            popInjected = nil
+            if popWaiting { showPopover() }
+        }
         // Links that came with the launch. Not on "ready": that waits for a painted frame, which a sleeping screen never gives.
         if w === webView { pageReady = true; pendingShare.forEach(openShared); pendingShare = [] }
     }
@@ -1163,7 +1184,7 @@ extension AppDelegate {
         let info: [String: Any] = ["status": updateStatus, "current": currentVersion, "latest": updateLatest,
                                    "error": updateError, "page": updatePage?.absoluteString ?? Self.releasesPage.absoluteString]
         guard let d = try? JSONSerialization.data(withJSONObject: info), let s = String(data: d, encoding: .utf8) else { return }
-        let views = target.map { [$0] } ?? [webView, popWeb].compactMap { $0 }
+        let views = target.map { [$0] } ?? liveViews
         for w in views { w.evaluateJavaScript("window.Tempo && window.Tempo.update && window.Tempo.update(\(s))", completionHandler: nil) }
     }
 
@@ -1507,7 +1528,7 @@ extension AppDelegate {
             latestState = s
             try? s.data(using: .utf8)?.write(to: stateURL, options: .atomic)
             // Keep the other view in step.
-            if let w { (w === popWeb ? webView : popWeb)?.evaluateJavaScript("window.Tempo && window.Tempo.external(\(s))", completionHandler: nil) }
+            if let w, let other = liveViews.first(where: { $0 !== w }) { other.evaluateJavaScript("window.Tempo && window.Tempo.external(\(s))", completionHandler: nil) }
         }
         if !reply.isEmpty, let w { pushDisk(reply, to: w) }
     }

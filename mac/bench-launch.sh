@@ -51,8 +51,8 @@ run() {
     open -n --stdout "$out" --stderr /dev/null --env CFFIXED_USER_HOME="$HOME_DIR" --env TEMPO_TRACE=1 \
       --env TEMPO_TRACE_T0="$(perl -MTime::HiRes=time -e 'printf "%.6f", time')" "$APP_ABS"
   fi
-  # The menu bar panel loads last; a locked or hidden screen paints nothing, so "ready" waits for the 1.5s fallback.
-  for _ in $(seq 1 100); do grep -q "pop loaded" "$out" && break; sleep 0.05; done
+  # A locked or hidden screen paints nothing, so "ready" waits for the 1.5s fallback.
+  for _ in $(seq 1 100); do grep -q " visible" "$out" && break; sleep 0.05; done
   stop_ours
   cat "$out"; rm -f "$out"
 }
