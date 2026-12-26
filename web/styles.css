@@ -1658,3 +1658,30 @@ body.lg-dialing, body.lg-dialing * { cursor: ns-resize !important; -webkit-user-
 /* ───────────────────────── A passing note (Link copied) ───────────────────────── */
 .note-in { display: flex; align-items: center; gap: 14px; padding: 11px 16px; border-radius: 12px; font-size: 13px; color: var(--text); background: rgb(var(--raised)); box-shadow: 0 0 0 1px var(--line-hi), 0 14px 34px rgb(var(--shadow) / calc(.45 * var(--shadow-k))); }
 .note-in button { white-space: nowrap; }
+
+/* Plan for… (⇧⌘T): the row button, where a step is planned, the menu, and its lists in Settings */
+.a-for { width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; flex: none; color: var(--text-2);
+  background: rgb(var(--ink) / .07); opacity: 0; transition: opacity .2s, background .2s, color .2s; }
+.ans-row:hover .a-for, .ans-row.caret .a-for, .a-for:focus-visible { opacity: 1; }
+.a-for:hover { background: rgb(var(--ink) / .14); color: var(--text); }
+.a-when { flex: none; padding: 3px 8px; border-radius: 99px; font: 550 11px/1.2 var(--sans); color: var(--muted); border: 1px solid var(--line); white-space: nowrap; }
+.a-when:hover { color: var(--text); border-color: var(--line-hi); }
+.ledger.compact .a-for { display: none; }
+/* The button takes room only when it shows; a page with steps planned gets a wider answer column for the labels. */
+.ans-row:not(:hover):not(.caret) .a-for:not(:focus-visible) { position: absolute; pointer-events: none; }
+.ledger:not(.compact):has(.a-when) { --ans-w: 320px; }
+.ledger.compact .a-when { display: none; }
+@media (max-width: 1000px) { .ledger:not(.compact):has(.a-when) { --ans-w: 250px; } .ans-row:has(.a-dots) .a-for { display: none; } }
+@media (max-width: 860px) { .a-when { display: none; } .ledger:not(.compact):has(.a-when) { --ans-w: 158px; } }
+@media (max-width: 560px) { .a-for { display: none; } .ledger:not(.compact):has(.a-when) { --ans-w: 92px; } }
+#forMenu { position: fixed; z-index: 40; min-width: 180px; max-width: 260px; padding: 4px; border-radius: 12px; background: var(--surface); border: 1px solid var(--line-hi);
+  box-shadow: 0 16px 40px -14px rgb(var(--shadow) / calc(.7 * var(--shadow-k))); }
+#forMenu .for-head { padding: 6px 10px 4px; font: 600 11px/1 var(--sans); color: var(--muted); }
+#forMenu button { display: flex; justify-content: space-between; gap: 16px; width: 100%; padding: 7px 10px; border-radius: 8px; font: 550 13px/1.25 var(--sans); color: var(--text); text-align: left; }
+#forMenu button:hover, #forMenu button:focus-visible { background: rgb(var(--ink) / .07); outline: none; }
+#forMenu kbd { font: 500 11px/1 var(--sans); color: var(--faint); }
+.ls-name { flex: 1; }
+.ls-name input { width: 100%; }
+.ls-key { font: 500 11px/1 var(--sans); color: var(--faint); }
+.tg-x:disabled { visibility: hidden; }
+.ls-add { font: 550 12.5px/1 var(--sans); color: var(--text); background: rgb(var(--ink) / .05); border: 1px solid var(--line); border-radius: 99px; padding: 6px 10px; }

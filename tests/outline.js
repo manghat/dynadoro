@@ -809,6 +809,31 @@
       try { run(x.p); T.onDocText(x.p, '✓ [[Launch › Copy]] - 2p\nB - 10'); eq('step', x.j.text, '✓ Copy - 4'); eq('dots', x.j.progress.copy, 1); } finally { unlink(x); }
     });
 
+    // ─── Plan for… ───
+    const lists = (text, fn) => {
+      const j = doc('project', text, { 'site › copy': 1 }, { name: 'Launch' }); const keep = S.docs.slice(), was = S.settings.planFor;
+      S.docs = [j]; S.settings.planFor = [{ name: 'Today' }, { name: 'Tomorrow' }]; S.run = null;
+      try { fn(j, () => S.docs.find((d) => d.name === 'Today'), () => S.docs.find((d) => d.name === 'Tomorrow')); }
+      finally { S.docs = keep; S.settings.planFor = was; }
+    };
+    check('plan for · a step goes to a list with what is left, once; moves; comes off', ({ eq, has }) => {
+      lists('Site\n  Copy - 4', (j, today, tom) => {
+        T.planFor(j.id, 1, 0); eq('made', today().text.trim(), '[[Launch › Copy]] - 3p');
+        T.planFor(j.id, 1, 0); eq('once', today().text.trim(), '[[Launch › Copy]] - 3p');
+        has('marker', row(j, 'Copy'), 'today ');
+        T.planFor(j.id, 1, 1); eq('moved', [today().text.trim(), tom().text.trim()], ['', '[[Launch › Copy]] - 3p']);
+        has('marker', row(j, 'Copy'), 'tomorrow');
+        T.planFor(j.id, 1, -1); eq('off', [tom().text.trim(), T.plannedSteps().size], ['', 0]);
+      });
+    });
+    check('plan for · goes above the questions; a plan line moves with its notes', ({ eq }) => {
+      lists('Site\n  Copy - 4', (j, today, tom) => {
+        S.docs.push(doc('plan', 'Email - 20\n  to Sam\n\n? finish', {}, { name: 'Today' }));
+        T.planFor(j.id, 1, 0); eq('order', today().text, 'Email - 20\n  to Sam\n[[Launch › Copy]] - 3p\n\n? finish');
+        T.planFor(today().id, 0, 1); eq('left', today().text, '[[Launch › Copy]] - 3p\n\n? finish'); eq('arrived', tom().text.trim(), 'Email - 20\n  to Sam');
+      });
+    });
+
     done(results);
   });
 

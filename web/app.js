@@ -53,6 +53,8 @@ Marketing and planning - 3
     // When a plan's next focus block is due (Settings → Timer; docs/PRODUCT.md "Intentional starts"): 'ask' (the default)
     // always waits for you; 'away' starts it on its own unless you've stepped away from the Mac; 'auto' never waits.
     startNext: 'ask',
+    // The plans ⇧⌘T can send a line to (Settings → Writing): { name, id once the page exists }.
+    planFor: [{ name: 'Today' }, { name: 'Tomorrow' }, { name: 'Someday' }],
     // Starter tags (Settings → Tags; docs/PRODUCT.md "Tags and links"): offered when you type #, listed faintly in the
     // sidebar until used (unless tagStarters is off), and tinted. `color` names a --tc-* ink in styles.css.
     tags: [
@@ -1885,6 +1887,141 @@ Marketing and planning - 3
     el.innerHTML = `<div class="note-in"><span>${esc(text)}</span>${label ? `<button type="button" class="link-btn">${esc(label)}</button>` : ''}</div>`;
     const b = el.querySelector('button'); if (b) b.onclick = () => { el.classList.remove('on'); fn(); };
     placeNote(); requestAnimationFrame(() => el.classList.add('on')); clearTimeout(noteT); noteT = setTimeout(() => el.classList.remove('on'), ms);
+  }
+
+  // ─── Plan for… (docs/PRODUCT.md, "Today draws from the projects") ───
+  // A short list of plan pages (Today, Tomorrow, Someday to start; Settings → Writing). ⇧⌘T on a project step writes a
+  // linked line at the end of one; on a plan line it moves the line there. The lists are ordinary plans, made on first
+  // use. Nothing moves between them on its own.
+  const planLists = () => (Array.isArray(S.settings.planFor) ? S.settings.planFor : DEFAULT_SETTINGS.planFor);
+  const listDoc = (x) => { const d = x.id && docById(x.id); return d && d.kind === 'plan' ? d : S.docs.find((p) => p.kind === 'plan' && norm(docName(p)) === norm(x.name)) || null; };
+  const listName = (x) => { const d = listDoc(x); return d ? docName(d) : x.name; };
+  const stepId = (doc, key) => `${doc.id}\u0000${key}`;
+  // Every project step that has an unchecked line on one of the lists: step → { i: which list, plan, line (its parse) }.
+  // The first list wins when a step is on several.
+  function plannedSteps() {
+    const out = new Map();
+    planLists().forEach((x, i) => {
+      const plan = listDoc(x); if (!plan || !plan.text.includes('[[')) return;
+      parseLines(plan.text, 'plan').forEach((l) => {
+        if (l.type !== 'task' || l.done) return;
+        const t = linkedStep(plan, l.name); if (!t) return;
+        const id = stepId(t.doc, t.line.key); if (!out.has(id)) out.set(id, { i, plan, line: l });
+      });
+    });
+    return out;
+  }
+  // At the end of the plan, above any questions and blank lines left at the foot.
+  function addToPlan(plan, rows) {
+    const lines = plan.text.split('\n');
+    let at = lines.length;
+    while (at > 0 && (!lines[at - 1].trim() || isQuestion(lines[at - 1].trim()))) at--;
+    lines.splice(at, 0, ...rows);
+    onDocText(plan, lines.join('\n'));
+  }
+  // Takes a line, and what's under it, out of a page; returns those lines, outdented to the top level.
+  function takeLines(doc, l) {
+    const lines = doc.text.split('\n'), out = lines.splice(l.line, l.end - l.line + 1).map((r) => dedent(r, l.ind));
+    onDocText(doc, lines.join('\n'));
+    return out;
+  }
+  const runsNow = (doc, key) => isActive(S.run) && S.run.docId === doc.id && S.run.curKey === key;
+  // Send line `f` of a page to list `i`, or (i < 0, a project step) take it off the list it's on.
+  function planFor(docId, f, i) {
+    const doc = docById(docId), l = doc && parseLines(doc.text, doc.kind)[f]; if (!l || (l.type !== 'task' && l.type !== 'group')) return shake();
+    const step = doc.kind === 'project', now = step ? plannedSteps().get(stepId(doc, l.key)) : null;
+    if (now && runsNow(now.plan, now.line.key)) return sayNote('It’s running. Finish or end it first.');
+    if (i < 0) { if (now) { takeLines(now.plan, now.line); commit(); sayNote(`Taken off ${docName(now.plan)}`); } return; }
+    const x = planLists()[i]; if (!x) return;
+    if (step && (l.type !== 'task' || l.done)) return shake();
+    if (!step && runsNow(doc, l.key)) return sayNote('It’s running. Finish or end it first.');
+    let plan = listDoc(x);
+    if (plan && (plan === doc || (now && now.plan === plan))) return sayNote(`Already on ${docName(plan)}`);
+    let link = '';
+    if (step && !now) {
+      // Named by page and line, so it finds the step from any plan.
+      link = linkTextFor(doc, l, null);
+      const found = !/[[\]]/.test(link) && resolveLink(link, plan);
+      if (!found || found.doc !== doc || !found.line || found.line.key !== l.key) return sayNote('That name can’t be linked. Take the brackets or ›  out of it.');
+    }
+    const made = !plan;
+    if (made) { plan = blankDoc('plan', x.name, ''); S.docs.push(plan); }
+    if (made || x.id !== plan.id) S.settings.planFor = planLists().map((y, j) => (j === i ? { name: docName(plan), id: plan.id } : { ...y }));
+    let rows;
+    if (!step) rows = takeLines(doc, l);
+    else if (now) rows = takeLines(now.plan, now.line); // already planned elsewhere: the line moves, size and all
+    else {
+      const left = Math.max(1, Math.round((l.count != null ? l.count : l.mins) - (doc.progress[l.key] || 0)));
+      rows = [`[[${link}]] - ${left}${l.count != null ? 'p' : 'm'}`];
+    }
+    addToPlan(plan, rows);
+    commit();
+    sayNote(`${now || !step ? 'Moved' : 'Added'} to ${docName(plan)}`, 'Show', () => { openPage(plan); focusEditor(plan); });
+  }
+  // What a project step's row says about where it's planned: "today 9:00", "tomorrow", "someday".
+  function whenChip(p, times) {
+    const name = docName(p.plan);
+    let at = '';
+    if (p.i === 0) {
+      let P = times.get(p.plan.id); if (!P) times.set(p.plan.id, (P = planSchedule(p.plan)));
+      const t = P.at.get(p.line.line); if (t) at = ` ${timeParts(t + (p.line.lead || 0) * 60000).clock}`;
+    }
+    return `<button class="a-when" data-goto="${p.plan.id}:${p.line.line}" title="On ${esc(name)}. Go to it">${esc(name.toLowerCase())}${at}</button>`;
+  }
+  // Adds, to the rows the ledger already built, where each step is planned and the button that plans a line.
+  function planMarks(doc, L, out) {
+    const planned = doc.kind === 'project' ? plannedSteps() : null, times = new Map();
+    L.forEach((l) => {
+      const row = out[l.line]; if (!row || l.type !== 'task' || l.done) return;
+      row.html = row.html.replace('<button class="a-play"', `<button class="a-for" data-for="${l.line}" data-docid="${doc.id}" title="${doc.kind === 'plan' ? 'Move to another list' : 'Plan for…'}  ⇧⌘T" aria-label="Plan ${esc(l.title)} for…">${FOR_ICON}</button><button class="a-play"`);
+      const p = planned && planned.get(stepId(doc, l.key));
+      if (p) row.html = whenChip(p, times) + row.html;
+    });
+    return out;
+  }
+  const FOR_ICON = '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="5" width="16" height="15" rx="3"/><path d="M4 10h16M8.5 3v4M15.5 3v4"/></svg>';
+
+  // The menu under the button (or the caret's line): the lists, numbered.
+  let forMenu = null; // { el, back }
+  function closeForMenu(refocus) {
+    if (!forMenu) return;
+    const { el, back } = forMenu; forMenu = null; el.remove();
+    if (refocus && back && back.isConnected) back.focus({ preventScroll: true });
+  }
+  function openForMenu(docId, f, anchor) {
+    closeForMenu();
+    const doc = docById(docId), l = doc && parseLines(doc.text, doc.kind)[f];
+    if (!l || l.done || (l.type !== 'task' && !(doc.kind === 'plan' && l.type === 'group'))) return shake();
+    const now = doc.kind === 'project' ? plannedSteps().get(stepId(doc, l.key)) : null;
+    const items = planLists().map((x, i) => ({ i, name: listName(x), on: !!now && now.i === i, here: listDoc(x) === doc })).filter((x) => !x.here);
+    if (now) items.push({ i: -1, name: `Take off ${docName(now.plan)}` });
+    if (!items.length) return sayNote('Add a list in Settings, under Writing.');
+    const el = document.createElement('div'); el.id = 'forMenu'; el.setAttribute('role', 'menu'); el.setAttribute('aria-label', 'Plan for');
+    el.innerHTML = `<div class="for-head">${doc.kind === 'plan' ? 'Move to' : 'Plan for'}</div>${items.map((x, n) => `<button type="button" role="menuitem" data-list="${x.i}" class="${x.on ? 'on' : ''}"><span>${esc(x.name)}${x.on ? ' ✓' : ''}</span>${x.i < 0 ? '' : `<kbd>${n + 1}</kbd>`}</button>`).join('')}`;
+    forMenu = { el, back: document.activeElement };
+    document.body.append(el);
+    const a = anchor ? anchor.getBoundingClientRect() : { left: innerWidth / 2, right: innerWidth / 2 + 100, top: innerHeight / 3, bottom: innerHeight / 3 };
+    el.style.left = `${Math.max(8, Math.min(innerWidth - el.offsetWidth - 8, a.right - el.offsetWidth))}px`;
+    el.style.top = `${a.bottom + 6 + el.offsetHeight > innerHeight ? Math.max(8, a.top - el.offsetHeight - 6) : a.bottom + 6}px`;
+    const pick = (i) => { closeForMenu(true); planFor(docId, f, i); };
+    el.addEventListener('click', (e) => { e.stopPropagation(); const b = e.target.closest('[data-list]'); if (b) pick(+b.dataset.list); });
+    el.addEventListener('keydown', (e) => {
+      const bs = [...el.querySelectorAll('button')], at = bs.indexOf(document.activeElement);
+      if (e.metaKey || e.ctrlKey) return;
+      e.preventDefault(); e.stopPropagation();
+      if (e.key === 'Escape') closeForMenu(true);
+      else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') bs[(at + (e.key === 'ArrowDown' ? 1 : -1) + bs.length) % bs.length].focus();
+      else if (e.key === 'Enter' || e.key === ' ') { if (at >= 0) pick(+bs[at].dataset.list); }
+      else if (/^[1-9]$/.test(e.key)) { const x = items[+e.key - 1]; if (x && x.i >= 0) pick(x.i); }
+    });
+    el.querySelector('button').focus({ preventScroll: true });
+  }
+  addEventListener('pointerdown', (e) => { if (forMenu && !forMenu.el.contains(e.target)) closeForMenu(); }, true);
+  // ⇧⌘T: for the line the caret is on.
+  function forKey() {
+    const ed = IS_POP ? popEd : homeEd, f = ed ? ed.caretLine() : -1; if (f < 0) return shake();
+    const el = ed.ta.closest('.ledger'), btn = el && el.querySelector(`.a-for[data-for="${f}"]`);
+    openForMenu(ed.docId, f, btn || (document.getSelection().rangeCount ? document.getSelection().getRangeAt(0).startContainer.parentElement : ed.ta));
   }
 
   // ───────────────────────── Projects ─────────────────────────
@@ -4454,7 +4591,8 @@ Marketing and planning - 3
     return true;
   }
   // What each line "means" right now, as HTML for the answer column. Indexed by page line.
-  function ledgerRows(doc) {
+  const ledgerRows = (doc) => planMarks(doc, parseLines(doc.text, doc.kind), baseRows(doc));
+  function baseRows(doc) {
     const L = parseLines(doc.text, doc.kind), R = rollup(doc, L), out = [], r = S.run, big = 4 * S.settings.pomo;
     const P = doc.kind === 'plan' ? planSchedule(doc) : null;
     const qRow = (l) => { const a = answerQ(l.q, doc, parentKey(L, l), P); out[l.line] = { html: `<span class="a-q"${a.title ? ` title="${esc(a.title)}"` : ''}>${a.html}</span>`, cls: a.cls }; };
@@ -4576,7 +4714,7 @@ Marketing and planning - 3
 
   // tests/outline.html loads the app with ?test and checks the roll-up through these (no effect otherwise).
   if (/[?&]test\b/.test(location.search)) {
-    window.TempoTest = { state: () => S, onDocText, parseLines, writeUnits, measure, pomoSegs, rollup, projectStats, planSnapshot, planSchedule, ledgerRows, answerQ, zoomSummary,
+    window.TempoTest = { state: () => S, onDocText, planFor, plannedSteps, parseLines, writeUnits, measure, pomoSegs, rollup, projectStats, planSnapshot, planSchedule, ledgerRows, answerQ, zoomSummary,
       dockHTML, budgetMarks, hlLine, toggleChecks, moveBlock, carryKeys, doneBranches, lineMarks, renderAll: () => renderAll(),
       tokenAt, resolveLink, tagIndex, tagged, litLines, backlinks, linkTextFor, tagSuggestions, starterTags, tagsHTML: () => tagsHTML(),
       editors, curDoc: () => curDoc(), select: (id) => select(id),
@@ -4649,7 +4787,7 @@ Marketing and planning - 3
           ${row('break (call mom) - 5', '5 min rest. Break, lunch, walk and coffee make rest blocks')}
           ${shared('? finish')}
         </div>
-        <p class="g-foot">A line that links a project step (type <b>[[</b> and pick one) logs its pomodoros there, and checking it off here checks it off there.</p>
+        <p class="g-foot">A line that links a project step (type <b>[[</b> and pick one) logs its pomodoros there, and checking it off here checks it off there. <b>⇧⌘T</b> on a project step plans it for Today, Tomorrow or Someday; on a line here it moves the line.</p>
         <p class="g-foot">Questions you can ask: <b>finish</b>, <b>left</b>, <b>focus</b>, <b>breaks</b>, <b>next</b>, <b>wins</b>. Want to count pomodoros across days instead? Use a <button class="g-link" data-act="newProject">project</button>.</p>
         ${outlineFoot}`;
     }
@@ -5283,6 +5421,7 @@ Marketing and planning - 3
   const TIMER_CMDS = new Set(['start', 'startLine', 'toggle', 'skip', 'add5', 'restart', 'end', 'focusMode', 'show', 'sidebar', 'done', 'hideDone']);
   function timerCommand(c) {
     if (c === 'done') return doneRun();
+    if (c === 'planFor') return forKey();
     if (c === 'start') return startKey();
     if (c === 'startLine') return startLine();
     if (c === 'toggle') return S.run && S.run.phase === 'ready' ? readyPrimary() : cmd('toggle');
@@ -5309,6 +5448,7 @@ Marketing and planning - 3
     if (!a && s && k === 'KeyF') return 'focusMode';
     if (!a && s && k === 'KeyH') return 'hideDone';
     if (!a && !s && k === 'KeyT') return 'show';
+    if (!a && s && k === 'KeyT') return 'planFor';
     if (!a && !s && k === 'Backslash') return 'sidebar';
     // ⌘D checks off the running step from anywhere (⌘⇧↵ does it with the caret on its line).
     if (!a && !s && k === 'KeyD') return 'done';
@@ -5719,7 +5859,7 @@ Marketing and planning - 3
     ]],
     ['When a line asks "done?"', [['⌘T', 'Go to the question'], ['Y', 'Done'], ['+', 'Not yet: one more'], ['Esc', 'Later'], ['← →', 'Between the answers'], ['⇧⌘↵', 'Done, on its line']]],
     ['Writing', [
-      ['Tab', 'Indent, or " - " after a name'], ['⇧Tab', 'Outdent'], ['⌥⇧↑ ↓', 'Move the line and what is under it'], ['⇧⌘↵', 'Check or uncheck the line'],
+      ['Tab', 'Indent, or " - " after a name'], ['⇧Tab', 'Outdent'], ['⌥⇧↑ ↓', 'Move the line and what is under it'], ['⇧⌘↵', 'Check or uncheck the line'], ['⇧⌘T', 'Plan the line for Today, Tomorrow…'],
       ['⌘B', 'Bold'], ['⌘I', 'Italic'], ['⌘E', 'Inline code'], ['⌘K', 'Link'], ['⌘Z  ⇧⌘Z', 'Undo, redo'],
     ]],
     ['Outline', [['⌘.', 'Open the line as its own page'], ['⇧⌘.', 'Up a level'], ['⌥-click a bullet', 'Fold or unfold']]],
@@ -5760,7 +5900,7 @@ Marketing and planning - 3
     $('#sPal').checked = S.settings.pal !== false;
     $('#sAutoUpd').checked = S.settings.autoUpdate;
     if (!settingsOn) { settingsOn = true; closeViewMenu(); renderAll(); $('#doc').scrollTop = 0; scrollTo(0, 0); }
-    renderPickers(); renderUpdate(); renderPages(); renderTagSettings(); markSetNav();
+    renderPickers(); renderUpdate(); renderPages(); renderListSettings(); renderTagSettings(); markSetNav();
   }
   // Back to the page you were on (Done, Esc, or picking anything in the sidebar).
   function closeSettings() {
@@ -5852,6 +5992,40 @@ Marketing and planning - 3
   $('#tgReset').addEventListener('click', (e) => arm(e.currentTarget, 'Click again to reset', () => setTags(DEFAULT_SETTINGS.tags)));
   $('#sTagStarters').addEventListener('change', (e) => { S.settings.tagStarters = e.target.checked; save(); renderAll(); });
   $('#sHideDone').addEventListener('change', (e) => setHideDone(e.target.checked));
+
+  // ─── The lists ⇧⌘T sends to (Settings → Writing) ───
+  function setLists(list) { S.settings.planFor = list; save(); renderListSettings(); renderAll(); }
+  const copyLists = () => planLists().map((x) => ({ ...x }));
+  function renderListSettings() {
+    if (!settingsOn) return;
+    const list = planLists(), used = new Set(list.map((x) => listDoc(x)).filter(Boolean));
+    const spare = S.docs.filter((d) => d.kind === 'plan' && !used.has(d));
+    $('#setLists').innerHTML = list.map((x, i) => `<div class="tg-row">
+        <label class="tg-name ls-name"><input data-lsn="${i}" value="${esc(listName(x))}" spellcheck="false" autocomplete="off" aria-label="List name"></label>
+        <span class="ls-key">${i === 0 ? '⇧⌘T ↵' : `⇧⌘T ${i + 1}`}</span>
+        <button type="button" class="icon-btn sm tg-x" data-lsu="${i}" title="Move up" aria-label="Move up"${i ? '' : ' disabled'}>↑</button>
+        <button type="button" class="icon-btn sm tg-x" data-lsx="${i}" title="Take off this list. The page stays" aria-label="Remove">✕</button></div>`).join('');
+    $('#lsAdd').innerHTML = `<option value="">Add a list…</option>${spare.map((d) => `<option value="${d.id}">${esc(docName(d))}</option>`).join('')}<option value="new">A new plan</option>`;
+  }
+  $('#setLists').addEventListener('click', (e) => {
+    const u = e.target.closest('[data-lsu]'), x = e.target.closest('[data-lsx]'), list = copyLists();
+    if (u) { const i = +u.dataset.lsu; [list[i - 1], list[i]] = [list[i], list[i - 1]]; setLists(list); }
+    else if (x) { list.splice(+x.dataset.lsx, 1); setLists(list); }
+  });
+  $('#setLists').addEventListener('change', (e) => {
+    const i = +e.target.dataset.lsn, list = copyLists(), name = e.target.value.trim().slice(0, 60), d = listDoc(list[i]);
+    // Empty, or another page has the name: put the old one back.
+    if (!name || S.docs.some((p) => p !== d && norm(docName(p)) === norm(name))) return renderListSettings();
+    if (d) d.name = name;
+    list[i] = d ? { name, id: d.id } : { name }; setLists(list);
+  });
+  $('#setLists').addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target.tagName === 'INPUT') { e.preventDefault(); e.target.blur(); } });
+  $('#lsAdd').addEventListener('change', (e) => {
+    const v = e.target.value; if (!v) return;
+    let d = docById(v);
+    if (!d) { let n = 1, name = 'List'; while (pageNamed(name)) name = `List ${++n}`; d = blankDoc('plan', name, ''); S.docs.push(d); }
+    setLists([...copyLists(), { name: docName(d), id: d.id }]);
+  });
 
   // ─── Back and forward ───
   // "I was just there, take me back." The main window remembers the places you've been this session, like a browser:
@@ -6071,6 +6245,7 @@ Marketing and planning - 3
     }
     if ((el = t.closest('[data-aq]'))) { answerLine(el.dataset.docid, el.dataset.key, el.dataset.aq); return; }
     if ((el = t.closest('.dot-add'))) { bumpEstimate(el.dataset.docid, el.dataset.key); return; }
+    if ((el = t.closest('[data-for]'))) { openForMenu(el.dataset.docid, +el.dataset.for, el); return; }
     if ((el = t.closest('[data-split]'))) { splitTask(el.dataset.docid, +el.dataset.split, el.closest('.ledger'), !!el.dataset.end); return; }
     if ((el = t.closest('[data-startline]'))) { const d = docById(el.dataset.docid), tg = d && startTarget(d, +el.dataset.startline); if (tg) startAt(d, tg, el); else shake(); return; }
     if ((el = t.closest('[data-start]'))) { startPomodoro(el.dataset.docid, el.dataset.start, el); return; }

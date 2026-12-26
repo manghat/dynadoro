@@ -1,6 +1,6 @@
 # Plans and projects: one language, two questions
 
-Status: **agreed with the owner (Dec 2026).** Step 1 (one language, faint units, the breaks wording) **is built** (session 13, `docs/handoff/13-units.REPORT.md`), and so are the owner's answers to it, Decided 5–8 (session 14, `docs/handoff/14-units-followup.REPORT.md`); of step 3, linked plan lines logging and checking their project step and `[[` filling in the size are built (docs/PRODUCT.md, "Today draws from the projects"); step 2, step 4 and the rest of step 3 are not. The owner's answers are under "Decided" at the end.
+Status: **agreed with the owner (Dec 2026).** Step 1 (one language, faint units, the breaks wording) **is built** (session 13, `docs/handoff/13-units.REPORT.md`), and so are the owner's answers to it, Decided 5–8 (session 14, `docs/handoff/14-units-followup.REPORT.md`); of step 3, linked plan lines logging and checking their project step and `[[` filling in the size are built (docs/PRODUCT.md, "Today draws from the projects"); Plan for… and the planned-step labels are built too; step 2, step 4 and `? next` saying when are not. The owner's answers are under "Decided" at the end.
 
 The owner (Dec 2026): "I am constantly thrown off by the need for p vs no p for pomodoro bits and I am not sure how it overlaps across plan and project. I think the initial direction was not very well thought through."
 

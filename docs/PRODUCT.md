@@ -195,7 +195,10 @@ A project is what there is to do; a plan is when. Design in `docs/MODES.md`, sec
 - **The plan's number is how much you'll do in this block; the project's is how big the step is.** Scheduling never changes the estimate.
 - **`[[` in a plan offers the open steps** with what's left of each, and picking one writes that size in.
 - **A link to a whole project or a branch only links** (owner's pick, Dec 2026). Its pomodoros count nowhere; link a step to have them counted. Don't guess a step for it.
-- **Not built yet:** "send to today" from a project step, the `today 9:00` marker on it, and Plan for… (Today, Tomorrow, Someday).
+- **Plan for…** (⇧⌘T, or the calendar button on the row) on a project step writes a linked line, with what's left as its size, at the end of a list: Today, Tomorrow or Someday, made on first use and editable in Settings → Writing. A step is on one list: sending it again moves its line. On a plan line the same key moves the line, notes and all.
+- **A planned step says where:** `today 9:00`, `tomorrow`, `someday`. Click it to go to the line.
+- **Nothing rolls over on its own.** Tomorrow doesn't become Today overnight; you move lines with ⇧⌘T. This avoids rewriting pages unasked. Revisit if the owner finds Tomorrow going stale.
+- **Open:** Someday is an ordinary plan; `docs/MODES.md` also floats showing the `#someday` tag instead.
 
 ## Tags and links (built, Dec 2026)
 The owner asked for "tags that nest" (`#work/clients` sits under `#work`, ready to browse) and "wiki links … exactly like Dynalist, so notes become a web you can walk through". This reverses the earlier "Not doing: links, tags" line in `docs/OUTLINE.md`. Decisions (owner's picks where noted):
