@@ -46,7 +46,7 @@ export class Controller {
   private slotEls = new Map<string, HTMLElement>(); private slots: Slot[] = []; private tray = -1; private flashes = new Map<number, number>();
   private states = new Map<string, EditorState>(); private memo: { doc: unknown; version: number; stamp: number; page: Page } | null = null;
   private settleT = 0; private typedAt = 0; /** The zoomed line, or null. Always current; `shot.root` is what was last drawn. */ root: number | null = null; private attrs = new Compartment(); private placed = false; private landing: { line?: number } | null = null; private viewRaf = 0;
-  private marksMemo: { page: Page; key: string; v: ReturnType<Controller["marks"]> } | null = null; private phone = false; private ticker = 0; private minute = 0;
+  private marksMemo: { page: Page; key: string; v: ReturnType<Controller["marks"]> } | null = null; private phone = false; private ticker = 0; private minute = Math.floor(Date.now() / 60000);
 
   constructor(readonly core: Core, readonly host: HTMLElement, docId: string, public props: Props) {
     this.docId = docId; this.base = this.doc.text;
@@ -215,7 +215,7 @@ export class Controller {
   /** An edit can put lines under a fold, or out from under one. What shows is always what the core says shows. */
   private agree() {
     const d = this.doc, { state } = this.view, h = state.field(hiddenField); if (this.gone || this.view.composing || d.text !== this.text) return;
-    if (!h.ranges.length && !d.zoom && !this.core.state.settings.hideDone && !Object.values(d.folded).some(Boolean)) return;
+    if (!h.ranges.length && !d.zoom && !this.props.search?.q.trim() && !this.core.state.settings.hideDone && !Object.values(d.folded).some(Boolean)) return;
     const v = this.core.view(d, this.filter()); for (let i = 0; i < state.doc.lines; i++) if (v.hidden[i] !== !!hiddenAt(h, state.doc.line(i + 1).from)) return this.project(true);
   }
   /** Works out which lines show. `keep`: the caret's own line doesn't go from under it; one that's done waits for a pause in the typing. */
@@ -275,12 +275,14 @@ export class Controller {
   // ─── Room under lines ───
   /** Does this line's answer go under it? A long one does on a phone, so it never squeezes the words. */
   below(_line: number, row: Row) { return this.phone && row.parts.length === 1 && row.parts[0].k === "text" && row.parts[0].text.length > 12; }
+  /** A phone answer in words ("ready when you are", "time's up") needs more room beside the line than a length does. */
+  wide(row: Row) { return this.phone && row.parts.some((p) => p.k === "ask" || (p.k === "text" && p.tone === "wait")); }
   private placeSlots() {
     const { rows } = this.page(this.view.state), h = this.view.state.field(hiddenField), doc = this.view.state.doc, out: Slot[] = [];
     if (this.phone) rows.forEach((row, line) => {
       if (!row || line >= doc.lines || hiddenAt(h, doc.line(line + 1).from)) return;
       if (this.below(line, row)) out.push({ line, kind: "answer" });
-      else if (line === this.tray || row.parts.some((p) => p.k === "controls" || (p.k === "ask" && p.open))) out.push({ line, kind: "tray" });
+      else if (line === this.tray || !!row.band) out.push({ line, kind: "tray" });
     });
     if (out.length === this.slots.length && out.every((s, i) => s.line === this.slots[i].line && s.kind === this.slots[i].kind)) return;
     this.slots = out; this.view.dispatch({ effects: setSlots.of(out) });
@@ -326,7 +328,7 @@ export class Controller {
   /** The countdown and the band: read from the core's clock and written straight to the page, four times a second. */
   tick() {
     if (this.gone || document.hidden) return;
-    const m = Math.floor(Date.now() / 60000); if (m !== this.minute) { const first = !this.minute; this.minute = m; if (!first) this.refresh(); }
+    const m = Math.floor(Date.now() / 60000); if (m !== this.minute) { this.minute = m; this.refresh(); }
     this.paintClock();
   }
   paintClock() {

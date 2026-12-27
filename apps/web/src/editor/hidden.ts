@@ -82,11 +82,14 @@ const guardEdits = EditorState.transactionFilter.of((tr) => {
     if (rb) b = Math.max(a, rb.from - 1);
     const inside = h.ranges.filter((r) => r.from > a && r.to < b);
     if (inside.length) {
-      // The lines on either side join; what was hidden between them follows, under the line they became.
-      const end = doc.lineAt(b);
+      // The lines on either side join; what was hidden between them follows, under the line they became. It's worked
+      // around, never replaced, so it stays hidden.
+      const end = doc.lineAt(b).to, first = inside[0]!, last = inside[inside.length - 1]!;
       caret = a + insert.length; touched = true;
-      insert += doc.sliceString(b, end.to) + inside.map((r) => "\n" + doc.sliceString(r.from, r.to)).join("");
-      b = end.to;
+      changes.push({ from: a, to: first.from - 1, insert: insert + doc.sliceString(b, end) });
+      inside.forEach((r, i) => { const next = inside[i + 1]; if (next && next.from - 1 > r.to) changes.push({ from: r.to, to: next.from - 1, insert: "" }); });
+      if (end > last.to) changes.push({ from: last.to, to: end, insert: "" });
+      return;
     } else if (a === b && insert[0] === "\n") {
       // A new line after a folded one goes after what's folded under it.
       const r = h.ranges.find((x) => x.from === a + 1);
