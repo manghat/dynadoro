@@ -14,11 +14,10 @@ export function Wins() {
     const stop = big && canvas.current && !still() ? paper(canvas.current) : undefined;
     return () => { clearTimeout(t); stop?.(); };
   }, [win, big, s]);
-  if (!win) return null;
-  const words = win.kind === "branch" ? `${win.title ?? "That part"} is done. All of it` : win.nth === 1 ? "First win today" : win.nth ? `${win.nth} wins today` : "Done";
+  const words = !win ? "" : win.kind === "branch" ? `${win.title ?? "That part"} is done. All of it` : win.nth === 1 ? "First win today" : win.nth ? `${win.nth} wins today` : "Done";
   return (
     <div className="pointer-events-none fixed inset-0 z-80" aria-live="polite">
-      {big ? <canvas ref={canvas} className="size-full" aria-hidden="true" /> : (
+      {!win ? null : big ? <canvas ref={canvas} className="size-full" aria-hidden="true" /> : (
         <div key={win.id} className={`absolute inset-x-0 flex justify-center px-4 ${sheet ? "top-[calc(var(--safe-t)+14px)]" : "bottom-[calc(var(--bar-bottom)+18px)]"}`}>
           <span className="flex animate-rise items-center gap-2.5 rounded-full bg-raised py-2 pr-4.5 pl-2 text-[14px] font-medium shadow-pop ring-1 ring-rest-a/35 phone:text-[16px]"><span className="grid size-6.5 animate-pop place-items-center rounded-full fill-rest text-on-accent"><Check size={15} strokeWidth={3} /></span>{words}</span>
         </div>

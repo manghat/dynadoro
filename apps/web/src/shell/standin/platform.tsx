@@ -21,6 +21,7 @@ export async function createPlatform(): Promise<Platform> {
   if (!saved) core.replace((s) => { Object.assign(s.docs[0]!, FIRST_PAGE); s.docs[1]!.text = LAUNCH; });
   core.subscribe(() => sessionStorage.setItem(KEY, JSON.stringify(core.state)));
   setInterval(() => core.tick(), 250);
+  Object.assign(window, { standin: core }); // tests make changes "from another device" with it
   for (const t of ["online", "offline"]) addEventListener(t, () => { status.online = navigator.onLine; snap = { ...status }; say(); });
   return {
     core, status: () => snap, subscribe: (f) => { subs.add(f); return () => subs.delete(f); },

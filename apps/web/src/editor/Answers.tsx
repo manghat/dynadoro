@@ -96,11 +96,11 @@ function Small({ c, row, line, open }: { c: Controller; row: Row; line: number; 
   const top: ReactNode[] = [], under: ReactNode[] = [];
   row.parts.forEach((p, i) => {
     if (p.k === "text") (p.tone === "time" || p.tone === "over" || p.tone === "early" || p.tone === "wait" || p.tone === "muted" ? under : top).push(<Part key={i} c={c} p={p} />);
-    else if (p.k === "clock") top.push(<span key={i} className={`a-live${p.rest ? " b" : ""}`}><span data-clock>{c.core.clock()?.text}</span></span>);
+    else if (p.k === "clock") { top.push(<span key={i} className={`a-live${p.rest ? " b" : ""}`}><span data-clock>{c.core.clock()?.text}</span></span>); const what = `${p.prefix ?? ""}${p.suffix ?? ""}`.trim(); if (what && what !== "left") under.push(<span key={`${i}w`} className={p.rest ? "a-ok" : "a-t"}>{what}</span>); }
     else if (p.k === "ask") top.unshift(<span key={i} className="aq"><span className="aq-q">{p.label}</span></span>);
     else if (p.k === "bar") under.push(<Part key={i} c={c} p={p} />);
     else if (p.k === "goto") under.push(<span key={i} className="a-t">{p.text}</span>);
-    else if (p.k === "action" && p.primary) top.push(<span key={i} className={`a-go small${p.rest ? " b" : ""}`}><Icon of="play" size={10} /></span>);
+    else if (p.k === "action" && p.primary && !row.band) top.push(<span key={i} className={`a-go small${p.rest ? " b" : ""}`}><Icon of="play" size={10} /></span>);
   });
   const body = <><span className="s-top">{top}</span>{under.length > 0 && <span className="s-under">{under}</span>}</>;
   return extras(row) ? <button type="button" className="s-tap" aria-expanded={open} aria-label={`${say(row, c.core.clock()?.text)}. What this line can do`} onMouseDown={keepCaret} onClick={() => c.toggleTray(line)}>{body}</button> : <span className="s-tap">{body}</span>;
@@ -108,15 +108,15 @@ function Small({ c, row, line, open }: { c: Controller; row: Row; line: number; 
 /** What a line can do, opened under it: its dots at a size you can hit, and its buttons. One is the obvious next thing and
  *  has its name; the rest are their marks, so a running line's all fit on one row. */
 export function Tray({ c, row, l }: { c: Controller; row: Row; l: Line }) {
-  const acts: ReactNode[] = [], dots: ReactNode[] = [], add = (a: ActionPart, k: string) => acts.push(<Action key={k} c={c} a={a} big bare={!a.primary && !!a.icon} cls="t-b" />), live = row.parts.some((p) => p.k === "controls" || p.k === "ask");
+  const ctl = row.parts.some((p) => p.k === "controls"), acts: ReactNode[] = [], dots: ReactNode[] = [], add = (a: ActionPart, k: string) => acts.push(<Action key={k} c={c} a={a} big bare={!a.primary && !!a.icon} cls={`t-b${a.cmd.do === "toggle" && ctl ? " t-pause" : ""}`} />), live = !!row.band || row.parts.some((p) => p.k === "ask");
   row.parts.forEach((p, i) => {
     if (p.k === "dots" && p.key != null) dots.push(<Dots key={i} c={c} p={p} big />);
-    else if (p.k === "controls") { add({ ...toggle(p.paused), primary: true }, "t"); others(p.actions).forEach((a, j) => add(a, `${i}.${j}`)); }
+    else if (p.k === "controls") { add({ ...toggle(p.paused), primary: true }, "t"); [...others(p.actions)].sort((a, b) => +(a.cmd.do === "end") - +(b.cmd.do === "end")).forEach((a, j) => add(a, `${i}.${j}`)); /* End goes last, away from Pause */ }
     else if (p.k === "ask") p.actions.forEach((a, j) => add({ ...a, primary: j === 0 }, `${i}.${j}`));
     else if (p.k === "goto") acts.push(<button type="button" key={i} className="t-b" onMouseDown={keepCaret} onClick={() => c.goTo(p)}>{p.title?.split(". ").pop() ?? p.text}</button>);
-    else if (p.k === "action") { const starts = p.cmd.do === "start" || p.cmd.do === "startStep"; add({ ...p, primary: starts, label: starts ? "Start" : p.cmd.do === "split" ? (p.cmd.atEnd ? "Add a step" : "Split") : p.label }, String(i)); }
+    else if (p.k === "action") { const starts = p.cmd.do === "start" || p.cmd.do === "startStep"; add({ ...p, primary: starts || p.primary, label: starts && !p.primary ? "Start" : p.cmd.do === "split" ? (p.cmd.atEnd ? "Add a step" : "Split") : p.label }, String(i)); }
   });
-  return <div className="tray">{dots}{acts}
+  return <div className={`tray${ctl ? " live" : ""}`}>{dots}{acts}
     {!live && c.core.lists(c.docId, l.line).length > 0 && <button type="button" className="t-b" onMouseDown={keepCaret} onClick={(e) => c.props.onPlanFor(l.line, e.currentTarget.getBoundingClientRect())}>Plan for</button>}
     {!live && !!l.kids && <button type="button" className="t-b" onMouseDown={keepCaret} onClick={() => c.zoom(l.key)}>Open</button>}</div>;
 }

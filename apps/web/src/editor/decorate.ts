@@ -58,7 +58,7 @@ export function lineColours(ctrl: Controller) {
         let cls = marks[n] ?? "";
         if (dim?.[n]) cls += " ln-quiet";
         if (hits?.size && !hits.has(n) && line?.type !== "blank") cls += " ln-ctx";
-        if (row && row.parts.length) cls += ctrl.below(n, row) ? " ln-under" : " ln-ans";
+        if (row && row.parts.length) cls += ctrl.below(n, row) ? " ln-under" : ctrl.wide(row) ? " ln-ans ln-wide" : " ln-ans";
         if (code) cls += ` ln-code ln-code-${line.fence as string}`;
         if (moving.lines && n >= moving.lines[0] && n <= moving.lines[1]) cls += ` ${moving.cls}`;
         out.push(Decoration.line({ class: cls.trim() || undefined, attributes: { style: `--n:${Math.max(0, cols - h.pad)};--c:${cols}` } }).range(l.from));

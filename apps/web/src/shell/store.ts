@@ -6,7 +6,7 @@ export function createStore<T extends object>(init: T) {
   const subs = new Set<() => void>();
   const subscribe = (f: () => void) => { subs.add(f); return () => { subs.delete(f); }; };
   return {
-    get: () => v,
+    get: () => v, subscribe,
     set(p: Partial<T>) { v = { ...v, ...p }; subs.forEach((f) => f()); },
     use<R>(pick: (v: T) => R): R { return useSyncExternalStore(subscribe, () => pick(v)); },
   };
