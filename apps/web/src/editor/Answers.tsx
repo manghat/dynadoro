@@ -1,5 +1,5 @@
 // The right-hand column: what each line answers, drawn part by part from `core.rows()` (docs/WEBAPP.md).
-import type { ActionPart, Row, RowPart } from "@dynadoro/core";
+import type { ActionPart, Line, Row, RowPart } from "@dynadoro/core";
 import { Check, Pause, Play, Plus, RotateCcw, SkipForward } from "lucide-react";
 import { memo, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
 import type { Controller } from "./controller";
@@ -12,9 +12,9 @@ const Icon = ({ of, size = 12 }: { of: ActionPart["icon"]; size?: number }) => {
 export const labelOf = (a: ActionPart) => (a.title ?? a.label).replace(/ {2}.*/, "").trim() || a.label;
 
 export function Action({ c, a, cls = "", big = false, bare = false }: { c: Controller; a: ActionPart; cls?: string; big?: boolean; bare?: boolean }) {
-  const armed = c.isArmed === JSON.stringify(a.cmd), icon = bare && a.icon && !armed;
-  return <button type="button" className={`${cls}${a.rest ? " b" : ""}${a.primary ? " main" : ""}${armed ? " armed" : ""}`} title={a.title} aria-label={icon ? labelOf(a) : undefined} onMouseDown={keepCaret} onClick={() => c.act(a)}>
-    {!armed && <Icon of={a.icon} size={big ? 15 : 12} />}{armed ? "Switch to this?" : icon ? null : <span>{a.label}</span>}
+  const icon = bare && a.icon;
+  return <button type="button" className={`${cls}${a.rest ? " b" : ""}${a.primary ? " main" : ""}`} title={a.title} aria-label={icon ? labelOf(a) : undefined} onMouseDown={keepCaret} onClick={() => c.act(a)}>
+    <Icon of={a.icon} size={big ? 17 : 12} />{icon ? null : <span>{a.label}</span>}
   </button>;
 }
 function Dots({ c, p, big }: { c: Controller; p: Extract<RowPart, { k: "dots" }>; big?: boolean }) {
@@ -38,8 +38,8 @@ function Ask({ c, p }: { c: Controller; p: Extract<RowPart, { k: "ask" }> }) {
     if (ans) { e.preventDefault(); e.stopPropagation(); c.run({ do: "answer", docId: c.docId, key: p.key, with: ans }); c.view.focus(); }
     else if (k === "arrowleft" || k === "arrowright") { e.preventDefault(); bs[(i + (k === "arrowleft" ? -1 : 1) + bs.length) % bs.length]?.focus(); }
   };
-  return <span className={`aq${p.open ? " open" : ""}`} onKeyDown={keys}>
-    <span className="aq-q">{p.open ? "time's up" : "done?"}</span>
+  return <span className={`aq${p.open ? " open" : ""}`} title={p.title} onKeyDown={keys}>
+    <span className="aq-q">{p.label}</span>
     <span className="aq-acts"><span className="aq-in">{p.actions.map((a) => <Action key={a.label} c={c} a={a} cls={`aq-b aq-${a.cmd.do === "answer" ? a.cmd.with : "more"}`} />)}</span></span>
   </span>;
 }
@@ -55,6 +55,7 @@ function Part({ c, p }: { c: Controller; p: RowPart }): ReactNode {
     case "bar": return <span className="a-bar"><i style={{ transform: `scaleX(${Math.max(0, Math.min(1, p.frac))})` }} /></span>;
     case "clock": return <Clock c={c} p={p} />;
     case "ask": return <Ask c={c} p={p} />;
+    case "goto": return <button type="button" className="a-goto" title={p.title} aria-label={p.title} onMouseDown={keepCaret} onClick={() => c.goTo(p)}>{p.text}</button>;
     case "controls": return <span className={`rc${p.paused ? " paused" : ""}${p.lastMinute ? " last" : ""}`}>
       <span className="rc-acts"><span className="rc-in">{others(p.actions).map((a) => <Action key={a.cmd.do} c={c} a={a} bare cls={`rc-b${a.icon ? "" : " rc-t"} rc-${a.cmd.do}`} />)}</span></span>
       <Action c={c} a={toggle(p.paused)} bare cls="rc-b rc-main" />
@@ -75,41 +76,47 @@ export function say(row: Row | undefined, clock?: string): string {
     if (p.k === "text") return p.text === "✓" ? "done" : p.text.replace(/✓/g, "done");
     if (p.k === "dots") return `${p.dots.filter((d) => d === "on" || d === "over").length} of ${p.dots.filter((d) => d !== "over").length} pomodoros`;
     if (p.k === "clock") return `${p.prefix ?? ""}${clock ?? ""}${p.suffix ?? ""}, running`;
-    if (p.k === "ask") return "done?";
+    if (p.k === "ask") return p.label;
+    if (p.k === "goto") return `planned ${p.text}`;
     return "";
   }).filter(Boolean).join(", ");
 }
 
-interface AnsProps { c: Controller; row: Row; sig: string; line: number; title: string; top: number; at: string; phone: boolean; open: boolean; armed: string | null }
-const same = (a: AnsProps, b: AnsProps) => a.sig === b.sig && a.line === b.line && a.title === b.title && a.top === b.top && a.at === b.at && a.phone === b.phone && a.open === b.open && a.armed === b.armed;
+interface AnsProps { c: Controller; row: Row; sig: string; line: number; title: string; top: number; at: string; phone: boolean; open: boolean }
+const same = (a: AnsProps, b: AnsProps) => a.sig === b.sig && a.line === b.line && a.title === b.title && a.top === b.top && a.at === b.at && a.phone === b.phone && a.open === b.open;
 export const Answer = memo(function Answer({ c, row, line, title, top, at, phone, open }: AnsProps) {
   return <div className={`ans ${row.cls} ${at}`} style={{ transform: `translateY(${top}px)` }} role="group" aria-label={`${title}: ${say(row)}`} data-line={line}>
     {phone ? <Small c={c} row={row} line={line} open={open} /> : row.parts.map((p, i) => <Part key={i} c={c} p={p} />)}
   </div>;
 }, same);
 
-const extras = (row: Row) => row.parts.some((p) => p.k === "action" || p.k === "ask" || (p.k === "dots" && p.key != null) || p.k === "controls");
+const extras = (row: Row) => row.parts.some((p) => p.k === "action" || p.k === "ask" || (p.k === "dots" && p.key != null) || p.k === "controls" || p.k === "goto");
 /** On a phone the answer is the length, with the start time under it. A tap opens what the line can do. */
 function Small({ c, row, line, open }: { c: Controller; row: Row; line: number; open: boolean }) {
   const top: ReactNode[] = [], under: ReactNode[] = [];
   row.parts.forEach((p, i) => {
     if (p.k === "text") (p.tone === "time" || p.tone === "over" || p.tone === "early" || p.tone === "wait" || p.tone === "muted" ? under : top).push(<Part key={i} c={c} p={p} />);
     else if (p.k === "clock") top.push(<span key={i} className={`a-live${p.rest ? " b" : ""}`}><span data-clock>{c.core.clock()?.text}</span></span>);
-    else if (p.k === "ask") top.unshift(<span key={i} className="aq"><span className="aq-q">done?</span></span>);
+    else if (p.k === "ask") top.unshift(<span key={i} className="aq"><span className="aq-q">{p.label}</span></span>);
     else if (p.k === "bar") under.push(<Part key={i} c={c} p={p} />);
+    else if (p.k === "goto") under.push(<span key={i} className="a-t">{p.text}</span>);
     else if (p.k === "action" && p.primary) top.push(<span key={i} className={`a-go small${p.rest ? " b" : ""}`}><Icon of="play" size={10} /></span>);
   });
   const body = <><span className="s-top">{top}</span>{under.length > 0 && <span className="s-under">{under}</span>}</>;
   return extras(row) ? <button type="button" className="s-tap" aria-expanded={open} aria-label={`${say(row, c.core.clock()?.text)}. What this line can do`} onMouseDown={keepCaret} onClick={() => c.toggleTray(line)}>{body}</button> : <span className="s-tap">{body}</span>;
 }
-/** What a line can do, opened under it: its dots at a size you can hit, and its buttons with their names. */
-export function Tray({ c, row, line, canOpen }: { c: Controller; row: Row; line: number; canOpen: boolean }) {
-  const acts: ReactNode[] = [], dots: ReactNode[] = [], add = (a: ActionPart, k: string) => acts.push(<Action key={k} c={c} a={a} big cls="t-b" />);
+/** What a line can do, opened under it: its dots at a size you can hit, and its buttons. One is the obvious next thing and
+ *  has its name; the rest are their marks, so a running line's all fit on one row. */
+export function Tray({ c, row, l }: { c: Controller; row: Row; l: Line }) {
+  const acts: ReactNode[] = [], dots: ReactNode[] = [], add = (a: ActionPart, k: string) => acts.push(<Action key={k} c={c} a={a} big bare={!a.primary && !!a.icon} cls="t-b" />), live = row.parts.some((p) => p.k === "controls" || p.k === "ask");
   row.parts.forEach((p, i) => {
     if (p.k === "dots" && p.key != null) dots.push(<Dots key={i} c={c} p={p} big />);
-    else if (p.k === "controls") { add({ ...toggle(p.paused), primary: true }, "t"); others(p.actions).forEach((a, j) => add({ ...a, label: a.label.trim() || labelOf(a) }, `${i}.${j}`)); }
+    else if (p.k === "controls") { add({ ...toggle(p.paused), primary: true }, "t"); others(p.actions).forEach((a, j) => add(a, `${i}.${j}`)); }
     else if (p.k === "ask") p.actions.forEach((a, j) => add({ ...a, primary: j === 0 }, `${i}.${j}`));
-    else if (p.k === "action") add({ ...p, label: p.cmd.do === "start" || p.cmd.do === "startStep" ? "Start" : p.cmd.do === "split" ? (p.cmd.atEnd ? "Add a step" : "Split") : p.label }, String(i));
+    else if (p.k === "goto") acts.push(<button type="button" key={i} className="t-b" onMouseDown={keepCaret} onClick={() => c.goTo(p)}>{p.title?.split(". ").pop() ?? p.text}</button>);
+    else if (p.k === "action") { const starts = p.cmd.do === "start" || p.cmd.do === "startStep"; add({ ...p, primary: starts, label: starts ? "Start" : p.cmd.do === "split" ? (p.cmd.atEnd ? "Add a step" : "Split") : p.label }, String(i)); }
   });
-  return <div className="tray">{dots}{acts}{canOpen && <button type="button" className="t-b" onMouseDown={keepCaret} onClick={() => c.zoom(c.shot!.page.lines[line].key)}>Open</button>}</div>;
+  return <div className="tray">{dots}{acts}
+    {!live && c.core.lists(c.docId, l.line).length > 0 && <button type="button" className="t-b" onMouseDown={keepCaret} onClick={(e) => c.props.onPlanFor(l.line, e.currentTarget.getBoundingClientRect())}>Plan for</button>}
+    {!live && !!l.kids && <button type="button" className="t-b" onMouseDown={keepCaret} onClick={() => c.zoom(l.key)}>Open</button>}</div>;
 }

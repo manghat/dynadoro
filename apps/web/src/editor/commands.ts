@@ -5,7 +5,7 @@ import { EditorSelection, Transaction, type ChangeSpec, type EditorState } from 
 import { EditorView, type KeyBinding } from "@codemirror/view";
 import type { Kind, Line } from "@dynadoro/core";
 import type { Controller } from "./controller";
-import { hiddenAt, hiddenField, neighbour, shownSpan, structural, textStart } from "./hidden";
+import { hiddenAt, hiddenField, neighbour, structural, textStart } from "./hidden";
 import { BOX_RE, CHECK_RE, columns, dedent, defaultUnit, leadOf, stepNumber } from "./text";
 
 export type EditorCommand = "indent" | "outdent" | "up" | "down" | "check" | "more" | "less" | "dash" | "question" | "tag" | "zoomIn" | "zoomOut" | "fold"
@@ -115,7 +115,7 @@ export function zoomIn(c: Controller, line = c.caretLine()): boolean {
   const l = c.page(c.view.state).lines[line]; if (l && l.type !== "blank" && l.type !== "code") c.zoom(l.key); return true;
 }
 export function zoomOut(c: Controller): boolean {
-  const L = c.core.lines(c.doc), r = c.shot?.root; if (r == null || !L[r]) return false;
+  const L = c.core.lines(c.doc), r = c.root; if (r == null || !L[r]) return false;
   c.zoom(L[r].parent >= 0 ? L[L[r].parent].key : null, r); return true;
 }
 export function toggleFold(c: Controller, line: number) { const l = c.page(c.view.state).lines[line]; if (l?.kids) c.run({ do: "fold", docId: c.docId, key: l.key }); return true; }
@@ -189,9 +189,9 @@ export function runCommand(c: Controller, name: EditorCommand): boolean {
 export function keys(c: Controller): KeyBinding[] {
   const ask = (k: "up" | "down" | "pick" | "close") => c.suggestKey(k);
   return [
-    { key: "ArrowUp", run: (v) => ask("up") || headingUp(c, v) }, { key: "ArrowDown", run: () => ask("down") },
+    { key: "ArrowUp", run: () => ask("up") }, { key: "ArrowDown", run: () => ask("down") },
     { key: "Enter", run: () => ask("pick") || enter(c), shift: () => enter(c) },
-    { key: "Escape", run: (v) => { if (!ask("close")) v.contentDOM.blur(); return true; } },
+    { key: "Escape", run: () => ask("close") },
     { key: "Tab", run: () => ask("pick") || tab(c), shift: () => indent(c, -1), preventDefault: true },
     { key: "Alt-Tab", run: () => indent(c, 1) },
     { key: "Backspace", run: backspace }, { key: "Shift-Backspace", run: (v) => backspace(v) || deleteCharBackward(v) }, { key: "Delete", run: del },
@@ -211,13 +211,6 @@ export function keys(c: Controller): KeyBinding[] {
 function cutToStart(v: EditorView): boolean {
   const s = v.state.selection.main, l = v.state.doc.lineAt(s.head), t = textStart(l); if (!s.empty) return deleteLineBoundaryBackward(v);
   const row = Math.max(t, v.moveToLineBoundary(s, false).head); if (row < s.head) edit(v, { from: row, to: s.head }, row, "delete.backward"); return true;
-}
-/** ↑ on the first row of a zoomed page goes up into its heading. */
-function headingUp(c: Controller, v: EditorView): boolean {
-  const s = v.state.selection.main; if (c.shot?.root == null || !s.empty || v.state.doc.lineAt(s.head).from !== v.state.doc.lineAt(shownSpan(v.state).from).from) return false;
-  if (v.moveVertically(s, false).head < v.state.doc.lineAt(s.head).from || v.coordsAtPos(s.head)!.top - v.coordsAtPos(textStart(v.state.doc.lineAt(s.head)))!.top > 4) return false;
-  const t = c.host.closest(".lg")?.querySelector<HTMLTextAreaElement>(".lg-title"); if (!t) return false;
-  t.focus(); t.setSelectionRange(t.value.length, t.value.length); return true;
 }
 
 // ─── The clipboard ───

@@ -2,7 +2,7 @@
 // while you type (Settings → Type picks its shape). A phone keeps its own caret, handles and menu, and so does anyone
 // composing (an accent, an IME, dictation), where the browser knows best.
 import { ViewPlugin, type EditorView, type ViewUpdate } from "@codemirror/view";
-import { isTouch, type Controller } from "./controller";
+import type { Controller } from "./controller";
 
 interface Spot { x: number; y: number; w: number; h: number; ch: string; font: string; key: string }
 export const drawnCaret = (ctrl: Controller) => ViewPlugin.fromClass(class {
@@ -18,7 +18,7 @@ export const drawnCaret = (ctrl: Controller) => ViewPlugin.fromClass(class {
   ask = () => this.view.requestMeasure({ key: this, read: () => this.read(), write: (s) => this.write(s) });
   read(): Spot | null {
     const { view } = this, s = view.state.selection.main;
-    if (isTouch() || !view.hasFocus || !document.hasFocus() || !s.empty || view.composing) return null;
+    if (ctrl.touch || !view.hasFocus || !document.hasFocus() || !s.empty || view.composing) return null;
     const box = view.scrollDOM.getBoundingClientRect(), l = view.state.doc.lineAt(s.head), next = s.head < l.to ? view.coordsForChar(s.head) : null, c = next ?? view.coordsAtPos(s.head, -1) ?? view.coordsAtPos(s.head, 1); if (!c) return null;
     const node = view.domAtPos(s.head, next ? 1 : -1).node, near = node.nodeType === 3 ? node.parentElement! : (node as HTMLElement), cs = getComputedStyle(view.contentDOM.contains(near) ? near : view.contentDOM);
     const code = next ? view.state.sliceDoc(s.head, Math.min(l.to, s.head + 2)) : "", ch = code ? String.fromCodePoint(code.codePointAt(0)!) : "";

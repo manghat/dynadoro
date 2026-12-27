@@ -5,31 +5,27 @@ import { Compartment, EditorSelection, EditorState, Prec, Transaction } from "@c
 import { BlockType, EditorView, keymap, placeholder } from "@codemirror/view";
 import type { ActionPart, Command, CommandResult, Core, Doc, Line, Row } from "@dynadoro/core";
 import { Merge } from "@dynadoro/sync";
+import type { CaretMark, LedgerProps } from "../shell/ports";
 import { clipboard, keys } from "./commands";
 import { drawnCaret } from "./caret";
 import { lineColours, movingField, redraw, setSlots, slotField, slotId, type Slot } from "./decorate";
-import { external, hiddenAt, hiddenField, hiding, setHidden, structural, shownSpan } from "./hidden";
+import { external, hiddenAt, hiddenField, hiding, setHidden, structural, shownSpan, textStart } from "./hidden";
 import { columns, diffText, leadOf } from "./text";
 
-export type Open = { docId: string; line: number | null } | { url: string } | { create: string };
-export interface Props {
-  search?: string; tag?: string | null; /** the page line of the current search match */ hit?: number | null;
-  insets?: { top?: number; bottom?: number };
-  onOpen?(to: Open): void; onTag?(tag: string | null): void; onNote?(text: string): void; onKeyboard?(up: boolean): void; onCaret?(line: number): void;
-}
+export type Props = Omit<LedgerProps, "ref" | "core" | "doc">;
 export type Suggestion = NonNullable<ReturnType<Core["suggest"]>>["items"][number];
-export interface Page { doc: Doc; lines: Line[]; rows: (Row | undefined)[] }
+export interface Page { doc: Doc; lines: Line[]; rows: (Row | undefined)[]; marks: string[] }
 export interface Spot { line: number; top: number; height: number; x: number }
 /** What the layers around the text are drawn from. */
 export interface Shot {
   page: Page; spots: Spot[]; width: number; col: number; phone: boolean; touch: boolean; outlined: boolean; pad: number; root: number | null;
-  hidden(line: number): boolean; bottomOf(line: number): number; caret: number; focused: boolean; empty: boolean; doneHidden: number; blank: boolean;
+  hidden(line: number): boolean; bottomOf(line: number): number; caret: number; focused: boolean; empty: boolean; blank: boolean;
   slots: Map<string, HTMLElement>; tray: number; flash: Map<number, number>;
 }
 const coarse = typeof matchMedia === "function" ? matchMedia("(pointer: coarse)") : null;
 export const isTouch = () => !!coarse?.matches;
 export const calm = () => typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
-const PHONE = 560, STAY = 2000;
+const PHONE = 560, PAUSE = 1200;
 
 const LINES: Record<string, [string, string]> = {
   plan: ["Standup - 15m\nWrite proposal - 2p\n  pomodoros, with a break between. Notes go on any line\nlunch - 45m\nInbox zero - 20m\n\n? finish", "What's the smallest next step? Give it a number.\n  e.g. Outline the first section - 20m"],
@@ -38,7 +34,7 @@ const LINES: Record<string, [string, string]> = {
 export const emptyBranch = (kind: string) => LINES[kind][1];
 
 export class Controller {
-  view!: EditorView; docId = ""; shot: Shot | null = null; props: Props = {}; hoverLine = -1;
+  view!: EditorView; docId = ""; shot: Shot | null = null; hoverLine = -1; /** The key row's height while it's up: it covers what's behind it. */ keyRow = 0;
   /** While the mouse is down, marks keep still so the text doesn't shift under a selection. */
   holdMarks = false; heldHead = -1;
   /** What `#` or `[[` could finish as, and which one is picked. */
@@ -46,20 +42,19 @@ export class Controller {
   private base = ""; private quietly = 0; private sig = ""; private off: () => void; private subs = new Set<() => void>();
   private slotEls = new Map<string, HTMLElement>(); private slots: Slot[] = []; private tray = -1; private flashes = new Map<number, number>();
   private states = new Map<string, EditorState>(); private memo: { doc: unknown; version: number; stamp: number; page: Page } | null = null;
-  private settleT = 0; private typedAt = 0; private root: number | null = null; private attrs = new Compartment(); private armed: string | null = null; private armT = 0;
-  private marksMemo: { page: Page; key: string; v: ReturnType<Controller["marks"]> } | null = null; private phone = false; private raf = 0; private ticker = 0; private minute = 0;
+  private settleT = 0; private typedAt = 0; /** The zoomed line, or null. Always current; `shot.root` is what was last drawn. */ root: number | null = null; private attrs = new Compartment(); private placed = false; private landing: { line?: number } | null = null; private viewRaf = 0;
+  private marksMemo: { page: Page; key: string; v: ReturnType<Controller["marks"]> } | null = null; private phone = false; private ticker = 0; private minute = 0;
 
-  constructor(readonly core: Core, readonly host: HTMLElement, docId: string) {
+  constructor(readonly core: Core, readonly host: HTMLElement, docId: string, public props: Props) {
     this.docId = docId; this.base = this.doc.text;
     this.phone = host.clientWidth > 0 && host.clientWidth < PHONE;
     this.view = new EditorView({ parent: host, state: this.freshState(), dispatchTransactions: (trs, view) => this.take(trs, view) });
     this.sig = this.viewSig(); this.project(false);
     this.off = core.subscribe((why) => this.fromCore(why));
-    coarse?.addEventListener("change", this.onPointerKind);
     this.ticker = window.setInterval(() => this.tick(), 250);
   }
-  destroy() { this.off(); clearInterval(this.ticker); clearTimeout(this.settleT); clearTimeout(this.armT); cancelAnimationFrame(this.raf); coarse?.removeEventListener("change", this.onPointerKind); this.view.destroy(); }
-  private onPointerKind = () => { this.view.dispatch({ effects: this.attrs.reconfigure(this.content()) }); this.refresh(); };
+  destroy() { this.off(); clearInterval(this.ticker); clearTimeout(this.settleT); cancelAnimationFrame(this.viewRaf); this.view.destroy(); }
+  get touch() { return !!this.props.touch; }
 
   // ─── For React: the layers re-render when the snapshot changes ───
   subscribe = (fn: () => void) => { this.subs.add(fn); return () => { this.subs.delete(fn); }; };
@@ -72,7 +67,7 @@ export class Controller {
 
   private content() {
     // A phone's keyboard keeps its autocorrect and capitals; on a desk the page is left as it's typed.
-    const on = isTouch();
+    const on = this.touch;
     return EditorView.contentAttributes.of({ "aria-label": "Page", spellcheck: String(on), autocorrect: on ? "on" : "off", autocapitalize: on ? "sentences" : "off", translate: "no" });
   }
   private freshState() {
@@ -80,10 +75,11 @@ export class Controller {
     return EditorState.create({
       doc: d.text, selection: { anchor: 0 },
       extensions: [
-        hiding(isTouch), slotField(this), movingField, lineColours(this), drawnCaret(this), history({ newGroupDelay: 1500 }), this.attrs.of(this.content()),
+        hiding(() => this.touch), slotField(this), movingField, lineColours(this), drawnCaret(this), history({ newGroupDelay: 1500 }), this.attrs.of(this.content()),
         Prec.high(keymap.of(keys(this))), keymap.of([...historyKeymap, ...standardKeymap]), EditorView.lineWrapping, clipboard(this), placeholder(() => this.hint()),
-        EditorView.scrollMargins.of(() => ({ top: (this.props.insets?.top ?? 0) + 12, bottom: (this.props.insets?.bottom ?? 0) + 24 })),
+        EditorView.scrollMargins.of(() => { const b = this.bars(); return { top: b.top + 12, bottom: b.bottom + 24 }; }),
         EditorView.domEventHandlers({
+          pointerdown: () => { this.placed = true; }, beforeinput: () => { this.placed = true; }, keydown: (e) => { if (!e.metaKey && !e.ctrlKey) this.placed = true; },
           blur: () => { this.suggest = null; setTimeout(() => { if (!this.gone && !this.view.hasFocus) this.project(false); }, 0); },
           compositionend: () => { setTimeout(() => this.catchUp(), 0); },
         }),
@@ -92,14 +88,17 @@ export class Controller {
     });
   }
   private get gone() { return !this.view.dom.isConnected; }
-  private hint() { const el = document.createElement("span"); el.className = "lg-ph"; el.textContent = LINES[this.doc.kind][0]; return el; }
+  private hint() { const el = document.createElement("span"); el.className = "lg-ph";
+    for (const l of LINES[this.doc.kind][0].split("\n")) { const row = document.createElement("span"); row.style.setProperty("--n", String(columns(leadOf(l)))); row.textContent = l.trim(); el.append(row); }
+    return el;
+  }
 
   /** Another page in the same place. Its caret and undo history are kept for when you come back. */
   show(docId: string) {
     if (docId === this.docId) return;
     this.states.delete(this.docId); this.states.set(this.docId, this.view.state);
     if (this.states.size > 12) this.states.delete(this.states.keys().next().value!);
-    this.docId = docId; this.tray = -1; this.flashes.clear(); this.slots = []; this.memo = null;
+    this.docId = docId; this.tray = -1; this.flashes.clear(); this.slots = []; this.memo = null; this.landing = null; this.placed = false;
     const kept = this.states.get(docId);
     this.view.setState(kept ?? this.freshState()); this.base = this.text;
     if (kept && this.text !== this.doc.text) this.applyCore("sync");
@@ -107,7 +106,8 @@ export class Controller {
   }
   set(props: Props) {
     const was = this.props; this.props = props;
-    if (was.search !== props.search || was.tag !== props.tag) this.sync(); else if (was.hit !== props.hit) this.refresh();
+    if (was.touch !== props.touch) this.view.dispatch({ effects: this.attrs.reconfigure(this.content()) });
+    if (was.search?.q !== props.search?.q || was.tag !== props.tag) this.sync(); else if (was.search?.current !== props.search?.current || was.focusMode !== props.focusMode) this.refresh();
   }
 
   // ─── The two copies of the text ───
@@ -120,7 +120,6 @@ export class Controller {
       if (trs.some((t) => t.isUserEvent("undo") || t.isUserEvent("redo"))) this.project(true);
       this.catchUp();
     }
-    if (trs.some((t) => t.selection || t.docChanged)) this.props.onCaret?.(this.caretLine());
     this.offer(trs);
     this.placeSlots();
   }
@@ -128,7 +127,7 @@ export class Controller {
   private offer(trs: readonly Transaction[]) {
     const typed = trs.some((t) => t.docChanged && (t.isUserEvent("input.type") || t.isUserEvent("delete"))), moved = trs.some((t) => t.selection || t.docChanged); if (!moved) return;
     const s = this.view.state.selection.main, l = this.view.state.doc.lineAt(s.head), was = this.suggest;
-    const got = typed && s.empty && (isTouch() || !this.view.composing) ? this.core.suggest(l.text, s.head - l.from, this.docId) : null;
+    const got = typed && s.empty && (this.touch || !this.view.composing) ? this.core.suggest(l.text, s.head - l.from, this.docId, l.number - 1) : null;
     this.suggest = got?.items.length ? { from: l.from + got.from, to: l.from + got.to, items: got.items, i: was?.from === l.from + got.from ? Math.min(was.i, got.items.length - 1) : 0 } : null;
   }
   suggestKey(key: "up" | "down" | "pick" | "close"): boolean {
@@ -181,7 +180,7 @@ export class Controller {
     this.quietly++;
     let r: CommandResult;
     try { r = this.core.dispatch(cmd); } finally { this.quietly--; }
-    if (r.note) this.props.onNote?.(r.note);
+    this.props.onResult?.(r, cmd);
     if (!this.core.doc(this.docId)) return r;
     const at = r.ok ? place?.(r) : null, text = this.doc.text;
     let caret: { anchor: number; head: number } | undefined;
@@ -192,26 +191,28 @@ export class Controller {
     if (text !== this.text || caret) this.applyCore("local", caret); else this.sync();
     return r;
   }
-  /** A button in the answers. A command that needs a second press (switching a running timer) arms the button first. */
-  act(part: ActionPart): "armed" | "done" {
+  /** A button in the answers. A split puts the caret on the line it made. */
+  act(part: ActionPart) {
     const r = this.run(part.cmd, (x) => (part.cmd.do === "split" && x.line != null ? { line: x.line, fromEnd: 0 } : null));
     if (part.cmd.do === "split" && r.ok) this.view.focus();
-    clearTimeout(this.armT); this.armed = r.confirm ? JSON.stringify(part.cmd) : null;
-    if (this.armed) this.armT = window.setTimeout(() => { this.armed = null; this.tell(); }, 4000);
-    return r.confirm ? "armed" : "done";
+  }
+
+  /** "today 9:00" on a project step goes to its line in that plan, the way a link to it would. */
+  goTo(p: { docId: string; line: number }) {
+    const d = this.core.doc(p.docId), l = d && this.core.lines(d)[p.line]; if (d) this.props.onOpenLink([d.name, ...(l ? [...l.path, l.title] : [])].join(" › "));
   }
 
   // ─── What shows ───
-  private viewSig() { const d = this.doc; return [d.zoom ?? "", JSON.stringify(d.folded), this.core.state.settings.hideDone, this.props.search ?? "", this.props.tag ?? ""].join("\u0000"); }
+  private viewSig() { const d = this.doc; return [d.zoom ?? "", JSON.stringify(d.folded), this.core.state.settings.hideDone, this.props.search?.q ?? "", this.props.tag ?? ""].join("\u0000"); }
   /** The core may have changed anything: look at folds, zoom, search and answers again. */
   sync(keep = false) {
     const s = this.viewSig(), moved = s !== this.sig; this.sig = s;
-    if (moved) this.project(false); else if (keep || (this.core.state.settings.hideDone && !this.settleT)) this.project(true); else this.refresh();
+    if (moved) { this.project(false); this.land(); } else if (keep || this.core.state.settings.hideDone) this.project(true); else this.refresh();
   }
-  /** Works out which lines show. `keep`: the caret's own line never goes, and a line that was just done stays for a moment. */
+  /** Works out which lines show. `keep`: the caret's own line doesn't go from under it; one that's done waits for a pause in the typing. */
   project(keep: boolean) {
     const { state } = this.view, d = this.doc; if (d.text !== this.text) return this.refresh();
-    const v = this.core.view(d, { search: this.props.search || undefined, tag: this.props.tag || undefined }), hidden = v.hidden.slice(0, state.doc.lines);
+    const v = this.core.view(d, this.filter()), hidden = v.hidden.slice(0, state.doc.lines);
     for (let i = hidden.length; i < state.doc.lines; i++) hidden.push(i < v.from || i > v.to);
     const zoomed = v.root != null && v.root >= 0, L = this.core.lines(d);
     let pad = 0;
@@ -223,10 +224,7 @@ export class Controller {
       if (all && columns(state.doc.line(caretLine + 1).text) >= pad) for (let i = v.to + 1; i <= caretLine; i++) hidden[i] = false;
     }
     let wait = 0;
-    if (keep) {
-      if (this.view.hasFocus && hidden[caretLine] && shown(caretLine)) hidden[caretLine] = false;
-      if (this.core.state.settings.hideDone) for (let i = 0; i < hidden.length; i++) if (hidden[i] && shown(i) && i >= v.from && i <= v.to) { hidden[i] = false; wait = STAY; }
-    }
+    if (keep && this.view.hasFocus && hidden[caretLine] && shown(caretLine)) { hidden[caretLine] = false; if (this.core.state.settings.hideDone && !this.props.search) wait = 400; }
     clearTimeout(this.settleT); this.settleT = 0;
     if (wait) this.settleT = window.setTimeout(this.settle, wait);
     this.root = zoomed ? v.root : null;
@@ -240,29 +238,27 @@ export class Controller {
   private settle = () => {
     this.settleT = 0;
     if (this.gone) return;
-    if (this.view.composing || (this.view.hasFocus && Date.now() - this.typedAt < 1200)) { this.settleT = window.setTimeout(this.settle, 600); return; }
+    if (this.view.composing || (this.view.hasFocus && Date.now() - this.typedAt < PAUSE)) { this.settleT = window.setTimeout(this.settle, 400); return; }
     this.project(false);
   };
+  private filter() { return { search: this.props.search?.q || undefined, tag: this.props.tag || undefined }; }
   refresh() { this.view.dispatch({ effects: redraw.of(null) }); }
 
   page(state: EditorState): Page {
     const stamp = Math.floor(Date.now() / 60000), m = this.memo;
     if (m && m.doc === state.doc && m.version === this.core.version && m.stamp === stamp) return m.page;
     const text = state.doc.toString(), d = this.doc, doc = d.text === text ? d : { ...d, text };
-    const page = { doc, lines: this.core.lines(doc), rows: this.core.rows(doc) };
+    const page = { doc, lines: this.core.lines(doc), rows: this.core.rows(doc), marks: this.core.marks(doc) };
     this.memo = { doc: state.doc, version: this.core.version, stamp, page };
     return page;
   }
-  /** Focus mode's lit lines, the lines that are only there for context, and search matches. */
-  marks(state: EditorState): { lit: Set<number> | null; ctx: Set<number> | null; hits: Map<number, [number, number][]> | null } {
-    const page = this.page(state), { search, tag } = this.props, run = this.core.run(), focus = !!this.core.state.settings.focusMode && !!run && run.docId === this.docId && run.phase !== "done" && run.line >= 0;
-    const key = `${search}|${tag}|${focus ? run!.line : ""}`; if (this.marksMemo?.page === page && this.marksMemo.key === key) return this.marksMemo.v;
-    const L = page.lines; let lit: Set<number> | null = null, ctx: Set<number> | null = null, hits: Map<number, [number, number][]> | null = null;
-    if (focus && L[run!.line]) { lit = new Set(); for (let a = run!.line; a >= 0; a = L[a].parent) lit.add(a); for (let i = run!.line; i <= L[run!.line].end; i++) lit.add(i); }
-    if (search?.trim()) { hits = new Map(); for (const h of this.core.find(search, this.docId)) if (h.docId === this.docId) hits.set(h.line, h.ranges); }
-    const found = hits?.size ? new Set(hits.keys()) : tag ? new Set(L.filter((l) => l.tags?.some((t) => t === tag || t.startsWith(tag + "/"))).map((l) => l.line)) : null;
-    if (found?.size) { ctx = new Set(); for (const f of found) for (let a = L[f]?.parent ?? -1; a >= 0; a = L[a].parent) if (!found.has(a)) ctx.add(a); }
-    const v = { lit, ctx, hits }; this.marksMemo = { page, key, v }; return v;
+  /** What a tag filter or a search does to each line: stepped back, only there for context, matches in it. */
+  marks(state: EditorState): { dim: boolean[] | null; hits: Map<number, [number, number][]> | null } {
+    const page = this.page(state), { search, tag } = this.props, q = search?.q.trim() ?? "", key = `${q}|${tag ?? ""}`;
+    if (this.marksMemo?.page === page && this.marksMemo.key === key) return this.marksMemo.v;
+    let hits: Map<number, [number, number][]> | null = null;
+    if (q) { hits = new Map(); for (const h of this.core.find(q, this.docId)) hits.set(h.line, h.ranges); }
+    const v = { dim: q || tag ? this.core.view(page.doc, this.filter()).dim : null, hits }; this.marksMemo = { page, key, v }; return v;
   }
   /** A tag's own colour, from Settings → Tags; a nested tag takes its parent's. */
   ink = (tag: string) => { const t = tag.toLowerCase(), s = this.core.state.settings.tags?.find((x) => t === x.name || t.startsWith(x.name + "/")); return s && s.color !== "violet" ? `var(--tc-${s.color})` : null; };
@@ -291,7 +287,7 @@ export class Controller {
   private measuring = {
     key: this,
     read: (view: EditorView): Shot => {
-      const { state } = view, page = this.page(state), h = state.field(hiddenField), L = page.lines, doc = state.doc, span = shownSpan(state), zoomedOut = this.root == null;
+      const { state } = view, page = this.page(state), h = state.field(hiddenField), L = page.lines, doc = state.doc, span = shownSpan(state);
       const fs = parseFloat(getComputedStyle(view.contentDOM).fontSize) || 17, col = fs * 0.8;
       const box = (n: number) => { const b = view.lineBlockAt(doc.line(n + 1).from), t = Array.isArray(b.type) ? b.type.find((x) => x.type === BlockType.Text) ?? b : b; return { top: t.top, height: t.height }; };
       const spots: Spot[] = [];
@@ -299,21 +295,17 @@ export class Controller {
         const l = doc.lineAt(b.from), n = l.number - 1; if (hiddenAt(h, l.from)) continue;
         spots.push({ line: n, ...box(n), x: Math.round(Math.max(0, columns(leadOf(l.text)) - h.pad) * col) });
       }
-      const hidden = (n: number) => n >= doc.lines || !!hiddenAt(h, doc.line(n + 1).from), s = this.core.state.settings;
-      let doneHidden = 0;
-      if (s.hideDone) L.forEach((l) => { if ((l.type === "task" || l.type === "group") && (l.done || /(?:^| )done(?: |$)/.test(page.rows[l.line]?.cls ?? "")) && hidden(l.line) && (zoomedOut || (l.line > this.root! && l.line <= L[this.root!].end)) && !this.folded(L, l)) doneHidden++; });
+      const hidden = (n: number) => n >= doc.lines || !!hiddenAt(h, doc.line(n + 1).from);
       const now = Date.now(); for (const [k, t] of this.flashes) if (t < now) this.flashes.delete(k);
       return {
-        page, spots, col, width: this.host.clientWidth, phone: this.phone, touch: isTouch(), pad: h.pad, root: this.root, hidden, doneHidden,
+        page, spots, col, width: this.host.clientWidth, phone: this.phone, touch: this.touch, pad: h.pad, root: this.root, hidden,
         outlined: L.some((l) => l.kids && l.type !== "code" && !hidden(l.line)), bottomOf: (n) => { const b = box(n); return b.top + b.height; },
         caret: view.hasFocus ? doc.lineAt(state.selection.main.head).number - 1 : -1, focused: view.hasFocus, empty: span.from > span.to, blank: doc.length === 0,
         slots: new Map(this.slotEls), tray: this.tray, flash: new Map(this.flashes),
       };
     },
-    write: (shot: Shot) => { this.shot = shot; this.tell(); },
+    write: (shot: Shot) => { this.shot = shot; this.tell(); this.seen(); },
   };
-  private folded(L: Line[], l: Line) { const f = this.doc.folded; for (let a = l.parent; a >= 0; a = L[a].parent) if (f[L[a].key] && a !== this.root) return true; return false; }
-  get isArmed() { return this.armed; }
   slotFor(line: number, kind: Slot["kind"]) { return this.shot?.slots.get(slotId({ line, kind })); }
 
   /** The countdown and the band: read from the core's clock and written straight to the page, four times a second. */
@@ -335,13 +327,49 @@ export class Controller {
     const hit = s.find((p) => y >= top + p.top && y < top + p.top + p.height);
     return hit ? hit.line : -1;
   }
+  /** The keyboard came up or the bars moved: the line being written on stays in sight. */
+  keepInSight() { if (this.view.hasFocus && !this.view.composing) this.view.dispatch({ effects: EditorView.scrollIntoView(this.view.state.selection.main.head) }); }
   hover(line: number) { if (line !== this.hoverLine) { this.hoverLine = line; this.tell(); } }
-  focus(line?: number, col?: number) {
-    if (this.shot?.empty || shownSpan(this.view.state).from > shownSpan(this.view.state).to) this.firstStep();
-    else if (line != null && line >= 0) { const l = this.view.state.doc.line(Math.min(this.view.state.doc.lines, line + 1)); this.view.dispatch({ selection: { anchor: Math.min(l.to, l.from + (col ?? l.length)) }, scrollIntoView: true }); }
+  /** What the shell's fixed bars, or the key row, cover at the top and bottom of the window. */
+  private bars() { const cs = getComputedStyle(this.host.parentElement!); return { top: parseFloat(cs.scrollMarginTop) || 0, bottom: this.keyRow || parseFloat(cs.scrollMarginBottom) || 0 }; }
+  private seen() { if (!this.viewRaf) this.viewRaf = requestAnimationFrame(() => { this.viewRaf = 0; if (!this.gone) this.props.onView?.(); }); }
+  private get nothing() { const s = shownSpan(this.view.state); return s.from > s.to; }
+  focus(where: "last" | "end" = "last") {
+    if (this.nothing) this.firstStep(); else if (where === "end") { this.placed = false; this.view.dispatch({ selection: { anchor: shownSpan(this.view.state).to }, scrollIntoView: true }); }
     this.view.focus();
   }
-  focusEnd() { const s = shownSpan(this.view.state); if (s.from > s.to) this.firstStep(); else this.view.dispatch({ selection: { anchor: s.to }, scrollIntoView: true }); this.view.focus(); }
+  /** Caret on a line, which is opened if something hides it and scrolled to only if it's out of view. */
+  focusLine(line: number, o: { col?: number; glow?: boolean } = {}) {
+    if (!this.bring(line)) return this.focus();
+    const l = this.view.state.doc.line(line + 1), pos = Math.min(l.to, Math.max(textStart(l), l.from + (o.col ?? l.length))), sees = this.sees(line); this.placed = false;
+    this.view.dispatch({ selection: { anchor: pos }, effects: sees ? [] : EditorView.scrollIntoView(pos, { y: "center" }) }); this.view.focus(); if (o.glow) this.flash(line);
+  }
+  reveal(line: number, o: { glow?: boolean } = {}) {
+    if (!this.bring(line)) return;
+    if (!this.sees(line)) this.view.dispatch({ effects: EditorView.scrollIntoView(this.view.state.doc.line(line + 1).from, { y: "center" }) });
+    if (o.glow) this.flash(line);
+  }
+  /** Opens whatever hides a line: a zoom, folds, hide done. */
+  private bring(line: number) {
+    const { doc } = this.view.state; if (line < 0 || line >= doc.lines) return false;
+    const out = () => !!hiddenAt(this.view.state.field(hiddenField), doc.line(line + 1).from);
+    if (out()) { this.run({ do: "reveal", docId: this.docId, line }); if (out()) this.project(false); }
+    return !out();
+  }
+  sees(line: number) {
+    const { state } = this.view; if (line < 0 || line >= state.doc.lines) return false;
+    const pos = state.doc.line(line + 1).from; if (hiddenAt(state.field(hiddenField), pos)) return false;
+    const b = this.view.lineBlockAt(pos), top = this.view.documentTop + b.top, bars = this.bars(), vv = window.visualViewport;
+    return top + b.height > bars.top + 8 && top < (vv ? vv.height : innerHeight) - bars.bottom - 8;
+  }
+  /** The line the person put the caret on themselves, or null: a caret we placed doesn't say where they want to start. */
+  placedLine() { return this.placed ? this.view.state.doc.lineAt(this.view.state.selection.main.head).number - 1 : null; }
+  selectedText() { const { state } = this.view, s = state.selection.main, t = state.sliceDoc(s.from, s.to); return t.includes("\n") ? "" : t.trim(); }
+  mark(): CaretMark { const s = this.view.state.selection.main; return { docId: this.docId, anchor: s.anchor, head: s.head }; }
+  restore(mark: CaretMark) {
+    const m = mark as { docId?: string; anchor: number; head: number } | null; if (!m || m.docId !== this.docId) return;
+    const at = (p: number) => Math.min(this.view.state.doc.length, p); this.view.dispatch({ selection: { anchor: at(m.anchor), head: at(m.head) } }); this.view.focus(); this.placed = true;
+  }
   /** A zoomed line with nothing under it: writing starts on a new line inside it. */
   firstStep() {
     const d = this.doc, L = this.core.lines(d), r = this.root; if (r == null || !L[r]) return;
@@ -353,20 +381,13 @@ export class Controller {
     for (let i = 0; i < next.lines; i++) hidden.push(i !== on);
     this.view.dispatch({ effects: setHidden.of({ hidden, pad }), selection: { anchor: at } });
   }
-  /** Opens whatever hides a line, brings it into view and, if asked, glows it once. */
-  reveal(line: number, o: { flash?: boolean } = {}) {
-    const d = this.doc, L = this.core.lines(d), l = L[line]; if (!l) return false;
-    if (d.zoom && (this.root == null || line <= this.root || line > L[this.root].end)) this.run({ do: "zoom", docId: d.id, key: null });
-    for (let a = l.parent; a >= 0; a = L[a].parent) if (d.folded[L[a].key]) this.run({ do: "fold", docId: d.id, key: L[a].key, on: false });
-    const pos = this.view.state.doc.line(line + 1).from;
-    if (hiddenAt(this.view.state.field(hiddenField), pos)) return false;
-    this.view.dispatch({ effects: EditorView.scrollIntoView(pos, { y: "center" }) });
-    if (o.flash) this.flash(line);
-    return true;
-  }
   flash(line: number) { this.flashes.set(line, Date.now() + 1700); this.measure(); setTimeout(() => { if (!this.gone) this.measure(); }, 1750); }
-  zoom(key: string | null, from?: number) {
-    this.run({ do: "zoom", docId: this.docId, key });
-    if (from != null) this.focus(from); else { const s = shownSpan(this.view.state); if (s.from > s.to) { if (!isTouch()) this.focus(); } else { this.view.dispatch({ selection: { anchor: this.view.state.doc.lineAt(s.from).to } }); if (!isTouch()) this.view.focus(); } }
+  /** Asks the shell to open a line (or go back up). It sets the page's zoom, and the caret follows when that arrives. */
+  zoom(key: string | null, from?: number) { this.landing = { line: from }; this.props.onZoom(key); }
+  private land() {
+    const to = this.landing; if (!to) return; this.landing = null;
+    if (this.nothing) { if (!this.touch) this.focus(); return; }
+    const { state } = this.view, l = state.doc.line(to.line != null ? Math.min(state.doc.lines, to.line + 1) : state.doc.lineAt(shownSpan(state).from).number);
+    this.view.dispatch({ selection: { anchor: l.to } }); this.placed = true; if (!this.touch) this.view.focus();
   }
 }

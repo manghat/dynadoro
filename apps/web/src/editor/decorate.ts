@@ -42,6 +42,7 @@ export function lineColours(ctrl: Controller) {
     decorations: DecorationSet;
     constructor(view: EditorView) { this.decorations = this.build(view); }
     update(u: ViewUpdate) {
+      if (u.docChanged && ctrl.heldHead >= 0) ctrl.heldHead = u.changes.mapPos(ctrl.heldHead);
       if (u.docChanged || u.viewportChanged || u.selectionSet || u.focusChanged || u.transactions.some((t) => t.effects.length)) this.decorations = this.build(u.view);
       ctrl.measure();
     }
@@ -49,16 +50,14 @@ export function lineColours(ctrl: Controller) {
       const { state } = view, { doc, lines, rows } = ctrl.page(state), h = state.field(hiddenField), moving = state.field(movingField), out: RangeOf<Decoration>[] = [];
       const head = view.hasFocus && !ctrl.holdMarks ? state.selection.main.head : ctrl.holdMarks ? ctrl.heldHead : -1, headLine = head >= 0 ? state.doc.lineAt(head).number - 1 : -1;
       const hl = lines[headLine], block = hl?.type === "code" ? (hl.at as number) : -1;
-      const { lit, ctx, hits } = ctrl.marks(state);
+      const { marks } = ctrl.page(state), { dim, hits } = ctrl.marks(state);
       for (const { from, to } of view.visibleRanges) for (let pos = from; pos <= to;) {
         const l = state.doc.lineAt(pos), n = l.number - 1, r = hiddenAt(h, l.from); pos = l.to + 1;
         if (r) { pos = r.to + 1; continue; }
         const line = lines[n], row = rows[n], ind = leadOf(l.text), cols = columns(ind), code = line?.type === "code";
-        let cls = "";
-        if (line?.done || (row && /(?:^| )done(?: |$)/.test(row.cls))) cls += " ln-done";
-        if (row?.band?.startsWith("now")) cls += " ln-now";
-        if (lit && !lit.has(n)) cls += " ln-quiet";
-        if (ctx?.has(n)) cls += " ln-ctx";
+        let cls = marks[n] ?? "";
+        if (dim?.[n]) cls += " ln-quiet";
+        if (hits?.size && !hits.has(n) && line?.type !== "blank") cls += " ln-ctx";
         if (row && row.parts.length) cls += ctrl.below(n, row) ? " ln-under" : " ln-ans";
         if (code) cls += ` ln-code ln-code-${line.fence as string}`;
         if (moving.lines && n >= moving.lines[0] && n <= moving.lines[1]) cls += ` ${moving.cls}`;
@@ -66,7 +65,7 @@ export function lineColours(ctrl: Controller) {
         if (ind) out.push(lead.range(l.from, l.from + ind.length));
         lineMarks(l.from, l.text, ctrl.core.tokens(l.text, doc.kind, line), doc.kind, line, headLine === n ? head - l.from : -1, code && line.at === block, ctrl.ink, out);
         const hit = hits?.get(n);
-        if (hit) for (const [a, b] of hit) if (b > a) out.push(Decoration.mark({ class: ctrl.props.hit === n ? "lg-hit cur" : "lg-hit" }).range(l.from + a, l.from + Math.min(b, l.length)));
+        if (hit) for (const [a, b] of hit) if (b > a) out.push(Decoration.mark({ class: ctrl.props.search?.current === n ? "lg-hit cur" : "lg-hit" }).range(l.from + a, l.from + Math.min(b, l.length)));
       }
       return Decoration.set(out, true);
     }

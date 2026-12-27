@@ -5,7 +5,7 @@ import { setMoving } from "./decorate";
 import { dial, type Dial } from "./dial";
 import { lift, type Lift } from "./drag";
 import { check, numberOn } from "./commands";
-import { isTouch, type Controller } from "./controller";
+import type { Controller } from "./controller";
 import { BOX_RE, leadOf } from "./text";
 import { Transaction } from "@codemirror/state";
 
@@ -21,17 +21,12 @@ export function tokenAt(c: Controller, pos: number): Token | null {
     if (at < t.from || at > t.to) continue;
     const span = { from: l.from + t.from, to: l.from + t.to };
     if (t.wiki) return { kind: "wiki", value: t.wiki, ...span };
-    if (t.href) return { kind: "url", value: /^www\./i.test(t.href) ? "https://" + t.href : t.href, ...span };
+    if (t.href) return { kind: "url", value: t.href, ...span };
     if (t.tag) return { kind: "tag", value: t.tag.toLowerCase(), ...span };
   }
   return null;
 }
-export function follow(c: Controller, t: Token) {
-  if (t.kind === "url") return c.props.onOpen?.({ url: t.value });
-  if (t.kind === "tag") return c.props.onTag?.(c.props.tag === t.value ? null : t.value);
-  const r = c.core.resolve(t.value, c.doc);
-  c.props.onOpen?.(r ?? { create: t.value.split("›")[0].trim().slice(0, 60) });
-}
+export function follow(c: Controller, t: Token) { if (t.kind === "tag") c.props.onOpenTag(t.value); else c.props.onOpenLink(t.value); }
 /** A click on something that isn't text to edit: a link showing its label, or a checkbox. */
 function pressed(c: Controller, target: Element, x: number, y: number, mod: boolean): boolean {
   const { view } = c, pos = view.posAtCoords({ x, y }, false), box = target.closest(".md-box");
@@ -71,10 +66,10 @@ export function gestures(c: Controller, page: HTMLElement, onSwipe: (s: Swipe | 
     const done = () => { removeEventListener("mousemove", move); removeEventListener("mouseup", done); d?.release(); };
     addEventListener("mousemove", move); addEventListener("mouseup", done);
   }, { capture: true });
-  on(page, "mousemove", (e) => { if (!isTouch()) c.hover(c.lineAtY(e.clientY)); });
+  on(page, "mousemove", (e) => { if (!c.touch) c.hover(c.lineAtY(e.clientY)); });
   on(page, "mouseleave", () => c.hover(-1));
   // Below the last line is still the page.
-  on(page, "mousedown", (e) => { if (e.button === 0 && !(e.target as Element).closest("button, a, textarea, .cm-content, .lg-slot") && e.clientY > view.contentDOM.getBoundingClientRect().bottom) { e.preventDefault(); c.focusEnd(); } });
+  on(page, "mousedown", (e) => { if (e.button === 0 && !(e.target as Element).closest("button, a, textarea, .cm-content, .lg-slot") && e.clientY > view.contentDOM.getBoundingClientRect().bottom) { e.preventDefault(); c.focus("end"); } });
   on(page, "pointerdown", (e) => {
     const g = (e.target as Element).closest<HTMLElement>("[data-grip]"); if (!g || e.button || e.pointerType === "touch" || e.altKey || e.metaKey || e.ctrlKey || e.shiftKey) return;
     let l: Lift | null = null, failed = false;
