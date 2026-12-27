@@ -1,0 +1,138 @@
+import type { Settings, StarterTag } from "@dynadoro/core";
+import { Button, IconButton } from "@dynadoro/ui/components/button";
+import { Group, Row, Section, Segments, Slider, SwitchRow } from "@dynadoro/ui/components/settings";
+import { cn } from "@dynadoro/ui/lib/utils";
+import { ArrowUp, X } from "lucide-react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { FONTS, isTagName, TAG_COLORS } from "./look";
+import { keyFor } from "./keys";
+import { pageName } from "./places";
+import type { SettingsSection } from "./ports";
+import { useCore, useShell } from "./shell";
+
+const SECTIONS: [SettingsSection, string][] = [["timer", "Timer"], ["sound", "Sound"], ["look", "Appearance"], ["writing", "Writing"], ["pages", "Pages"], ["sync", "Sync"], ["device", "This device"]];
+const SOUNDS = [["bowl", "Bowl", "Low and slow"], ["kalimba", "Kalimba", "Bright and wooden"], ["glass", "Glass", "Clear and light"], ["tide", "Tide", "A soft swell"], ["off", "Off", "No sound"]] as const;
+const FIELD = "rounded-sm bg-transparent px-1.5 py-1 outline-none ring-1 ring-inset ring-transparent transition-shadow hover:ring-line focus:ring-focus-b/50";
+
+export function SettingsView({ section }: { section?: SettingsSection }) {
+  const s = useShell(), core = useCore(), set = core.state.settings, { SyncSettings, DeviceSettings } = s.platform, [reading, read] = useState<SettingsSection>(section ?? "timer"), jumped = useRef<string | undefined>(undefined);
+  const put = <K extends keyof Settings>(k: K) => (v: Settings[K]) => { s.set({ [k]: v } as Partial<Settings>); };
+  const jump = (id: SettingsSection, smooth = true) => document.getElementById(`set-${id}`)?.scrollIntoView({ behavior: smooth ? "smooth" : "auto", block: "start" });
+  useEffect(() => { if (section && jumped.current !== section) { jumped.current = section; requestAnimationFrame(() => jump(section, false)); } }, [section]);
+  useEffect(() => {
+    const mark = () => { let cur = SECTIONS[0]![0]; for (const [id] of SECTIONS) if ((document.getElementById(`set-${id}`)?.getBoundingClientRect().top ?? 1e9) < 190) cur = id; if (innerHeight + scrollY >= document.documentElement.scrollHeight - 4) cur = "device"; read(cur); };
+    addEventListener("scroll", mark, { passive: true }); return () => removeEventListener("scroll", mark);
+  }, []);
+  useEffect(() => { document.getElementById(`nav-${reading}`)?.scrollIntoView({ block: "nearest", inline: "center" }); }, [reading]);
+  const early = set.earlyFinish === "roll" ? "roll" : "won";
+  return (
+    <div className="mx-auto w-full max-w-[720px] px-[clamp(16px,4vw,48px)] pt-3 pb-[calc(var(--bar-bottom)+35vh)] phone:px-4.5">
+      <header className="flex items-center justify-between gap-4"><h1 className="text-[28px] leading-tight font-bold tracking-[-.028em] phone:text-[30px]">Settings</h1><Button title="Back to the page  Esc" onClick={s.closePlace}>Done</Button></header>
+      <nav aria-label="Settings sections" className="no-bar sticky top-(--bar-top) z-10 -mx-2 mt-1 flex gap-0.5 overflow-x-auto border-b border-line bg-page px-1 py-2">
+        {SECTIONS.map(([id, name]) => <button key={id} id={`nav-${id}`} type="button" aria-current={reading === id ? "true" : undefined} onClick={() => jump(id)} className="shrink-0 rounded-full px-3 py-1.5 text-[13px] font-medium text-muted transition-colors hover:text-ink aria-[current]:bg-panel-hi aria-[current]:text-ink touch:h-11 touch:px-4 touch:text-[15px]">{name}</button>)}
+      </nav>
+      <div className="[&>section]:scroll-mt-10">
+        <Section id="set-timer" title="Timer" sub="How long blocks run, and what happens between them.">
+          <div className="grid grid-cols-4 gap-2 phone:grid-cols-2">
+            <Length name="Focus" unit="min" value={set.pomo} min={1} max={180} onChange={put("pomo")} /><Length name="Short break" unit="min" value={set.short} min={1} max={60} onChange={put("short")} />
+            <Length name="Long break" unit="min" value={set.long} min={1} max={90} onChange={put("long")} /><Length name="Long break every" unit="pomodoros" value={set.longEvery} min={2} max={12} onChange={put("longEvery")} />
+          </div>
+          <Group>
+            <SwitchRow name="Start breaks automatically" sub="A break begins the moment focus ends." on={set.autoBreak} onChange={put("autoBreak")} />
+            <Row stack name="The next focus block" sub={set.startNext === "away" ? "In a browser it can only tell you were away if the computer slept." : set.startNext === "auto" ? "The plan runs itself, block after block." : "Every focus block waits for you. Breaks still start on their own."}><Segments label="The next focus block" value={set.startNext} options={[["ask", "Always waits"], ["away", "Waits if I’m away"], ["auto", "Starts on its own"]]} onChange={put("startNext")} /></Row>
+            <Row name="When you finish early" sub={early === "roll" ? "The next step starts now." : "The plan keeps its times."}><Segments label="When you finish early" value={early} options={[["won", "Keep the time"], ["roll", "Roll on"]]} onChange={put("earlyFinish")} /></Row>
+            <Row name="Focus mode when a run starts" sub="Dims everything but the running step."><Segments label="Focus mode when a run starts" value={set.focusStart ?? "last"} options={[["last", "As last time"], ["on", "Always"], ["off", "Never"]]} onChange={put("focusStart")} /></Row>
+          </Group>
+        </Section>
+        <Section id="set-sound" title="Sound" sub="What you hear when a block ends, and behind you while you work.">
+          <Pick label="Chime" value={set.sound} options={SOUNDS.map(([id, n, d]) => [id, <><b className="font-medium">{n}</b><span className="text-[12px] text-muted phone:text-[13px]">{d}</span></>])} onChange={(v) => { put("sound")(v); s.platform.preview({ sound: v }); }} className="grid-cols-5 phone:grid-cols-2" />
+          <Group>
+            <Row name="Focus ambience" sub="Plays during focus blocks only."><Segments label="Focus ambience" value={set.ambience} options={[["off", "Off"], ["brown", "Brown noise"], ["rain", "Rain"], ["waves", "Waves"]]} onChange={(v) => { put("ambience")(v); s.platform.preview({ ambience: v }); }} /></Row>
+            <Row name="Volume"><Slider label="Volume" value={set.volume} min={0} max={100} onChange={put("volume")} onDone={() => s.platform.preview({ sound: set.sound })} /></Row>
+            <SwitchRow name="Gentle heads-up" sub="A soft tone one minute before a block ends." on={set.warn} onChange={put("warn")} />
+          </Group>
+        </Section>
+        <Section id="set-look" title="Appearance" sub="The colours, and the type your plans are written in.">
+          <Pick label="Typeface" value={set.font as "mono"} options={FONTS.map((f) => [f.id, <><b className="truncate text-[16px]" style={{ fontFamily: f.stack, fontWeight: set.edWeight, fontVariationSettings: `"ROND" ${set.alloRound}` }}>Write the copy - 45</b><span className="text-[12px] text-muted phone:text-[13px]">{f.name} · {f.sub}</span></>])} onChange={put("font")} className="grid-cols-3 phone:grid-cols-1" />
+          <Group>
+            <Row name="Theme"><Segments label="Theme" value={set.theme} options={[["system", "System"], ["light", "Light"], ["dark", "Dark"]]} onChange={put("theme")} /></Row>
+            <Row name="Cursor"><Segments label="Cursor" value={set.caret} options={[["block", "Block"], ["hollow", "Hollow"], ["bar", "Bar"], ["underline", "Underline"]]} onChange={put("caret")} /></Row>
+            <Row name="Line spacing"><Segments label="Line spacing" value={set.edSpacing} options={[["compact", "Compact"], ["regular", "Regular"], ["airy", "Airy"]]} onChange={put("edSpacing")} /></Row>
+            <Row name="Weight" sub="Light to bold"><Slider label="Weight" value={set.edWeight} min={300} max={700} step={10} onChange={put("edWeight")} /></Row>
+            {set.font === "allo" && <Row name="Roundness" sub="Sharp to soft"><Slider label="Roundness" value={set.alloRound} min={0} max={100} onChange={put("alloRound")} /></Row>}
+            <Row name="Letter spacing" sub="Tight to loose"><Slider label="Letter spacing" value={set.edTrack} min={-4} max={10} onChange={put("edTrack")} /></Row>
+          </Group>
+        </Section>
+        <Section id="set-writing" title="Writing" sub="What stays on the page, and the tags offered as you type.">
+          <Group><SwitchRow name="Hide done lines" sub="Checked lines and finished branches leave the page. They’re still there." on={set.hideDone} onChange={(on) => s.run({ do: "hideDone", on })} /><SwitchRow name="Show unused tags in the sidebar" sub="Faintly, so you can see what’s there." on={set.tagStarters !== false} onChange={put("tagStarters")} /></Group>
+          <Lists /><Tags />
+        </Section>
+        <Section id="set-pages" title="Pages" sub="Getting them in and out.">
+          <Group><Row name="Markdown files" sub="Each imported file becomes a page."><span className="flex gap-2"><ImportButton /><Button onClick={() => void s.platform.exportPages()}>Export all</Button></span></Row></Group>
+        </Section>
+        <Section id="set-sync" title="Sync" sub="Keep your devices in step. Everything works without it."><Group><SyncSettings /></Group></Section>
+        <Section id="set-device" title="This device" sub="What works here, and what this browser needs from you."><Group><DeviceSettings /></Group></Section>
+      </div>
+    </div>
+  );
+}
+/** A number you type over. Out-of-range or half-typed values aren't kept, and leaving the field shows what is. */
+function Length({ name, unit, value, min, max, onChange }: { name: string; unit: string; value: number; min: number; max: number; onChange(v: number): void }) {
+  const [text, edit] = useState<string | null>(null);
+  return (
+    <label className="flex cursor-text flex-col gap-0.5 rounded-lg bg-tint/3 px-3.5 py-2.5 ring-1 ring-inset ring-line transition-colors focus-within:bg-focus-b/6 focus-within:ring-focus-b/55 hover:bg-tint/6">
+      <span className="truncate text-[12px] text-muted phone:text-[13.5px]">{name}</span>
+      <span className="flex items-baseline gap-1.5"><input inputMode="numeric" value={text ?? value} onFocus={(e) => e.target.select()} onBlur={() => edit(null)} style={{ width: `${Math.max(1, String(text ?? value).length) + 0.3}ch` }}
+        onChange={(e) => { const t = e.target.value.replace(/\D/g, "").slice(0, 3); edit(t); if (+t >= min && +t <= max) onChange(+t); }} onKeyDown={(e) => { const d = e.key === "ArrowUp" ? 1 : e.key === "ArrowDown" ? -1 : 0; if (d) { e.preventDefault(); edit(null); onChange(Math.min(max, Math.max(min, value + d))); } else if (e.key === "Enter") e.currentTarget.blur(); }}
+        className="bg-transparent text-[22px]! font-semibold tracking-[-.01em] outline-none nums" /><span className="truncate text-[12px] text-muted phone:text-[13.5px]">{unit}</span></span>
+    </label>
+  );
+}
+function Pick<T extends string>({ label, value, options, onChange, className }: { label: string; value: T; options: readonly (readonly [T, ReactNode])[]; onChange(v: T): void; className?: string }) {
+  return (
+    <div role="radiogroup" aria-label={label} className={cn("grid gap-2", className)}>
+      {options.map(([id, body]) => <label key={id} className="relative flex min-w-0 flex-col gap-0.5 rounded-lg bg-tint/3 px-3.5 py-2.5 ring-1 ring-inset ring-line transition-colors hover:bg-tint/6 has-checked:bg-focus-b/8 has-checked:ring-focus-b/55 has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-focus-b"><input type="radio" name={label} checked={value === id} onClick={() => { if (value === id) onChange(id); }} onChange={() => onChange(id)} className="absolute inset-0 size-full cursor-default opacity-0" />{body}</label>)}
+    </div>
+  );
+}
+const Cap = ({ children, sub }: { children: ReactNode; sub: ReactNode }) => <div className="flex flex-wrap items-baseline justify-between gap-x-3 px-0.5 pt-3"><h3 className="font-medium">{children}</h3><span className="text-[12.5px] text-muted phone:text-[14px]">{sub}</span></div>;
+/** A name that's kept when you leave it, and goes back to what it was if it can't be used. */
+function Kept({ value, label, keep, className, placeholder }: { value: string; label: string; keep(v: string): boolean; className?: string; placeholder?: string }) {
+  const [bad, setBad] = useState(0);
+  return <input key={`${value}:${bad}`} defaultValue={value} aria-label={label} placeholder={placeholder} spellCheck={false} autoComplete="off" autoCapitalize="off" className={cn(FIELD, !!bad && "animate-shake", className)} onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); if (e.key === "Escape") { e.preventDefault(); e.currentTarget.value = value; e.currentTarget.blur(); } }} onBlur={(e) => { const v = e.target.value.trim(); if (v !== value && !keep(v)) setBad((n) => n + 1); }} />;
+}
+function Lists() {
+  const s = useShell(), core = useCore(), list = core.state.settings.planFor, put = (planFor: typeof list) => s.set({ planFor }), docs = core.state.docs;
+  const of = (x: { name: string; id?: string }) => docs.find((d) => d.id === x.id) ?? docs.find((d) => d.kind === "plan" && pageName(d).toLowerCase() === x.name.toLowerCase());
+  const spare = docs.filter((d) => d.kind === "plan" && !list.some((x) => of(x) === d));
+  return <>
+    <Cap sub={`Where ${keyFor("planFor")} sends a line`}>Plan for</Cap>
+    <Group>
+      {list.map((x, i) => <div key={`${x.id}:${x.name}`} className="flex items-center gap-1 py-1.5">
+        <Kept label="List name" value={x.name} className="min-w-0 flex-1 font-medium" keep={(v) => { const d = of(x); if (!v || docs.some((p) => p !== d && pageName(p).toLowerCase() === v.toLowerCase())) return false; if (d) core.dispatch({ do: "rename", docId: d.id, name: v }); put(list.map((y, j) => (j === i ? { ...y, name: v } : y))); return true; }} />
+        <IconButton small label={`Move ${x.name} up`} disabled={!i} onClick={() => { const l = [...list]; [l[i - 1], l[i]] = [l[i]!, l[i - 1]!]; put(l); }}><ArrowUp size={15} /></IconButton>
+        <IconButton small label={`Take ${x.name} off this list. The page stays`} onClick={() => put(list.filter((_, j) => j !== i))}><X size={15} /></IconButton>
+      </div>)}
+      <div className="flex flex-wrap gap-2 py-2.5">{spare.map((d) => <Button key={d.id} size="pill" onClick={() => put([...list, { name: pageName(d), id: d.id }])}>Add {pageName(d)}</Button>)}<Button size="pill" onClick={() => { let n = 1, name = "List"; while (docs.some((d) => pageName(d) === name) || list.some((x) => x.name === name)) name = `List ${++n}`; put([...list, { name }]); }}>Add a new list</Button></div>
+    </Group>
+  </>;
+}
+function Tags() {
+  const s = useShell(), list = useCore().state.settings.tags, put = (tags: StarterTag[]) => s.set({ tags }), edit = (i: number, p: Partial<StarterTag>) => put(list.map((t, j) => (j === i ? { ...t, ...p } : t)));
+  return <>
+    <Cap sub={<>Offered when you type <b className="text-tag">#</b></>}>Tags</Cap>
+    <Group>
+      {list.map((t, i) => <div key={t.name} data-t={t.name} className="flex flex-wrap items-center gap-x-1 py-1.5">
+        <button type="button" title="Next colour" aria-label={`Colour of #${t.name}: ${t.color}. Change it`} onClick={() => edit(i, { color: TAG_COLORS[(TAG_COLORS.indexOf(t.color) + 1) % TAG_COLORS.length]! })} className="grid size-8 place-items-center rounded-sm touch:size-11"><span className="size-3.5 rounded-full bg-tag ring-3 ring-tag/18" /></button>
+        <span className="flex items-center font-mono text-[13px] text-tag phone:text-[15px]">#<Kept label="Tag name" value={t.name} className="w-[13ch] pl-0.5" keep={(v) => { const n = v.replace(/^#+/, "").toLowerCase(); if (!isTagName(n) || list.some((x, j) => j !== i && x.name === n)) return false; edit(i, { name: n }); return true; }} /></span>
+        <Kept label={`What #${t.name} is for`} placeholder="What it’s for" value={t.hint} className="min-w-0 flex-1 text-[13px] text-ink-2 phone:order-last phone:basis-full phone:pl-11" keep={(v) => { edit(i, { hint: v.slice(0, 120) }); return true; }} />
+        <IconButton small label={`Take #${t.name} off the list`} onClick={() => { put(list.filter((_, j) => j !== i)); s.say(`#${t.name} is off the list. Your pages keep it.`, { label: "Undo", run: () => put(list) }); }} className="phone:ml-auto"><X size={15} /></IconButton>
+      </div>)}
+      <div className="flex flex-wrap items-center justify-between gap-2 py-2.5"><Button size="pill" onClick={() => { let n = 1, name = "new"; while (list.some((t) => t.name === name)) name = `new${++n}`; put([...list, { name, hint: "", color: "violet" }]); }}>Add a tag</Button><span className="text-[12.5px] text-muted phone:text-[14px]">Renaming one here doesn’t change your pages.</span></div>
+    </Group>
+  </>;
+}
+function ImportButton() {
+  const s = useShell(), el = useRef<HTMLInputElement>(null);
+  return <><input ref={el} type="file" accept=".md,.markdown,.txt,text/markdown,text/plain" multiple hidden onChange={async (e) => { const files = [...(e.target.files ?? [])]; e.target.value = ""; if (files.length) { const r = await s.platform.importFiles(files); if (r.docIds[0]) s.openPage(r.docIds[0]); } }} /><Button onClick={() => el.current?.click()}>Import</Button></>;
+}
