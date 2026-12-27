@@ -1,0 +1,101 @@
+// Where the shell meets its neighbours. The shell draws everything around the page; the page itself comes from
+// src/editor and what's underneath (storage, sync, sound, notifications) from src/platform. Both are handed in once, by
+// main.tsx, so the shell never imports from either and stand-ins can take their place.
+import type { ComponentType, Ref } from "react";
+import type { Command, CommandResult, Core, Cue, Doc, LineKey, Settings } from "@dynadoro/core";
+
+// ─── The editor ───
+/** A caret or selection to come back to. The shell keeps it and hands it back; only the editor reads it. */
+export type CaretMark = unknown;
+
+export interface LedgerHandle {
+  /** Focus with the caret where it was, or at the end of the page. */
+  focus(where?: "last" | "end"): void;
+  /** Caret on a page line (its end, or after column `col`), scrolled into view. `glow` lights the line once. */
+  focusLine(line: number, opts?: { col?: number; glow?: boolean }): void;
+  /** Scroll a line into view without touching the caret. */
+  reveal(line: number, opts?: { glow?: boolean }): void;
+  /** The line the person put the caret on, or null when they didn't ("Starting where you are", docs/PRODUCT.md). */
+  caretLine(): number | null;
+  /** The selected text when it's within one line, for carrying into a search. */
+  selectedText(): string;
+  mark(): CaretMark | null;
+  restore(mark: CaretMark): void;
+  /** Is this page line on screen, not hidden and not behind the bars? Decides whether the run chip shows. */
+  sees(line: number): boolean;
+  hasFocus(): boolean;
+}
+export interface LedgerProps {
+  ref?: Ref<LedgerHandle>;
+  core: Core;
+  doc: Doc;
+  /** Lines that don't match are hidden, matches are lit; `current` is the solid one. */
+  search?: { q: string; current: number } | null;
+  /** Only lines with this tag, what they sit under and what's under them stay lit. */
+  tag?: string | null;
+  /** Dim everything but the running step. Already includes "is there a run on this page". */
+  focusMode?: boolean;
+  /** A thumb-sized page: key row, swipes, long answers on their own line. */
+  touch?: boolean;
+  /** The person asked for something the shell owns. */
+  onOpenLink(link: string): void;
+  onOpenTag(tag: string): void;
+  onZoom(key: LineKey | null): void;
+  onPlanFor(line: number, at: DOMRect): void;
+  /** A command the editor ran itself: the shell says its note, asks again when it needs confirming. */
+  onResult?(result: CommandResult, cmd: Command): void;
+  /** What's in view or under the caret changed (scroll, typing): cheap, called at most once a frame. */
+  onView?(): void;
+}
+
+// ─── The platform ───
+export interface Say {
+  /** A passing note at the foot of the window, with at most one button. */
+  (text: string, action?: { label: string; run(): void }, ms?: number): void;
+}
+/** What the platform can ask of the shell. Given to it once, when the shell mounts. */
+export interface ShellHost {
+  say: Say;
+  /** The running line (a notification was tapped). */
+  goToRun(): void;
+  openPage(docId: string): void;
+  openSettings(section?: SettingsSection): void;
+}
+export type SettingsSection = "timer" | "sound" | "look" | "writing" | "pages" | "sync" | "device";
+
+/** The one quiet offer the platform would like made now. The shell decides whether this is the moment. */
+export interface Offer { id: "install" | "notify" | "sync" | "update"; text: string; label: string; run(): void; dismiss(): void }
+
+export interface PlatformStatus {
+  /** Where writing is kept: safely, only until the tab closes (private mode), or not at all (the disk is full). */
+  storage: "ok" | "memory" | "full";
+  online: boolean;
+  sync: { state: "off" | "ok" | "busy" | "offline" | "locked" | "error"; email?: string; at?: number; error?: string };
+  offer: Offer | null;
+}
+export interface Platform {
+  core: Core;
+  status(): PlatformStatus;
+  subscribe(fn: () => void): () => void;
+  attach(host: ShellHost): () => void;
+
+  preview(what: { sound: Settings["sound"] } | { ambience: Settings["ambience"] }): void;
+  /** Every page as Markdown files; one page; and files in. `importFiles` answers the pages it made. */
+  exportPages(docId?: string): Promise<void>;
+  importFiles(files: File[]): Promise<{ docIds: string[] }>;
+  /** Share → "Send a copy" and "Edit together". They do the clipboard and say what happened. */
+  sendCopy(docId: string): Promise<void>;
+  live: { available: boolean; shared(docId: string): boolean; share(docId: string): Promise<void>; stop(docId: string): Promise<void> };
+  /** `#p=…` and `#auth=…` in the address, already taken out of it. Answers the page to show, if there is one. */
+  openLink(kind: "p" | "auth", code: string): Promise<{ docId?: string; settings?: SettingsSection }>;
+
+  /** Settings → Sync and Settings → This device: rows for a shell `Group` (packages/ui "settings"). */
+  SyncSettings: ComponentType;
+  DeviceSettings: ComponentType;
+}
+
+/** The core tells the UI about moments through its host, which the platform builds; it passes them on here. */
+export interface Moments {
+  celebrate(what: { kind: "step" | "branch" | "project" | "plan"; docId: string; key?: LineKey; title?: string; nth?: number }): void;
+  cue(cue: Cue): void;
+}
