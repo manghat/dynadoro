@@ -1,9 +1,11 @@
 // Stands in for src/platform until it's merged: keeps pages in this tab only. Delete it then.
-import type { AppState } from "@dynadoro/core";
+import { createCore, type AppState } from "@dynadoro/core";
 import { Button } from "@dynadoro/ui/components/button";
 import { Row, SwitchRow } from "@dynadoro/ui/components/settings";
 import type { Platform, PlatformStatus, ShellHost } from "../ports";
-import { createStandinCore } from "./core";
+import { FIRST_PAGE } from "../first-page";
+
+const LAUNCH = "Competitive research #deep - 3\n  pricing pages, app store reviews\nOne page pitch - 2\nMVP scoping #essential - 4\n  Core flows - 2\n  Cut list - 1\nBuild - 5\nEmail Priya about the logo #work/clients - 15m\n\n? left\n";
 
 export async function createPlatform(): Promise<Platform> {
   let host: ShellHost | null = null;
@@ -15,7 +17,8 @@ export async function createPlatform(): Promise<Platform> {
   let snap = { ...status };
   let saved: AppState | null = null;
   try { saved = JSON.parse(sessionStorage.getItem(KEY) ?? "null"); } catch { /* nothing saved */ }
-  const core = createStandinCore(saved, { now: () => Date.now(), celebrate: (w) => host?.celebrate(w), cue: (c) => host?.cue(c) });
+  const core = createCore(saved, { now: () => Date.now(), celebrate: (w) => host?.celebrate(w), cue: (c) => host?.cue(c) });
+  if (!saved) core.replace((s) => { Object.assign(s.docs[0]!, FIRST_PAGE); s.docs[1]!.text = LAUNCH; });
   core.subscribe(() => sessionStorage.setItem(KEY, JSON.stringify(core.state)));
   setInterval(() => core.tick(), 250);
   for (const t of ["online", "offline"]) addEventListener(t, () => { status.online = navigator.onLine; snap = { ...status }; say(); });

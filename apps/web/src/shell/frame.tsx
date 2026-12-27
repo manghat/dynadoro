@@ -2,6 +2,7 @@ import { IconButton } from "@dynadoro/ui/components/button";
 import { cn } from "@dynadoro/ui/lib/utils";
 import { ChevronLeft, ChevronRight, Search, SlidersHorizontal } from "lucide-react";
 import { useEffect, type ReactNode } from "react";
+import { AskChip } from "./ask";
 import { Clock } from "./clock";
 import { keyFor } from "./keys";
 import { later, Once, Soon } from "./later";
@@ -60,7 +61,7 @@ function TopBar() {
       <div className="flex h-14 items-center gap-1 px-3">
         <IconButton label={back ? `Back to ${back}` : "Back"} keys={keyFor("back")} disabled={!back} onClick={s.back}><ChevronLeft size={19} /></IconButton>
         <IconButton label={fwd ? `Forward to ${fwd}` : "Forward"} keys={keyFor("forward")} disabled={!fwd} onClick={s.forward}><ChevronRight size={19} /></IconButton>
-        <div className="flex min-w-0 flex-1 justify-center px-2"><Chip /></div>
+        <div className="flex min-w-0 flex-1 justify-center gap-2 px-2"><Chip /><AskChip /></div>
         <IconButton label={hidden ? "Find" : "Search"} keys={keyFor("find")} onClick={s.openFind}><Search size={18} strokeWidth={1.8} /></IconButton>
         <Soon of={ViewMenu} now={(press) => <IconButton label="View" className={set.hideDone || set.focusMode ? "text-focus-ink" : ""} onClick={() => press("view")}><SlidersHorizontal size={18} strokeWidth={1.8} /></IconButton>} />
       </div>

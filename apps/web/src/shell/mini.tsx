@@ -1,8 +1,10 @@
 // A small timer that floats above other windows, where the browser has Document Picture-in-Picture.
 import { useEffect } from "react";
 import { createPortal } from "react-dom";
+import { AskCard } from "./ask";
+import { Clock } from "./clock";
 import { applyLook } from "./look";
-import { RunCard } from "./run-card";
+import { counting, RunCard } from "./run-card";
 import { useCore, useShell, type Shell } from "./shell";
 
 interface Pip { requestWindow(o: { width: number; height: number }): Promise<Window> }
@@ -23,5 +25,5 @@ export function Mini() {
   const s = useShell(), core = useCore(), w = s.ui.use((u) => u.mini), r = w && core.run(), look = core.state.settings;
   useEffect(() => { if (w) applyLook(look, w.document.documentElement); }, [w, look]);
   if (!w) return null;
-  return createPortal(<main className="h-dvh bg-page">{r ? <RunCard r={r} mini /> : <div className="grid h-full place-content-center gap-1 text-center"><p className="text-[15px] font-semibold">Nothing running</p><p className="text-muted">Start a block from the page.</p></div>}</main>, w.document.body);
+  return createPortal(<main className="h-dvh bg-page">{core.ask() ? <div className="flex h-full flex-col items-center justify-center gap-3 p-3">{r && counting(r) && <p className="max-w-full truncate text-[13px] text-muted"><Clock className="font-semibold text-ink" /> {r.title}</p>}<AskCard mini className="w-full" /></div> : r ? <RunCard r={r} mini /> : <div className="grid h-full place-content-center gap-1 text-center"><p className="text-[15px] font-semibold">Nothing running</p><p className="text-muted">Start a block from the page.</p></div>}</main>, w.document.body);
 }

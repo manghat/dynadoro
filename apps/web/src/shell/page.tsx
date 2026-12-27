@@ -35,8 +35,8 @@ export function PageView({ id, at, tag }: { id: string; at?: string; tag?: strin
   }, [zoom, doc, core, s, id, tag]);
   // Looking for something on one page isn't looking for it on the next.
   useEffect(() => () => { s.ui.set({ find: null }); }, [s, id]);
-  const seen = () => { const r = core.run(), on = !!r && r.docId === id && r.line >= 0 && !!s.ledger.current?.sees(r.line); if (on !== s.ui.get().runSeen) s.ui.set({ runSeen: on }); };
-  useEffect(() => { seen(); addEventListener("scroll", seen, { passive: true }); addEventListener("resize", seen); const off = core.subscribe(() => requestAnimationFrame(seen)); return () => { removeEventListener("scroll", seen); removeEventListener("resize", seen); off(); s.ui.set({ runSeen: false }); }; });
+  const seen = () => { const r = core.run(), on = !!r && r.docId === id && r.line >= 0 && !!s.ledger.current?.sees(r.line); if (on !== s.ui.get().runSeen) s.ui.set({ runSeen: on }); const a = core.ask(), asked = !!a && a.docId === id && !!s.ledger.current?.sees(a.line); if (asked !== s.ui.get().askSeen) s.ui.set({ askSeen: asked }); };
+  useEffect(() => { seen(); addEventListener("scroll", seen, { passive: true }); addEventListener("resize", seen); let frame = 0; const off = core.subscribe(() => { cancelAnimationFrame(frame); frame = requestAnimationFrame(seen); }); return () => { cancelAnimationFrame(frame); /* or it would answer for the page you just left */ removeEventListener("scroll", seen); removeEventListener("resize", seen); off(); s.ui.set({ runSeen: false, askSeen: false }); }; });
   if (!doc) return null;
 
   const hits = find?.q.trim() ? core.find(find.q, id) : [], i = Math.min(find?.i ?? 0, Math.max(0, hits.length - 1)), z = core.zoomTitle(doc), empty = !doc.text.trim();

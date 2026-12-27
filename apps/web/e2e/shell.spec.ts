@@ -150,3 +150,14 @@ test("with Reduce Motion, nothing moves for long", async ({ page }) => {
   const slow = await page.evaluate(() => [...document.querySelectorAll("*")].flatMap((e) => { const c = getComputedStyle(e), s = (v: string) => Math.max(...v.split(",").map((x) => parseFloat(x) * (x.includes("ms") ? 1 : 1000))); const moves = /transform|translate|scale|rotate|all/.test(c.transitionProperty) && s(c.transitionDuration) > 20, runs = c.animationName !== "none" && s(c.animationDuration) > 20; return moves || runs ? [`${e.tagName} ${e.className}`.slice(0, 90)] : []; }));
   expect(slow).toEqual([]);
 });
+
+test("the timer's question follows you to another page, and can be answered there", async ({ page }) => {
+  await page.clock.install(); await page.reload(); await expect(title(page)).toHaveValue("Today");
+  await page.getByRole("button", { name: /^Start/ }).click(); await page.clock.runFor(1000); await page.clock.fastForward(121_000); await page.clock.runFor(1000);
+  await toLaunch(page); await page.clock.runFor(500);
+  if (isPhone(page)) await page.getByRole("button", { name: /Read this page/ }).click();
+  const ask = isPhone(page) ? page.getByRole("region", { name: "Is it done?" }) : page.getByRole("group", { name: /^Read this page/ });
+  await expect(ask).toContainText("Read this page"); await page.clock.runFor(500);
+  await ask.getByRole("button", { name: "\u2713 done" }).click(); await expect(ask).toHaveCount(0);
+  expect(await page.evaluate(() => JSON.parse(sessionStorage.standin).docs[0].text)).toMatch(/^✓ Read this page/);
+});

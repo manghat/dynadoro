@@ -19,6 +19,8 @@ interface Around {
   notes: Note[]; win: Win | null;
   /** The running line isn't on screen: the chip stands in for it. */
   runSeen: boolean;
+  /** The line the timer is asking about is on screen, with its answers beside it. */
+  askSeen: boolean;
   mini: Window | null;
   /** Bumped when the places you can go back to change. */
   places: number;
@@ -34,7 +36,7 @@ export function createShell(platform: Platform, Ledger: ComponentType<LedgerProp
   addEventListener("popstate", () => { if (now.key && window.history.state == null) { const key = Math.random().toString(36).slice(2, 10); window.history.replaceState({ key, __TSR_key: key, __TSR_index: now.index + 1 }, ""); } });
   const history = createHashHistory();
   window.history.scrollRestoration = "manual"; // settle() does it, once the page is drawn
-  const ui = createStore<Around>({ sheet: null, palette: false, keys: false, find: null, planFor: null, notes: [], win: null, runSeen: true, mini: null, places: 0 });
+  const ui = createStore<Around>({ sheet: null, palette: false, keys: false, find: null, planFor: null, notes: [], win: null, runSeen: true, askSeen: false, mini: null, places: 0 });
   const ledger: { current: LedgerHandle | null } = { current: null };
   let router: AnyRouter, seq = 0;
 
@@ -109,8 +111,9 @@ export function createShell(platform: Platform, Ledger: ComponentType<LedgerProp
   const run = (cmd: Command) => told(core.dispatch(cmd), cmd);
   const page = () => { const p = place(); return core.doc(p.k === "page" ? p.id : core.state.current); };
   function start() { const d = page(); if (d) run({ do: "start", docId: d.id, line: ledger.current?.caretLine() ?? null }); }
+  function goToAsk() { const a = core.ask(); ui.set({ sheet: null }); if (a) openPage(a.docId, { line: a.line, caret: false, glow: true }); }
   function goToRun(caret = true) {
-    const r = core.run(); ui.set({ sheet: null }); if (!r) return;
+    const r = core.run(); ui.set({ sheet: null }); if (!r) return goToAsk();
     openPage(r.docId, r.line >= 0 ? { line: r.line, caret } : {});
   }
   function newPage(kind: Kind, name?: string, text?: string, replace?: boolean) {
@@ -155,7 +158,7 @@ export function createShell(platform: Platform, Ledger: ComponentType<LedgerProp
     place, settle, openPage, closePlace, can, back: () => can(-1) && history.back(), forward: () => can(1) && history.forward(),
     openTag: (tag: string) => { ui.set({ sheet: null, palette: false, find: null }); go("/tag/$", { params: { _splat: tag } }); },
     openSearch, openSettings, go,
-    say, hush, run, told, page, start, goToRun, newPage, deletePage, end, openFind, closeFind,
+    say, hush, run, told, page, start, goToRun, goToAsk, newPage, deletePage, end, openFind, closeFind,
     set: (settings: Parameters<typeof core.dispatch>[0] extends infer C ? (C extends { do: "set"; settings: infer S } ? S : never) : never) => core.dispatch({ do: "set", settings }),
   };
 }

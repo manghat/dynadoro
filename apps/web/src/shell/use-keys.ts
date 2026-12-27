@@ -22,7 +22,7 @@ export function command(s: Shell, id: KeyId): void {
     case "back": s.back(); return;
     case "forward": s.forward(); return;
     case "side": return toggleSide(s);
-    case "focusMode": { s.run({ do: "focusMode" }); const on = core.state.settings.focusMode; s.say(on ? (run ? "Focus mode: only the running step" : "Focus mode is on for the next block") : "Focus mode off", undefined, 1800); if (on && run && run.phase !== "done") s.goToRun(false); return; }
+    case "focusMode": { s.run({ do: "focusMode" }); const on = core.state.settings.focusMode; if (on && run && run.phase !== "done") s.goToRun(false); return; }
     case "hideDone": s.run({ do: "hideDone" }); return;
     case "settings": return s.place().k === "settings" ? s.closePlace() : s.openSettings();
     case "keys": return ui.set({ keys: !u.keys });

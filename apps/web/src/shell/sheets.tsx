@@ -1,5 +1,5 @@
 import type { Doc } from "@dynadoro/core";
-import { IconButton } from "@dynadoro/ui/components/button";
+import { Button, IconButton } from "@dynadoro/ui/components/button";
 import type { MenuItem } from "@dynadoro/ui/components/menu";
 import { Ring } from "@dynadoro/ui/components/ring";
 import { SwitchRow } from "@dynadoro/ui/components/settings";
@@ -7,6 +7,7 @@ import { Sheet } from "@dynadoro/ui/components/sheet";
 import { cn } from "@dynadoro/ui/lib/utils";
 import { Plus, Settings as Gear } from "lucide-react";
 import { useState } from "react";
+import { AskCard } from "./ask";
 import { Clock } from "./clock";
 import { PageItems, ShareItems } from "./items";
 import { pageName } from "./places";
@@ -18,10 +19,10 @@ import { useSize } from "./size";
 import { command } from "./use-keys";
 
 export function Sheets() {
-  const s = useShell(), phone = useSize() === "phone", core = useCore(), sheet = s.ui.use((u) => u.sheet), close = () => s.ui.set({ sheet: null }), r = core.run(), doc = s.page();
+  const s = useShell(), phone = useSize() === "phone", core = useCore(), sheet = s.ui.use((u) => u.sheet), close = () => s.ui.set({ sheet: null }), r = core.run(), ask = core.ask(), doc = s.page();
   return <>
     <PagesSheet open={sheet === "pages"} onClose={close} />
-    <Sheet open={phone && sheet === "run" && !!r} onClose={close} title="Timer" hideTitle>{r && <><RunCard r={r} /><RunExtras r={r} /></>}</Sheet>
+    <Sheet open={phone && sheet === "run" && !!(r || ask)} onClose={close} title="Timer" hideTitle>{ask && <AskCard className="mt-1 mb-2" />}{ask && !r && <Button look="quiet" className="h-12 w-full" onClick={s.goToAsk}>Show it on the page</Button>}{r && <><RunCard r={r} /><RunExtras r={r} /></>}</Sheet>
     <Sheet open={phone && sheet === "page" && !!doc} onClose={close} title={doc ? pageName(doc) : ""}>{doc && <PageSheet doc={doc} />}</Sheet>
   </>;
 }
