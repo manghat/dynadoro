@@ -27,6 +27,7 @@
 .lg.phone .cm-line { padding-right: 0; }
 /* The answer takes room from the first row only: the rest of a long line runs the full width under it. */
 .lg.phone .cm-line.ln-ans::before { content: ""; float: right; width: calc(var(--ans-w) + var(--gap)); height: var(--row); }
+.lg.phone .cm-line.ln-wide { --ans-w: 118px; }
 .lg .cm-line.lg-gone { height: 0; padding: 0; overflow: hidden; }
 .lg .lg-drawn .cm-content { caret-color: transparent; }
 .lg-caret { position: absolute; z-index: 3; left: 0; top: 0; pointer-events: none; display: none; overflow: hidden; white-space: pre; text-align: center; border-radius: 1.5px; background: var(--focus-ink); color: var(--bg); }
@@ -126,8 +127,13 @@
 .lg.touch:not(.phone) .dot i { width: 16px; height: 16px; } .lg.touch:not(.phone) .dot { padding: 10px 4px !important; } .lg.touch:not(.phone) .ans button { position: relative; } .lg.touch:not(.phone) .ans button:not(.dot)::after { content: ""; position: absolute; inset: -9px -4px; }
 /* A phone: the length, and under it when it starts. The rest is a tap away. */
 .phone .ans { height: auto; min-height: var(--lh); width: var(--ans-w); } .phone .s-tap { display: flex; flex-direction: column; align-items: flex-end; justify-content: center; gap: 3px; min-height: var(--lh); padding-bottom: 4px !important; box-sizing: border-box; width: 100%; font: 500 14px/1 var(--sans) !important; position: relative; } .phone button.s-tap::after { content: ""; position: absolute; inset: -5px -14px -5px -8px; } .phone .s-top, .phone .s-under { display: flex; align-items: center; justify-content: flex-end; gap: 6px; } .phone .s-under { font-size: 11px; } .phone .s-under .a-wait { font-size: 11px; } .phone .a-d { min-width: 0; } .phone .a-live { padding: 6px 9px !important; } .phone .a-bar { width: 40px; height: 3px; } .phone .a-go.small { height: 26px; padding: 0 9px !important; } .phone .s-tap .aq-q { padding: 0 6px; }
+.phone .s-tap:has(.s-under) .a-live { padding: 3px 8px !important; }
 .lg-slot { cursor: default; } .lg-below { font: 600 14px/1.4 var(--sans); color: var(--focus-ink); padding-bottom: 8px; } .lg-below.a-hint { color: var(--muted); font-weight: 450; font-style: italic; }
 .tray { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 4px 0 8px; } .tray .t-b { display: inline-flex; align-items: center; gap: 6px; height: 44px; min-width: 44px; justify-content: center; padding: 0 12px; border-radius: 12px; font: 600 14px/1 var(--sans); color: var(--text-2); background: rgb(var(--ink) / .07); } .tray .t-b.main { color: var(--on-accent); background: linear-gradient(135deg, var(--focus-a), var(--focus-b)); } .tray .a-dots.big { flex-wrap: wrap; width: 100%; margin-left: -10px; } .tray .big .dot { width: 44px; height: 44px; padding: 0 !important; } .tray .big .dot i { width: 24px; height: 24px; border-width: 2px; }
+
+.tray.live { gap: 4px; } .tray.live .t-b { padding: 0 8px; } .tray .t-b.main.b { background: linear-gradient(135deg, var(--break-a), var(--break-b)); }
+/* Six controls on one row: on the narrowest phones Pause is only its mark. */
+@container (max-width: 326px) { .tray.live .t-pause span { display: none; } }
 
 /* ─── Things in the air ─── */
 .lg-ghost { position: absolute; z-index: 5; left: -10px; width: max-content; max-width: calc(100% - 20px); padding: 0 14px 0 10px; border-radius: 9px; opacity: .95; pointer-events: none; font-family: var(--ed-font); font-size: var(--fs); line-height: var(--row); font-weight: var(--ed-wght, 400); white-space: pre-wrap; overflow-wrap: anywhere; color: var(--text); background: rgb(var(--raised)); box-shadow: 0 0 0 1px var(--line-hi); transition: box-shadow .16s var(--ease), scale .16s var(--ease), opacity .16s; }

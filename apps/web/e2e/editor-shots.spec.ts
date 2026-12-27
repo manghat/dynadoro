@@ -11,5 +11,8 @@ for (const theme of ["dark", "light"]) test(theme, async ({ page }, info) => {
   await page.evaluate(([text, theme]) => window.api.load([{ kind: "plan", name: "Today", text }], { theme }), [plan, theme]); await snap("plan");
   await page.evaluate(([text, theme]) => window.api.load([{ kind: "plan", name: "Today", text }], { theme, running: 4 }), [plan, theme]); await page.evaluate(() => window.api.ledger.focusLine(4)); await page.waitForTimeout(400); await snap("running");
   await page.evaluate(([text, theme]) => window.api.load([{ kind: "project", name: "Launch", text, progress: { "launch › copy": 1, research: 3 } }], { theme }), [project, theme]); await page.evaluate(() => window.api.ledger.focusLine(1)); await page.waitForTimeout(300); await snap("project");
+  const day = "Write the copy - 20\nBuild the page - 30\nEmail Sam - 10\n? finish";
+  const run = async (n: string, settings: object, then: () => void) => { await page.evaluate(([text, theme, settings]) => window.api.load([{ kind: "plan", name: "Today", text }], { theme: theme as string, settings: settings as object }), [day, theme, settings] as const); await page.evaluate(() => window.api.core.dispatch({ do: "start", docId: "d0", line: 0 })); await page.evaluate(then); await page.waitForTimeout(350); await snap(n); };
+  await run("asking", { startNext: "ask" }, () => window.api.pass(1201)); await run("won", { earlyFinish: "won" }, () => { window.api.pass(600); window.api.core.dispatch({ do: "done" }); }); await run("paused", {}, () => { window.api.pass(600); window.api.core.dispatch({ do: "toggle" }); });
   await page.evaluate((theme) => window.api.load([{ kind: "plan", name: "", text: "" }], { theme }), theme); await snap("empty");
 });

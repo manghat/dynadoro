@@ -68,8 +68,9 @@ test("a tap on an answer opens what the line can do, at a size you can hit", asy
   for (const b of await tray.getByRole("button").all()) { const s = (await b.boundingBox())!; expect(Math.min(s.width, s.height)).toBeGreaterThanOrEqual(44); }
   await tray.getByRole("button", { name: "Pomodoro 1" }).tap(); await expect.poll(() => page.evaluate(() => window.api.core.doc("d0")!.progress)).toEqual({ copy: 1 }); expect(await page.evaluate(() => window.api.ledger.hasFocus())).toBe(false);
 });
-test("a running line's controls are out without a hover, on one row", async ({ page }) => {
-  await setup(page, "plan", "A\n  B\n    Copy - 45", { running: 2 }); const b = await page.locator(".tray").getByRole("button").all(); expect(b.length).toBe(5); const tops = new Set(await Promise.all(b.map(async (x) => Math.round((await x.boundingBox())!.y)))); expect(tops.size).toBe(1);
+for (const width of [390, 360]) test(`a running line's controls are out without a hover, on one row at ${width}px`, async ({ page }) => {
+  await page.setViewportSize({ width, height: 800 });
+  await setup(page, "plan", "A\n  B\n    Copy - 45", { running: 2 }); const b = await page.locator(".tray").getByRole("button").all(); expect(b.length).toBe(6); for (const x of b) { const s = (await x.boundingBox())!; expect(Math.min(s.width, s.height)).toBeGreaterThanOrEqual(44); expect(s.x + s.width).toBeLessThanOrEqual(width); } const tops = new Set(await Promise.all(b.map(async (x) => Math.round((await x.boundingBox())!.y)))); expect(tops.size).toBe(1);
 });
 test("start times sit under the length, and a long answer gets its own line", async ({ page }) => {
   await setup(page, "plan", "Copy - 45\n? finish\n? focus"); await expect(page.locator(".ans").first().locator(".s-under")).toHaveText(/\d+:\d\d/); const q = (await page.locator(".lg-below").first().boundingBox())!, l = (await line(page, 1).boundingBox())!; expect(q.y).toBeGreaterThanOrEqual(l.y + l.height - 1);
