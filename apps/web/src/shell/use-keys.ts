@@ -1,0 +1,67 @@
+import { useEffect } from "react";
+import { keyOf, pageNumber, type KeyId } from "./keys";
+import { toggleMini } from "./mini";
+import { useShell, type Shell } from "./shell";
+import { sideOrder } from "./sidebar";
+
+export function command(s: Shell, id: KeyId): void {
+  const { core, ui } = s, run = core.run(), u = ui.get();
+  switch (id) {
+    case "start": return s.start();
+    case "toggle": case "done": case "skip": case "add5": if (run) s.run({ do: id }); return;
+    case "end": if (run) s.end(); return;
+    case "show": if (!s.goToAsk()) s.goToRun(); return;
+    case "mini": return void toggleMini(s);
+    case "planFor": { const d = s.page(), line = s.ledger.current?.caretLine(); if (!d || line == null) return s.say("Put the caret on a step to plan it"); if (!core.lists(d.id, line).length) return s.say("Only a step that isn’t done can be planned"); ui.set({ planFor: { docId: d.id, line, at: new DOMRect(innerWidth / 2, innerHeight / 3, 0, 0) } }); return; }
+    case "newPlan": return s.newPage("plan");
+    case "newProject": return s.newPage("project");
+    case "palette": return ui.set({ palette: !u.palette, sheet: null });
+    case "find": return s.openFind();
+    case "findAll": return s.openSearch(u.find?.q);
+    case "next": case "prev": { const d = s.page(); if (!u.find || !d) return s.openFind(); const n = core.find(u.find.q, d.id).length; if (n) ui.set({ find: { ...u.find, i: (u.find.i + (id === "next" ? 1 : -1) + n) % n } }); return; }
+    case "back": s.back(); return;
+    case "forward": s.forward(); return;
+    case "side": return toggleSide(s);
+    case "focusMode": { s.run({ do: "focusMode" }); const on = core.state.settings.focusMode; if (on && run && run.phase !== "done") s.goToRun(false); return; }
+    case "hideDone": s.run({ do: "hideDone" }); return;
+    case "settings": return s.place().k === "settings" ? s.closePlace() : s.openSettings();
+    case "keys": return ui.set({ keys: !u.keys });
+  }
+}
+export function toggleSide(s: Shell) {
+  if (document.documentElement.dataset.size === "desktop") s.set({ sideHidden: !s.core.state.settings.sideHidden });
+  else s.ui.set({ sheet: s.ui.get().sheet === "pages" ? null : "pages" });
+}
+
+export function useKeys() {
+  const s = useShell();
+  useEffect(() => {
+    const down = (e: KeyboardEvent) => {
+      if (e.defaultPrevented || e.isComposing) return;
+      const u = s.ui.get(), open = u.palette || u.keys || u.sheet || u.planFor;
+      const id = keyOf(e);
+      // Something is open over the page: it has its own keys, except the one that toggles it.
+      if (open && !(id === "palette" || id === "keys" || id === "toggle")) return;
+      if (id) { e.preventDefault(); if (!e.repeat || id === "next" || id === "prev" || id === "add5") command(s, id); return; }
+      const n = pageNumber(e);
+      if (n) { const d = sideOrder(s.core)[n - 1]; if (d) { e.preventDefault(); s.openPage(d.id); } return; }
+      const t = e.target as HTMLElement, typing = t.matches("input, textarea, select, [contenteditable=true], [contenteditable=true] *");
+      if (e.key === "Escape") {
+        const p = s.place();
+        if (u.find) { e.preventDefault(); s.closeFind(!typing || t.closest("[data-find]") != null); }
+        else if (typing) t.blur();
+        else if (p.k === "settings" || p.k === "tag" || p.k === "search") { e.preventDefault(); s.closePlace(); }
+        else if (p.k === "page" && p.tag) s.openPage(p.id, { at: p.at ?? null, keep: true });
+        else if (s.core.state.settings.focusMode && s.core.run()) command(s, "focusMode");
+        else if (p.k === "page" && p.at) { const d = s.core.doc(p.id)!, c = s.core.zoomTitle(d)?.crumbs; s.openPage(p.id, { at: c?.at(-1)?.key ?? null }); }
+        return;
+      }
+      if (typing || e.metaKey || e.ctrlKey || e.altKey || t.closest("button, a, [role=menu], [role=radiogroup]")) return;
+      if (e.key === " " && s.core.run()) { e.preventDefault(); s.run({ do: "toggle" }); }
+      else if (e.key.toLowerCase() === "f" && s.core.run()) command(s, "focusMode");
+      else if ((e.key === "Enter" || e.key.toLowerCase() === "e") && s.place().k === "page") { e.preventDefault(); s.ledger.current?.focus("end"); }
+    };
+    addEventListener("keydown", down);
+    return () => removeEventListener("keydown", down);
+  }, [s]);
+}

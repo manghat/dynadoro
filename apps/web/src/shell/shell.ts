@@ -1,0 +1,171 @@
+// The shell's one controller: what buttons, keys, gestures and notifications call. It holds no pages and no timer
+// (that's the core); it knows where you are, what's open around the page, and what to say.
+import { createHashHistory, type AnyRouter } from "@tanstack/react-router";
+import type { Command, CommandResult, Kind, LineKey } from "@dynadoro/core";
+import { createContext, use, useSyncExternalStore, type ComponentType } from "react";
+import { placeName, placeOf, pageName, type Place } from "./places";
+import type { CaretMark, LedgerHandle, LedgerProps, Platform, SettingsSection } from "./ports";
+import { createStore } from "./store";
+
+export interface Note { id: number; text: string; action?: { label: string; run(): void }; until: number }
+export interface Win { id: number; kind: "step" | "branch" | "project" | "plan"; title?: string; docId: string; nth?: number }
+interface Around {
+  sheet: null | "pages" | "run" | "page";
+  palette: boolean; keys: boolean;
+  /** Find on this page: the words, and which match is the current one. */
+  find: { q: string; i: number } | null;
+  /** A line being planned for a list, and where its menu hangs. */
+  planFor: { docId: string; line: number; at: DOMRect } | null;
+  notes: Note[]; win: Win | null;
+  /** The running line isn't on screen: the chip stands in for it. */
+  runSeen: boolean;
+  /** The line the timer is asking about is on screen, with its answers beside it. */
+  askSeen: boolean;
+  mini: Window | null;
+  /** Bumped when the places you can go back to change. */
+  places: number;
+}
+interface Left { y: number; mark?: CaretMark | null; focused?: boolean }
+
+export type Shell = ReturnType<typeof createShell>;
+export function createShell(platform: Platform, Ledger: ComponentType<LedgerProps>) {
+  const core = platform.core;
+  // An address typed or pasted in carries no place number: it comes after where you were, like any link. Listening
+  // before the router does means it only ever sees numbered places.
+  let now = { key: "", index: 0 };
+  addEventListener("popstate", () => { if (now.key && window.history.state == null) { const key = Math.random().toString(36).slice(2, 10); window.history.replaceState({ key, __TSR_key: key, __TSR_index: now.index + 1 }, ""); } });
+  const history = createHashHistory();
+  window.history.scrollRestoration = "manual"; // settle() does it, once the page is drawn
+  const ui = createStore<Around>({ sheet: null, palette: false, keys: false, find: null, planFor: null, notes: [], win: null, runSeen: true, askSeen: false, mini: null, places: 0 });
+  const ledger: { current: LedgerHandle | null } = { current: null };
+  let router: AnyRouter, seq = 0;
+
+  // ─── Places ───
+  const place = (): Place => { const l = router.latestLocation; return placeOf(l.pathname, l.search as Record<string, unknown>); };
+  const names = new Map<number, Place>(), left = new Map<string, Left>();
+  const stateOf = (s: unknown) => s as { key?: string; __TSR_index?: number };
+  let keepScroll = false, landing: { docId: string; line: number; col?: number; glow?: boolean; caret?: boolean; ask?: boolean } | null = null;
+  try { for (const [k, y] of JSON.parse(sessionStorage.getItem("shell.scroll") ?? "[]")) left.set(k, { y }); } catch { /* a fresh start is fine */ }
+  addEventListener("pagehide", () => { left.set(now.key, { ...left.get(now.key), y: scrollY }); try { sessionStorage.setItem("shell.scroll", JSON.stringify([...left].slice(-50).map(([k, v]) => [k, v.y]))); } catch { /* full */ } });
+  function leave() { if (now.key) left.set(now.key, { y: scrollY, mark: ledger.current?.mark(), focused: ledger.current?.hasFocus() }); }
+  function arrive() {
+    const s = stateOf(router.latestLocation.state), index = s.__TSR_index ?? 0;
+    if (s.key !== now.key && index > now.index) for (const i of names.keys()) if (i > index) names.delete(i);
+    now = { key: s.key ?? "", index }; names.set(index, place());
+    ui.set({ places: ui.get().places + 1 });
+  }
+  /** Called once a place is on screen: put the scroll and caret back, or land where a link asked. */
+  function settle() {
+    if (keepScroll) { keepScroll = false; return; }
+    // The place on screen now, which the router knows before `arrive` hears of it.
+    const was = left.get(stateOf(router.latestLocation.state).key ?? ""), p = place(), to = landing; landing = null;
+    if (to && p.k === "page" && p.id === to.docId) return requestAnimationFrame(() => to.ask && ledger.current?.focusAsk?.() ? undefined : (to.caret === false ? ledger.current?.reveal(to.line, { glow: to.glow }) : ledger.current?.focusLine(to.line, { col: to.col, glow: to.glow })));
+    scrollTo(0, was?.y ?? 0);
+    // Somewhere that isn't a page: a screen reader starts at its heading.
+    if (p.k !== "page" && (document.activeElement === document.body || !document.activeElement)) { const h = document.querySelector<HTMLElement>("main h1"); if (h) { h.tabIndex = -1; h.style.outline = "none"; h.focus({ preventScroll: true }); } }
+    if (was?.focused && was.mark != null) requestAnimationFrame(() => { ledger.current?.restore(was.mark); scrollTo(0, was.y); });
+  }
+  const go = (to: string, o: { params?: object; search?: object; replace?: boolean; keep?: boolean } = {}) => {
+    if (o.keep) keepScroll = true;
+    return router.navigate({ to, params: o.params, search: o.search ?? {}, replace: o.replace } as never);
+  };
+  function openPage(docId: string, o: { at?: LineKey | null; tag?: string; line?: number; col?: number; glow?: boolean; caret?: boolean; ask?: boolean; replace?: boolean; keep?: boolean } = {}) {
+    const d = core.doc(docId); if (!d) return;
+    ui.set({ sheet: null, palette: false });
+    // A zoom is remembered with its page, so going to the page goes back into it unless a line outside is wanted.
+    let at = o.at === undefined ? d.zoom : o.at;
+    if (o.line != null && o.line >= 0) {
+      const L = core.lines(d), l = L[o.line];
+      if (l) {
+        for (let a = l.parent; a >= 0; a = L[a]!.parent) if (d.folded[L[a]!.key]) core.dispatch({ do: "fold", docId, key: L[a]!.key, on: false });
+        const root = L.find((x) => x.key === at); if (root && !(o.line >= root.line && o.line <= root.end)) at = null;
+        landing = { docId, line: o.line, col: o.col, glow: o.glow, caret: o.caret, ask: o.ask };
+      }
+    }
+    const p = place(), same = p.k === "page" && p.id === docId && (p.at ?? null) === (at ?? null) && p.tag === o.tag;
+    if (same) { settle(); return; }
+    go("/p/$id", { params: { id: docId }, search: { ...(at ? { at } : {}), ...(o.tag ? { tag: o.tag } : {}) }, replace: o.replace, keep: o.keep });
+  }
+  /** Settings, a tag, a search: closing one is a step back, so Forward opens it again. */
+  function closePlace() {
+    const back = names.get(now.index - 1);
+    if (back && (back.k !== "page" || core.doc(back.id))) history.back(); else openPage(core.state.current, { replace: true });
+  }
+  const can = (dir: -1 | 1) => { const p = names.get(now.index + dir); return p ? placeName(core, p) || null : null; };
+
+  // ─── Saying things ───
+  function say(text: string, action?: Note["action"], ms = action ? 8000 : 3200) {
+    const id = ++seq, note = { id, text, action, until: Date.now() + ms };
+    ui.set({ notes: [...ui.get().notes.filter((n) => n.text !== text).slice(-1), note] });
+    setTimeout(() => hush(id), ms);
+  }
+  const hush = (id: number) => ui.set({ notes: ui.get().notes.filter((n) => n.id !== id) });
+
+  // ─── Doing things ───
+  /** Every command goes through here, so what the core has to say about it is always said. */
+  function told(r: CommandResult, cmd: Command) {
+    if (r.confirm) say(r.note ?? "Press again to go ahead", { label: "Go ahead", run: () => { const again = run(cmd); if (again.ok && cmd.do === "end") ui.set({ sheet: null }); } }, 3000);
+    else if (r.note) say(r.note);
+    return r;
+  }
+  const run = (cmd: Command) => told(core.dispatch(cmd), cmd);
+  const page = () => { const p = place(); return core.doc(p.k === "page" ? p.id : core.state.current); };
+  function start() { const d = page(); if (d) run({ do: "start", docId: d.id, line: ledger.current?.caretLine() ?? null }); }
+  /** To the line the timer is asking about, with its answers under the keys. False when it isn't asking. */
+  function goToAsk() { const a = core.ask(); ui.set({ sheet: null }); if (a) openPage(a.docId, { line: a.line, caret: false, glow: true, ask: true }); return !!a; }
+  function goToRun(caret = true) {
+    const r = core.run(); ui.set({ sheet: null }); if (!r) return;
+    openPage(r.docId, r.line >= 0 ? { line: r.line, caret } : {});
+  }
+  function newPage(kind: Kind, name?: string, text?: string, replace?: boolean) {
+    const r = core.dispatch({ do: "newDoc", kind, name, text });
+    if (r.docId) { openPage(r.docId, { replace }); if (!name) requestAnimationFrame(() => document.querySelector<HTMLInputElement>("[data-page-name]")?.focus()); }
+  }
+  function deletePage(docId: string) {
+    const d = core.doc(docId); if (!d) return;
+    const r = core.dispatch({ do: "delete", docId });
+    if (!r.ok) return void told(r, { do: "delete", docId });
+    openPage(core.state.current, { replace: true });
+    say(`${pageName(d)} deleted`, { label: "Undo", run: () => { const u = core.dispatch({ do: "undelete" }); openPage(u.docId ?? docId); } }, 9000);
+  }
+  /** The core asks before it cuts a block short; asking again within a moment goes through. */
+  function end() { const r = run({ do: "end" }); if (r.ok) ui.set({ sheet: null }); return r; }
+  function openFind() {
+    const d = page(), p = place(); if (!d) return;
+    if (p.k !== "page") return void go("/search");
+    const f = ui.get().find; if (f) return void openSearch(f.q);
+    ui.set({ find: { q: ledger.current?.selectedText() || (p.tag ? `#${p.tag} ` : ""), i: 0 } });
+  }
+  function openSearch(q = "") { ui.set({ find: null, sheet: null, palette: false }); go("/search", { search: q ? { q } : {} }); }
+  function closeFind(land: boolean) {
+    const f = ui.get().find, d = page(); if (!f) return;
+    const hit = land && d && f.q.trim() ? core.find(f.q, d.id)[f.i] : undefined;
+    ui.set({ find: null });
+    // Unless you've already gone somewhere else in that frame.
+    if (hit) requestAnimationFrame(() => { const p = place(); if (p.k === "page" && p.id === hit.docId) openPage(hit.docId, { line: hit.line, col: hit.ranges[0]?.[1], glow: true }); });
+    else if (land) ledger.current?.focus();
+  }
+
+  platform.attach({
+    say, goToRun: () => { if (!goToAsk()) goToRun(); }, openPage: (id) => openPage(id), openSettings: (s) => openSettings(s),
+    celebrate: (w) => { ui.set({ win: { ...w, id: ++seq } }); },
+    cue: () => {},
+  });
+  const openSettings = (section?: SettingsSection) => { ui.set({ sheet: null, palette: false }); go("/settings/{-$section}", { params: { section } }); };
+
+  return {
+    platform, core, Ledger, ledger, ui, history,
+    use(r: AnyRouter) { router = r; now.key = ""; r.subscribe("onBeforeNavigate", leave); r.subscribe("onResolved", arrive); },
+    place, settle, openPage, closePlace, can, back: () => can(-1) && history.back(), forward: () => can(1) && history.forward(),
+    openTag: (tag: string) => { ui.set({ sheet: null, palette: false, find: null }); go("/tag/$", { params: { _splat: tag } }); },
+    openSearch, openSettings, go,
+    say, hush, run, told, page, start, goToRun, goToAsk, newPage, deletePage, end, openFind, closeFind,
+    set: (settings: Parameters<typeof core.dispatch>[0] extends infer C ? (C extends { do: "set"; settings: infer S } ? S : never) : never) => core.dispatch({ do: "set", settings }),
+  };
+}
+
+export const ShellContext = createContext<Shell | null>(null);
+export function useShell() { const s = use(ShellContext); if (!s) throw new Error("no shell"); return s; }
+/** The core, read again whenever it changes. */
+export function useCore() { const { core } = useShell(); useSyncExternalStore(core.subscribe, () => core.version); return core; }
+export function useStatus() { const { platform } = useShell(); return useSyncExternalStore(platform.subscribe, platform.status); }
