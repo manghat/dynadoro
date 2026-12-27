@@ -69,7 +69,7 @@ Hosting is on Vercel (owner, Dec 2026): `api/index.mjs` with Upstash Redis (`ser
 
 Tried by the owner: live links on a preview deployment (real Upstash); real Google sign-in and sync against a local server, between two browser windows and the Mac app, including the return through `dynadoro://`.
 
-Not built: Apple sign-in; approval from a signed-in device; a menu item for live links in the Mac app; a Mac release with sync (2.8 doesn't have it).
+Not built: Apple sign-in; approval from a signed-in device; a menu item for live links in the Mac app. Sync first ships in the Mac release 2.9.
 
 Not tested: Google sign-in on the live site; two Macs; phones.
 
