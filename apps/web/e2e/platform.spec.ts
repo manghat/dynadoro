@@ -81,7 +81,7 @@ test("add a device by scanning the code", async ({ server, profile }) => {
   await a.getByRole("button", { name: "Show code" }).click();
   const shot = (await a.getByRole("img", { name: "A code for your new device to scan" }).screenshot()).toString("base64");
   // The other device's camera sees a's screen: a bit small, off centre, on a grey table.
-  const c = await profile(`navigator.mediaDevices.getUserMedia = async () => { const v = document.createElement("canvas"); v.width = 640; v.height = 480; const g = v.getContext("2d"), i = new Image(); i.src = "data:image/png;base64,${shot}"; await i.decode();
+  const c = await profile(`MediaDevices.prototype.getUserMedia = async () => { const v = document.createElement("canvas"); v.width = 640; v.height = 480; const g = v.getContext("2d"), i = new Image(); i.src = "data:image/png;base64,${shot}"; await i.decode();
     const draw = () => { g.fillStyle = "#777"; g.fillRect(0, 0, 640, 480); g.save(); g.translate(330, 235); g.rotate(0.12); g.drawImage(i, -130, -130, 260, 260); g.restore(); }; draw(); setInterval(draw, 100); return v.captureStream(10); }`);
   const b = await open(c, server); await signIn(b);
   await b.getByRole("button", { name: "Scan code" }).click();
@@ -98,7 +98,7 @@ test("the shipped app and this one, both ways: text, a tick, settings", async ({
   await n.getByRole("button", { name: "Today" }).click(); await box(n).fill("✓ Write - 20\nEmail - 10\nfrom the new app - 5");
   await n.evaluate(() => (window as unknown as W).P.core.dispatch({ do: "set", settings: { pomo: 45, zoom: 1.3 } }));
   await expect.poll(() => oldTexts(o), { timeout: 15_000 }).toContain("✓ Write - 20\nEmail - 10\nfrom the new app - 5");
-  expect(await o.evaluate(() => { const s = (window as unknown as W).TempoTest.state().settings; return [s.pomo, s.zoom]; })).toEqual([45, 1]);
+  await expect.poll(() => o.evaluate(() => { const s = (window as unknown as W).TempoTest.state().settings; return [s.pomo, s.zoom]; }), { timeout: 15_000 }).toEqual([45, 1]);
   await o.goto(`${server.url}/old/?test`); await typeOld(o, "✓ Write - 20\n✓ Email - 10\nfrom the new app - 5\nfrom the old app - 5");
   await expect.poll(async () => { await round(n); return box(n).inputValue(); }, { timeout: 15_000 }).toBe("✓ Write - 20\n✓ Email - 10\nfrom the new app - 5\nfrom the old app - 5");
 });

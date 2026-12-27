@@ -98,7 +98,7 @@ export function syncSettings(p: Inside) {
       <>
         <Row name={a.email} sub={state}><Button onClick={() => void sync.act((c) => c.signOut())}>Sign out</Button></Row>
         <Row name="Add a device" sub="Sign in with Google on the new device, then scan a code from this one.">
-          <Button look="primary" aria-expanded={show === "code"} onClick={() => setShow(show === "code" ? "" : "code")}>{show === "code" ? "Hide" : "Show code"}</Button>
+          <Button look={a.isNew || show === "code" ? "plain" : "primary"} aria-expanded={show === "code"} onClick={() => setShow(show === "code" ? "" : "code")}>{show === "code" ? "Hide" : "Show code"}</Button>
         </Row>
         {show === "code" && (
           <div className="flex flex-wrap items-center gap-5 py-4">
