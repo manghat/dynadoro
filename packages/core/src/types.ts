@@ -54,7 +54,7 @@ export interface Line {
   isBreak?: boolean; mins?: number; focus?: number; unit?: Unit; count?: number | null; budget?: number; q?: string;
   [more: string]: unknown;
 }
-/** A coloured stretch of a page line: [from, to) in the raw text. `cls` names a token style (styles.css "tok-*"). */
+/** A coloured stretch of a page line: [from, to) in the raw text. `cls` is the shipped app's classes ("hl-task", "md-tok md-b"); tokens can nest, outer first. */
 export interface Token { from: number; to: number; cls: string; href?: string; tag?: string; wiki?: string }
 
 // ─── What a line answers (the right-hand column) ───
@@ -67,7 +67,9 @@ export type RowPart =
   | { k: "clock"; prefix?: string; suffix?: string; rest?: boolean; title?: string }
   /** The running block's controls. Pointer: slide out on hover or caret. Touch: see docs/WEBAPP.md "Phone". */
   | { k: "controls"; paused: boolean; lastMinute: boolean; actions: ActionPart[] }
-  | { k: "ask"; key: LineKey; open: boolean; actions: ActionPart[] }
+  | { k: "ask"; key: LineKey; open: boolean; /** "done?", or "time's up" while the timer asks */ label: string; title?: string; actions: ActionPart[] }
+  /** Where a project step is planned ("today 9:00"): goes to that plan's line. */
+  | { k: "goto"; docId: string; line: number; text: string; title?: string }
   | ActionPart;
 export interface ActionPart { k: "action"; cmd: Command; label: string; icon?: "play" | "pause" | "skip" | "restart" | "check"; primary?: boolean; rest?: boolean; title?: string }
 export interface Row { parts: RowPart[]; cls: string; band?: "" | "now" | "now b" | "held" | "held b" | "ask" }
@@ -90,10 +92,11 @@ export type Command =
   | { do: "split"; docId: string; line: number; atEnd?: boolean } // result: { line } to put the caret on
   | { do: "move"; docId: string; line: number; dir: -1 | 1 }
   | { do: "drop"; docId: string; lines: number[]; at: number; depth: number }
-  | { do: "planFor"; docId: string; line: number; list: number }
+  | { do: "planFor"; docId: string; line: number; list: number } // list -1 takes a step off the list it's on
   | { do: "fold"; docId: string; key: LineKey; on?: boolean }
   | { do: "zoom"; docId: string; key: LineKey | null }
   | { do: "hideDone"; on?: boolean }
+  | { do: "reveal"; docId: string; line: number } // make a line visible: out of a zoom that hides it, its folded parents open
   // pages
   | { do: "select"; docId: string } | { do: "newDoc"; kind: Kind; name?: string; text?: string }
   | { do: "rename"; docId: string; name: string } | { do: "delete"; docId: string } | { do: "undelete" }
@@ -109,7 +112,7 @@ export interface RunView {
   summary?: string; toast?: { text: string; action?: ActionPart; until: number } | null;
 }
 export type Cue = "focus" | "break" | "done" | "warn" | "win" | "held";
-export interface TimelineEntry { startAt: number; endAt: number; title: string; isBreak: boolean; cue: string; fx?: string | null; nTitle: string; nBody: string }
+export interface TimelineEntry { startAt: number; endAt: number; title: string; isBreak: boolean; cue: string; fx?: string | null; nTitle: string; nBody: string; /** the next block waits if you're away when this ends */ holdAway?: boolean }
 
 export interface PageSummary { docId: string; name: string; kind: Kind; sub: string; frac: number; running: boolean; done: boolean; canStart: boolean; startLabel: string; headline: string; doneBy: string }
 export interface Hit { docId: string; line: number; ranges: [number, number][] }
@@ -119,6 +122,8 @@ export interface CoreHost {
   now(): number;
   /** Mark of the last input anywhere on the page (for "Waits if I'm away"). */
   lastActive?(): number;
+  /** Another of your devices is the one in use: it rings and decides, this one follows. */
+  quiet?(): boolean;
   uid?(): string;
   locale?: string; timeZone?: string;
   cue?(cue: Cue, manual: boolean): void;
@@ -143,6 +148,10 @@ export interface Core {
   rows(doc: Doc): (Row | undefined)[];
   /** Page lines hidden by folds, zoom, hide done, a tag filter or a search, and the zoomed branch's range. */
   view(doc: Doc, opts?: { search?: string; tag?: string }): { from: number; to: number; root: number | null; hidden: boolean[] };
+  /** Classes for each page line's text: "ln-done", "ln-now" (with " b" on a break), "ln-quiet" (dimmed by focus mode). */
+  marks(doc: Doc): string[];
+  /** What "Plan for" offers for a line. */
+  lists(docId: string, line: number): { list: number; name: string; on: boolean }[];
   zoomTitle(doc: Doc): { title: string; summary: string; crumbs: { title: string; key: LineKey | null }[] } | null;
   summary(doc: Doc): PageSummary;
   run(): RunView | null;
@@ -151,7 +160,7 @@ export interface Core {
 
   tags(): { tag: string; count: number; color: string | null; hint?: string }[];
   tagged(tag: string): { docId: string; lines: number[] }[];
-  suggest(raw: string, pos: number, docId: string): { from: number; to: number; items: { insert: string; label: string; hint?: string; color?: string }[] } | null;
+  suggest(raw: string, pos: number, docId: string, line?: number): { from: number; to: number; items: { insert: string; label: string; hint?: string; color?: string }[] } | null;
   resolve(link: string, from: Doc): { docId: string; line: number | null } | { url: string } | null;
   backlinks(doc: Doc): { docId: string; line: number }[];
   find(q: string, docId?: string): Hit[];
