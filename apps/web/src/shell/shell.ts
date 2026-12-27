@@ -3,6 +3,7 @@
 import { createHashHistory, type AnyRouter } from "@tanstack/react-router";
 import type { Command, CommandResult, Kind, LineKey } from "@dynadoro/core";
 import { createContext, use, useSyncExternalStore, type ComponentType } from "react";
+import { closeOnBack } from "./closing";
 import { placeName, placeOf, pageName, type Place } from "./places";
 import type { CaretMark, LedgerHandle, LedgerProps, Platform, SettingsSection } from "./ports";
 import { createStore } from "./store";
@@ -39,6 +40,11 @@ export function createShell(platform: Platform, Ledger: ComponentType<LedgerProp
   const ui = createStore<Around>({ sheet: null, palette: false, keys: false, find: null, planFor: null, notes: [], win: null, runSeen: true, askSeen: false, mini: null, places: 0 });
   const ledger: { current: LedgerHandle | null } = { current: null };
   let router: AnyRouter, seq = 0;
+  closeOnBack(ui, history);
+  // Whether the page's last zoom was made here or arrived from another device.
+  let zoomed: { id: string; key: LineKey | null; sync: boolean } = { id: "", key: null, sync: false };
+  core.subscribe((why) => { const d = why !== "tick" && core.doc(core.state.current); if (d && (d.id !== zoomed.id || d.zoom !== zoomed.key)) zoomed = { id: d.id, key: d.zoom, sync: why === "sync" }; });
+  const zoomCame = (docId: string) => zoomed.id === docId && zoomed.sync;
 
   // ─── Places ───
   const place = (): Place => { const l = router.latestLocation; return placeOf(l.pathname, l.search as Record<string, unknown>); };
@@ -71,7 +77,7 @@ export function createShell(platform: Platform, Ledger: ComponentType<LedgerProp
   };
   function openPage(docId: string, o: { at?: LineKey | null; tag?: string; line?: number; col?: number; glow?: boolean; caret?: boolean; ask?: boolean; replace?: boolean; keep?: boolean } = {}) {
     const d = core.doc(docId); if (!d) return;
-    ui.set({ sheet: null, palette: false });
+    if (!o.keep) ui.set({ sheet: null, palette: false });
     // A zoom is remembered with its page, so going to the page goes back into it unless a line outside is wanted.
     let at = o.at === undefined ? d.zoom : o.at;
     if (o.line != null && o.line >= 0) {
@@ -121,12 +127,20 @@ export function createShell(platform: Platform, Ledger: ComponentType<LedgerProp
     const r = core.dispatch({ do: "newDoc", kind, name, text });
     if (r.docId) { openPage(r.docId, { replace }); if (!name) requestAnimationFrame(() => document.querySelector<HTMLInputElement>("[data-page-name]")?.focus()); }
   }
+  /** The page on screen isn't there any more. Said only when it went without you: deleted on another device, or in another tab. */
+  let deleting = "";
+  function lost(docId: string, name: string | null) {
+    if (deleting === docId) return;
+    openPage(core.state.current, { replace: true });
+    if (name) say(`${name} was deleted somewhere else`, undefined, 6000);
+  }
   function deletePage(docId: string) {
     const d = core.doc(docId); if (!d) return;
-    const r = core.dispatch({ do: "delete", docId });
+    deleting = docId; const r = core.dispatch({ do: "delete", docId });
+    if (!r.ok) deleting = "";
     if (!r.ok) return void told(r, { do: "delete", docId });
     openPage(core.state.current, { replace: true });
-    say(`${pageName(d)} deleted`, { label: "Undo", run: () => { const u = core.dispatch({ do: "undelete" }); openPage(u.docId ?? docId); } }, 9000);
+    say(`${pageName(d)} deleted`, { label: "Undo", run: () => { deleting = ""; const u = core.dispatch({ do: "undelete" }); openPage(u.docId ?? docId); } }, 9000);
   }
   /** The core asks before it cuts a block short; asking again within a moment goes through. */
   function end() { const r = run({ do: "end" }); if (r.ok) ui.set({ sheet: null }); return r; }
@@ -159,7 +173,7 @@ export function createShell(platform: Platform, Ledger: ComponentType<LedgerProp
     place, settle, openPage, closePlace, can, back: () => can(-1) && history.back(), forward: () => can(1) && history.forward(),
     openTag: (tag: string) => { ui.set({ sheet: null, palette: false, find: null }); go("/tag/$", { params: { _splat: tag } }); },
     openSearch, openSettings, go,
-    say, hush, run, told, page, start, goToRun, goToAsk, newPage, deletePage, end, openFind, closeFind,
+    say, hush, run, told, page, start, goToRun, goToAsk, newPage, deletePage, lost, zoomCame, end, openFind, closeFind,
     set: (settings: Parameters<typeof core.dispatch>[0] extends infer C ? (C extends { do: "set"; settings: infer S } ? S : never) : never) => core.dispatch({ do: "set", settings }),
   };
 }

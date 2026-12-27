@@ -177,3 +177,66 @@ test("the timer's question follows you to another page, and can be answered ther
   await ask.getByRole("button", { name: "\u2713 done" }).click(); await expect(ask).toHaveCount(0);
   expect(await page.evaluate(() => JSON.parse(sessionStorage.standin).docs[0].text)).toMatch(/^✓ Read this page/);
 });
+
+// ─── Changes from another device, and Back ───
+const synced = (page: Page, change: string) => page.evaluate((c) => { (window as unknown as { standin: { replace(f: (s: unknown) => void, why: "sync"): void } }).standin.replace(new Function("s", c) as (s: unknown) => void, "sync"); }, change);
+
+test("a page deleted somewhere else makes way for another, and says so", async ({ page }) => {
+  await toLaunch(page); const places = await page.evaluate(() => history.length);
+  await synced(page, 's.docs = s.docs.filter((d) => d.name !== "Launch")');
+  await expect(title(page)).toHaveValue("Today"); await expect(page.getByText("Launch was deleted somewhere else")).toHaveCount(1);
+  expect(await page.evaluate(() => history.length)).toBe(places);
+});
+test("deleting a page yourself isn't reported as somebody else's doing", async ({ page }) => {
+  await toLaunch(page);
+  await page.getByRole("button", { name: isPhone(page) ? "This page" : "More for this page" }).click();
+  await page.getByRole(isPhone(page) ? "button" : "menuitem", { name: /^Delete/ }).click();
+  await expect(title(page)).toHaveValue("Today"); await expect(page.getByText("Launch deleted")).toBeVisible(); await expect(page.getByText("somewhere else")).toHaveCount(0);
+});
+
+test("a zoom from another device adds no step, and leaves the caret alone", async ({ page }) => {
+  await toLaunch(page); const text = page.getByRole("textbox", { name: "Page", exact: true });
+  await text.click(); await page.keyboard.type("Hello"); const caret = () => page.evaluate(() => { const a = document.activeElement as HTMLTextAreaElement; return a.tagName === "TEXTAREA" ? `${a.selectionStart}-${a.selectionEnd}` : `${getSelection()!.anchorNode?.textContent}:${getSelection()!.anchorOffset}`; });
+  const was = await caret(), places = await page.evaluate(() => history.length);
+  await synced(page, 's.docs.find((d) => d.name === "Launch").zoom = "mvp scoping #essential"');
+  await expect(page.getByRole("heading", { name: "MVP scoping" })).toBeVisible(); await expect.poll(() => hash(page)).toContain("at=mvp");
+  await expect(text).toBeFocused(); expect(await caret()).toBe(was); expect(await page.evaluate(() => history.length)).toBe(places);
+  await page.goBack(); await expect(title(page)).toHaveValue("Today");
+});
+
+test("Back closes what's open over the page, and stays there", async ({ page }) => {
+  await toLaunch(page); const at = hash(page), phone = isPhone(page), open: [string, () => Promise<unknown>][] = [
+    ["Go to", () => page.keyboard.press("ControlOrMeta+k")],
+    ["Keyboard shortcuts", async () => { await page.keyboard.press("ControlOrMeta+k"); await page.getByRole("combobox").fill("keyboard"); await page.keyboard.press("Enter"); }],
+    ...(phone ? [["Pages", () => page.getByRole("button", { name: "Pages", exact: true }).click()], ["Launch", () => page.getByRole("button", { name: "This page" }).click()]] as [string, () => Promise<unknown>][] : []),
+  ];
+  if (phone) { await page.getByRole("button", { name: /^Start/ }).click(); open.push(["Timer", () => page.locator("nav[aria-label='Timer and pages'] button[aria-haspopup]").click()]); }
+  for (const [name, show] of open) {
+    await show(); const over = page.getByRole("dialog", { name }); await expect(over).toBeVisible();
+    await page.goBack(); await expect(over).toHaveCount(0); await expect(title(page)).toHaveValue("Launch"); expect(hash(page)).toBe(at);
+  }
+  await page.goBack(); await expect(title(page)).toHaveValue("Today"); // and then Back is Back again
+});
+test("Back at the first place closes a sheet on Android, with CloseWatcher and without", async ({ page, browserName }) => {
+  test.skip(!isPhone(page) || browserName !== "chromium", "Android only");
+  const back = () => page.evaluate(() => (window as unknown as { systemBack(): void }).systemBack()), palette = page.getByRole("dialog", { name: "Go to" }), sheet = page.getByRole("dialog", { name: "Pages" }), show = () => page.getByRole("button", { name: "Pages", exact: true }).click();
+  // The system's Back can't be pressed from a test: Chrome's own watcher is replaced by one we can close.
+  await page.addInitScript(() => {
+    const w = window as unknown as { CloseWatcher: unknown; systemBack(): void }, all: EventTarget[] = [], drop = (x: EventTarget) => { const i = all.indexOf(x); if (i >= 0) all.splice(i, 1); };
+    w.CloseWatcher = class extends EventTarget { constructor() { super(); all.push(this); } destroy() { drop(this); } };
+    w.systemBack = () => { const x = all.at(-1); if (!x) throw new Error("nothing is watching: Back would leave"); if (x.dispatchEvent(new Event("cancel", { cancelable: true }))) { drop(x); x.dispatchEvent(new Event("close")); } };
+  });
+  await page.reload(); await expect(title(page)).toHaveValue("Today"); const places = await page.evaluate(() => history.length);
+  await show(); await expect(sheet).toBeVisible(); await back(); await expect(sheet).toHaveCount(0);
+  await page.keyboard.press("ControlOrMeta+k"); await expect(palette).toBeVisible(); await back(); await expect(palette).toHaveCount(0); await expect(title(page)).toHaveValue("Today");
+  expect(await page.evaluate(() => history.length)).toBe(places);
+  await page.addInitScript(() => { delete (window as { CloseWatcher?: unknown }).CloseWatcher; });
+  await page.reload(); await expect(title(page)).toHaveValue("Today");
+  await show(); await expect(sheet).toBeVisible(); await page.goBack(); await expect(sheet).toHaveCount(0); await expect(title(page)).toHaveValue("Today");
+});
+test("a timer that ends takes its sheet with it", async ({ page }) => {
+  test.skip(!isPhone(page), "the sheet is a phone's");
+  await page.getByRole("button", { name: /^Start/ }).click(); await page.locator("nav[aria-label='Timer and pages'] button[aria-haspopup]").click();
+  await expect(page.getByRole("dialog", { name: "Timer" })).toBeVisible(); await synced(page, "s.run = null"); await expect(page.getByRole("dialog")).toHaveCount(0);
+  await page.keyboard.press("ControlOrMeta+f"); await expect(page.getByRole("textbox", { name: "Find on this page" })).toBeVisible(); // keys answer again
+});

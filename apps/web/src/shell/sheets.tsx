@@ -1,12 +1,12 @@
 import type { Doc } from "@dynadoro/core";
-import { Button, IconButton } from "@dynadoro/ui/components/button";
+import { IconButton } from "@dynadoro/ui/components/button";
 import type { MenuItem } from "@dynadoro/ui/components/menu";
 import { Ring } from "@dynadoro/ui/components/ring";
 import { SwitchRow } from "@dynadoro/ui/components/settings";
 import { Sheet } from "@dynadoro/ui/components/sheet";
 import { cn } from "@dynadoro/ui/lib/utils";
 import { Plus, Settings as Gear } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { AskCard } from "./ask";
 import { Clock } from "./clock";
 import { PageItems, ShareItems } from "./items";
@@ -20,9 +20,12 @@ import { command } from "./use-keys";
 
 export function Sheets() {
   const s = useShell(), phone = useSize() === "phone", core = useCore(), sheet = s.ui.use((u) => u.sheet), close = () => s.ui.set({ sheet: null }), r = core.run(), ask = core.ask(), doc = s.page();
+  // A sheet with nothing left to show is closed, not only out of sight: keys and Back would still answer to it.
+  const empty = (sheet === "run" && !(phone && r)) || (sheet === "page" && !(phone && doc));
+  useEffect(() => { if (empty) s.ui.set({ sheet: null }); }, [s, empty]);
   return <>
     <PagesSheet open={sheet === "pages"} onClose={close} />
-    <Sheet open={phone && sheet === "run" && !!(r || ask)} onClose={close} title="Timer" hideTitle>{ask && <AskCard className="mt-1 mb-2" />}{ask && !r && <Button look="quiet" className="h-12 w-full" onClick={s.goToAsk}>Show it on the page</Button>}{r && <><RunCard r={r} /><RunExtras r={r} /></>}</Sheet>
+    <Sheet open={phone && sheet === "run" && !!r} onClose={close} title="Timer" hideTitle>{ask && <AskCard className="mt-1 mb-2" />}{r && <><RunCard r={r} /><RunExtras r={r} /></>}</Sheet>
     <Sheet open={phone && sheet === "page" && !!doc} onClose={close} title={doc ? pageName(doc) : ""}>{doc && <PageSheet doc={doc} />}</Sheet>
   </>;
 }

@@ -16,22 +16,25 @@ const PageMenus = later(() => import("./menus").then((m) => m.PageMenus));
 
 export function PageView({ id, at, tag }: { id: string; at?: string; tag?: string }) {
   const s = useShell(), core = useCore(), phone = useSize() === "phone", touch = useTouch(), doc = core.doc(id), find = s.ui.use((u) => u.find);
-  const run = core.run(), mine = run?.docId === id ? run : null, Ledger = s.Ledger, was = useRef(at);
+  const run = core.run(), mine = run?.docId === id ? run : null, Ledger = s.Ledger, was = useRef(at), name = useRef<string | null>(null), gone = !doc;
 
   // The address says where you are. Going somewhere sets the page's zoom; a zoom made in the page (or a line renamed
   // while it's open) is followed back into the address.
   useLayoutEffect(() => {
-    const d = core.doc(id); if (!d) return void s.openPage(core.state.current, { replace: true });
+    const d = core.doc(id); if (!d) return s.lost(id, name.current);
+    name.current = pageName(d);
     if (core.state.current !== id) core.dispatch({ do: "select", docId: id });
     was.current = at;
     if ((d.zoom ?? undefined) !== at) core.dispatch({ do: "zoom", docId: id, key: at && core.lines(d).some((l) => l.key === at) ? at : null });
     s.settle();
-  }, [s, core, id, at, tag]);
+  }, [s, core, id, at, tag, gone]);
   const zoom = doc?.zoom ?? undefined;
   useEffect(() => {
     if (!doc || zoom === was.current) return;
     const renamed = !!was.current && !core.lines(doc).some((l) => l.key === was.current);
-    was.current = zoom; s.openPage(id, { at: zoom ?? null, tag, replace: renamed, keep: renamed });
+    // One that came from another device isn't somewhere you went: no step to go back over, and nothing moves under your hands.
+    const quiet = renamed || s.zoomCame(id);
+    was.current = zoom; s.openPage(id, { at: zoom ?? null, tag, replace: quiet, keep: quiet });
   }, [zoom, doc, core, s, id, tag]);
   // Looking for something on one page isn't looking for it on the next.
   useEffect(() => () => { s.ui.set({ find: null }); }, [s, id]);
