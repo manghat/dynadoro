@@ -1,0 +1,110 @@
+import { expect, test, type Page } from "@playwright/test";
+
+const isPhone = (page: Page) => (page.viewportSize()?.width ?? 0) < 700;
+const hash = (page: Page) => decodeURIComponent(new URL(page.url()).hash);
+const title = (page: Page) => page.getByRole("textbox", { name: "Page name" });
+/** To the project, the way each size gets there. */
+async function toLaunch(page: Page) {
+  if (isPhone(page)) await page.getByRole("button", { name: "Pages", exact: true }).click();
+  await page.getByRole("button", { name: /^Launch/ }).first().click();
+  await expect(title(page)).toHaveValue("Launch");
+}
+test.beforeEach(async ({ page }) => {
+  const errors: string[] = []; page.on("pageerror", (e) => errors.push(e.message));
+  await page.goto("./"); await expect(title(page)).toHaveValue("Today");
+  test.info().annotations.push({ type: "errors", description: "" }); (page as Page & { errors: string[] }).errors = errors;
+});
+test.afterEach(async ({ page }) => { expect((page as Page & { errors: string[] }).errors).toEqual([]); });
+
+test("a first visit is one Start away from running", async ({ page }) => {
+  await page.getByRole("button", { name: /^Start/ }).click();
+  await expect(page.getByText(/^0[12]:\d\d$/).first()).toBeVisible();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+});
+
+test("places: Back and Forward, a reload, a typed address and a page that isn't there", async ({ page }) => {
+  await toLaunch(page); const launch = hash(page);
+  await page.evaluate(() => { location.hash = "#/settings/sound"; });
+  await expect(page.getByRole("heading", { name: "Sound" })).toBeInViewport();
+  await page.goBack(); await expect(title(page)).toHaveValue("Launch");
+  await page.goBack(); await expect(title(page)).toHaveValue("Today");
+  await page.goForward(); await expect(title(page)).toHaveValue("Launch");
+  await page.reload(); await expect(title(page)).toHaveValue("Launch"); expect(hash(page)).toBe(launch);
+  await page.evaluate(() => { location.hash = "#/p/nothere"; });
+  await expect(title(page)).toHaveValue("Launch");
+});
+
+test("zooming into a line is a place", async ({ page }) => {
+  await toLaunch(page);
+  await page.evaluate(() => { location.hash += `?at=${encodeURIComponent("mvp scoping #essential")}`; });
+  await expect(page.getByRole("heading", { name: "MVP scoping" })).toBeVisible();
+  expect(hash(page)).toContain("at=mvp");
+  await page.getByRole("button", { name: "Up one level" }).click();
+  await expect(title(page)).toHaveValue("Launch");
+});
+
+test("nothing you wrote is ever in a request", async ({ page }) => {
+  const asked: string[] = []; page.on("request", (r) => asked.push(r.url()));
+  await page.evaluate(() => { location.hash = "#/search?q=pitch"; });
+  await expect(page.getByText("1 match on 1 page")).toBeVisible();
+  await page.reload(); await expect(page.getByText("1 match on 1 page")).toBeVisible();
+  expect(asked.filter((u) => u.split("#")[0]!.includes("pitch"))).toEqual([]);
+});
+
+test("deleting a page can be undone", async ({ page }) => {
+  await toLaunch(page);
+  if (isPhone(page)) await page.getByRole("button", { name: "This page" }).click(); else await page.getByRole("button", { name: /More for this page/ }).click();
+  await page.getByText("Delete page").click();
+  await expect(title(page)).toHaveValue("Today");
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expect(title(page)).toHaveValue("Launch");
+});
+
+test("a theme holds, and settings close back to the page", async ({ page }) => {
+  await page.evaluate(() => { location.hash = "#/settings/look"; });
+  await page.getByRole("radiogroup", { name: "Theme" }).getByText("Light").click();
+  const bg = () => page.evaluate(() => getComputedStyle(document.body).backgroundColor), light = await bg();
+  await page.reload(); await expect.poll(bg).toBe(light);
+  await page.getByRole("radiogroup", { name: "Theme" }).getByText("Dark").click(); await expect.poll(bg).not.toBe(light);
+});
+
+test("nothing scrolls sideways, and nothing is too small to touch", async ({ page }) => {
+  test.skip(!isPhone(page));
+  for (const at of ["", "#/settings", "#/tag/deep", "#/search?q=co"]) {
+    if (at) await page.evaluate((h) => { location.hash = h; }, at); await page.waitForTimeout(400);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth), at).toBeLessThanOrEqual(0);
+    // Where a finger lands, not what's drawn: a small switch can have a bigger area around it.
+    const small = await page.evaluate(() => {
+      const mine = (e: Element, x: number, y: number) => { const at = document.elementFromPoint(x, y); return !!at && (e === at || e.contains(at)); };
+      return [...document.querySelectorAll("button:enabled, a, [role=switch]")].filter((e) => !e.closest("[inert]") && (e as HTMLElement).offsetParent).flatMap((e) => {
+        e.scrollIntoView({ block: "center" }); const r = e.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2;
+        const reach = (d: 1 | -1) => { let n = 0; while (n < 22 && mine(e, x, y + d * (n + 1))) n++; return n; }, h = reach(1) + reach(-1);
+        return h < 42 ? [{ name: e.getAttribute("aria-label") ?? e.textContent, h }] : [];
+      });
+    });
+    expect(small, at).toEqual([]);
+  }
+});
+test("the run sheet flicks away", async ({ page }) => {
+  test.skip(!isPhone(page));
+  await page.getByRole("button", { name: /^Start/ }).click();
+  await page.getByRole("button", { name: /Read this page/ }).click();
+  const sheet = page.getByRole("dialog"); await expect(sheet).toBeVisible(); await page.waitForTimeout(400);
+  const box = (await sheet.boundingBox())!, x = box.x + box.width / 2, cdp = await page.context().newCDPSession(page);
+  const touch = (type: string, y?: number) => cdp.send("Input.dispatchTouchEvent", { type: type as "touchStart", touchPoints: y == null ? [] : [{ x, y }] });
+  await touch("touchStart", box.y + 12); for (let i = 1; i <= 8; i++) { await touch("touchMove", box.y + 12 + i * 40); await page.waitForTimeout(12); } await touch("touchEnd");
+  await expect(sheet).toBeHidden();
+});
+
+test("the keyboard gets everywhere", async ({ page }) => {
+  test.skip(isPhone(page));
+  const mod = process.platform === "darwin" ? "Meta" : "Control";
+  await page.waitForTimeout(1200); await page.keyboard.press(`${mod}+k`); await page.keyboard.type("launch", { delay: 40 }); await expect(page.getByRole("option").first()).toContainText("Launch");
+  await page.keyboard.press("Enter"); await expect(title(page)).toHaveValue("Launch");
+  await page.keyboard.press(`${mod}+f`); await page.keyboard.type("co"); await expect(page.getByText("1 of 3")).toBeVisible();
+  await page.keyboard.press(`${mod}+g`); await expect(page.getByText("2 of 3")).toBeVisible();
+  await page.keyboard.press("Escape"); await expect(page.getByLabel("Find on this page")).toHaveCount(0);
+  await page.keyboard.press(`${mod}+,`); await expect(page.getByRole("heading", { name: "Settings" })).toBeVisible();
+  await page.keyboard.press("Escape"); await expect(title(page)).toHaveValue("Launch");
+  await page.keyboard.press(`${mod}+/`); await expect(page.getByRole("dialog", { name: "Keyboard shortcuts" })).toBeVisible();
+});

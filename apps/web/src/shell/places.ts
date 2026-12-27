@@ -10,8 +10,10 @@ export type Place =
   | { k: "other" };
 
 const text = (v: unknown) => (v == null || v === "" ? undefined : String(v));
+/** A mistyped address is still an address: what can't be decoded is taken as it is. */
+const plain = (s: string) => { try { return decodeURIComponent(s); } catch { return s; } };
 export function placeOf(pathname: string, search: Record<string, unknown>): Place {
-  const [, a, ...rest] = pathname.split("/"), b = rest.map(decodeURIComponent).join("/");
+  const [, a, ...rest] = pathname.split("/"), b = rest.map(plain).join("/");
   if (a === "p" && b) return { k: "page", id: b, at: text(search.at), tag: text(search.tag) };
   if (a === "tag" && b) return { k: "tag", tag: b };
   if (a === "search") return { k: "search", q: text(search.q) ?? "" };
@@ -28,5 +30,5 @@ export function placeName(core: Core, p: Place): string {
   if (p.k !== "page") return "";
   const d = core.doc(p.id); if (!d) return "";
   const l = p.at ? core.lines(d).find((x) => x.type !== "blank" && x.key === p.at) : null;
-  return `${pageName(d)}${l ? ` › ${l.title}` : ""}${p.tag ? `, #${p.tag} only` : ""}`;
+  return `${pageName(d)}${l ? ` › ${l.title}` : ""}${p.tag ? `, #${p.tag}` : ""}`;
 }

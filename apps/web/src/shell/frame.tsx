@@ -2,7 +2,7 @@ import { IconButton } from "@dynadoro/ui/components/button";
 import { Menu, MenuItem, MenuLine, MenuSwitch } from "@dynadoro/ui/components/menu";
 import { cn } from "@dynadoro/ui/lib/utils";
 import { ChevronLeft, ChevronRight, Search, SlidersHorizontal } from "lucide-react";
-import { lazy, Suspense, useEffect, useState, type ReactNode } from "react";
+import { useEffect, useState, type ComponentType, type ReactNode } from "react";
 import { Clock } from "./clock";
 import { keyFor } from "./keys";
 import { hasMini, Mini } from "./mini";
@@ -15,15 +15,25 @@ import { useKeyboard, useSize } from "./size";
 import { command, useKeys } from "./use-keys";
 import { Wins } from "./wins";
 
-const Palette = lazy(() => import("./palette").then((m) => ({ default: m.Palette })));
-const KeysDialog = lazy(() => import("./keys-dialog").then((m) => ({ default: m.KeysDialog })));
-const PlanFor = lazy(() => import("./plan-for").then((m) => ({ default: m.PlanFor })));
-/** Loaded the first time it's asked for, then kept so it can close as well as open. */
-function Once({ when, children }: { when: boolean; children: ReactNode }) { const [on, set] = useState(false); useEffect(() => { if (when) set(true); }, [when]); return on || when ? <Suspense>{children}</Suspense> : null; }
+/** Something fetched after the page is up. Not React's `lazy`: that holds a new thing back for 300 ms even when its code
+ *  has already arrived, and the letters typed after the first ⌘K went to the page instead. */
+function later(load: () => Promise<ComponentType>) {
+  let C: ComponentType | null = null, coming: Promise<void> | null = null;
+  return { get: () => C, fetch: () => (coming ??= load().then((c) => { C = c; }, () => { coming = null; })) };
+}
+const Palette = later(() => import("./palette").then((m) => m.Palette)), KeysDialog = later(() => import("./keys-dialog").then((m) => m.KeysDialog)), PlanFor = later(() => import("./plan-for").then((m) => m.PlanFor));
+/** Drawn from the first time it's asked for, then kept so it can close as well as open. */
+function Once({ when, of }: { when: boolean; of: ReturnType<typeof later> }) {
+  const [on, set] = useState(false), [, came] = useState(0), C = of.get();
+  useEffect(() => { if (when) { set(true); if (!of.get()) void of.fetch().then(() => came((n) => n + 1)); } }, [when, of]);
+  return C && (on || when) ? <C /> : null;
+}
 
 export function Frame({ children }: { children: ReactNode }) {
   const s = useShell(), core = useCore(), size = useSize(), phone = size === "phone", rail = size === "tablet" || core.state.settings.sideHidden, away = useKeyboard(), u = s.ui.use((x) => x);
   useKeys();
+  // Fetched once things are quiet, so they open at once and work offline.
+  useEffect(() => { const t = setTimeout(() => { for (const x of [Palette, KeysDialog, PlanFor]) void x.fetch(); }, 600); return () => clearTimeout(t); }, []);
   // Text files dropped anywhere become pages. Everything else the page's own drag and drop deals with.
   useEffect(() => {
     const files = (e: DragEvent) => !!e.dataTransfer?.types.includes("Files");
@@ -54,7 +64,7 @@ export function Frame({ children }: { children: ReactNode }) {
     {phone && <ThumbBar away={away} />}
     <Sheets phone={phone} />
     <Notes /><Wins /><Mini />
-    <Once when={u.palette}><Palette /></Once><Once when={u.keys}><KeysDialog /></Once><Once when={!!u.planFor}><PlanFor /></Once>
+    <Once when={u.palette} of={Palette} /><Once when={u.keys} of={KeysDialog} /><Once when={!!u.planFor} of={PlanFor} />
   </>;
 }
 function TopBar() {

@@ -111,7 +111,7 @@ export function createShell(platform: Platform, Ledger: ComponentType<LedgerProp
   }
   function newPage(kind: Kind, name?: string, text?: string, replace?: boolean) {
     const r = core.dispatch({ do: "newDoc", kind, name, text });
-    if (r.docId) { openPage(r.docId, { replace }); if (!name) ui.set({ sheet: null }), requestAnimationFrame(() => document.querySelector<HTMLInputElement>("[data-page-name]")?.focus()); }
+    if (r.docId) { openPage(r.docId, { replace }); if (!name) requestAnimationFrame(() => document.querySelector<HTMLInputElement>("[data-page-name]")?.focus()); }
   }
   function deletePage(docId: string) {
     const d = core.doc(docId); if (!d) return;
