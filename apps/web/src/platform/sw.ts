@@ -16,8 +16,8 @@ registerRoute(({ url }) => url.pathname === `${scope}share`, async ({ request })
   return Response.redirect(`${scope}?shared`, 303);
 }, "POST");
 registerRoute(new NavigationRoute(createHandlerBoundToURL("index.html"), { allowlist: [new RegExp(`^${scope}`)] }));
-// Sounds and the big typeface are kept once they've been used. (Media elements ask for parts of a file; those pass by.)
-registerRoute(({ url, sameOrigin, request }) => sameOrigin && !request.headers.has("range") && (url.pathname.startsWith(`${scope}sounds/`) || url.pathname.startsWith(`${scope}fonts/`)), new CacheFirst({ cacheName: "dynadoro-media" }));
+// Sounds and the big typeface are kept once they've been used.
+registerRoute(({ url, sameOrigin }) => sameOrigin && (url.pathname.startsWith(`${scope}sounds/`) || url.pathname.startsWith(`${scope}fonts/`)), new CacheFirst({ cacheName: "dynadoro-media" }));
 
 self.addEventListener("install", (e) => {
   // The app this replaces has no parts to lose: take over from it at once.

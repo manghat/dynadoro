@@ -97,7 +97,7 @@ export async function createPlatform(): Promise<Platform & { inside: Inside; sto
     void keeper.refresh(!mine).then(() => { if (!mine) sync.reload(); }).catch(() => {});
   };
 
-  // ─── Links, shortcuts and shared text ───
+  // ─── Links and shared text ───
   const used = new Set<string>(), stray = live<string | null>(null);
   const open = (docId: string) => tell((s) => s.openPage(docId));
   const mac = () => /Mac/.test(navigator.platform || "") && !navigator.maxTouchPoints;
@@ -133,7 +133,6 @@ export async function createPlatform(): Promise<Platform & { inside: Inside; sto
     const docId = await openShared(code).finally(() => used.delete(code)); // opening a link again later is fine
     return docId ? { docId } : {};
   }
-  const follow = async (kind: "p" | "auth", code: string) => { const r = await openLink(kind, code); if (r.docId) open(r.docId); if (r.settings) tell((s) => s.openSettings(r.settings)); };
   async function takeShared() {
     if (!("caches" in window)) return;
     const box = await caches.open("dynadoro-inbox"), at = `${import.meta.env.BASE_URL}inbox`, got = await box.match(at); if (!got) return;
@@ -144,20 +143,11 @@ export async function createPlatform(): Promise<Platform & { inside: Inside; sto
     if (made.docId) open(made.docId);
   }
   function route() {
-    const hash = /^#(p|auth)=(.+)$/.exec(location.hash), q = new URLSearchParams(location.search), kind = q.get("new"), start = q.get("start"), shared = q.has("shared");
-    if (!hash && !kind && !start && !shared) return;
-    // Off the address first: a reload doesn't do it again, and a sign-in code doesn't stay in the history.
-    for (const k of ["new", "start", "shared"]) q.delete(k);
-    history.replaceState(history.state, "", location.pathname + (q.size ? `?${q}` : "") + (hash ? "" : location.hash));
-    if (hash) void follow(hash[1] as "p" | "auth", hash[2]!);
-    if (kind === "plan" || kind === "project") { const r = core.dispatch({ do: "newDoc", kind }); if (r.docId) open(r.docId); }
-    if (start) {
-      const list = core.state.settings.planFor?.[0], today = core.state.docs.find((d) => d.id === list?.id) ?? core.state.docs.find((d) => d.kind === "plan" && d.name.toLowerCase() === (list?.name ?? "Today").toLowerCase());
-      if (today) { open(today.id); if (!core.state.run || core.state.run.phase === "done") core.dispatch({ do: "start", docId: today.id }); }
-    }
-    if (shared) void takeShared().catch(() => {});
+    const q = new URLSearchParams(location.search); if (!q.has("shared")) return;
+    q.delete("shared"); // off the address first: a reload doesn't do it again
+    history.replaceState(history.state, "", location.pathname + (q.size ? `?${q}` : "") + location.hash);
+    void takeShared().catch(() => {});
   }
-  on("hashchange", route);
   const toRun = () => tell((s) => s.goToRun());
   on("dynadoro:run", toRun);
   navigator.serviceWorker?.addEventListener("message", (e) => { if (e.data === "go-to-run") toRun(); }, { signal: off.signal });

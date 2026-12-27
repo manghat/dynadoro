@@ -1,8 +1,14 @@
-# The launch page (outputDirectory: site), the sync function (api/, server/) and nothing else.
-# web/ is copied to site/app at deploy time (vercel.json buildCommand): the app you can try in a browser.
+# The launch page (outputDirectory: site), the sync function (api/, server/), and what the web app is built from.
+# apps/web is built into site/app at deploy time (vercel.json buildCommand). It uses web/sync/ as it is.
 /*
 !/site
+!/apps
+!/packages
 !/web
 !/api
 !/server
 !/vercel.json
+!/package.json
+!/bun.lock
+!/bunfig.toml
+!/tsconfig.json

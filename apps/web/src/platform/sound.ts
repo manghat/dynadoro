@@ -39,7 +39,6 @@ export function createSound(core: Core): Sound {
     try {
       if (!ctx) { ctx = new AudioContext(); session("transient"); loadPack(); }
       if (ctx.state !== "running") void ctx.resume().catch(() => {});
-      rain.unlock(settings().ambience);
     } catch { /* no audio here: the timer still runs */ }
   }
   const off = new AbortController();
@@ -55,7 +54,7 @@ export function createSound(core: Core): Sound {
     src.buffer = buffer; gain.gain.value = Math.min(1, volume);
     src.connect(gain).connect(ctx.destination); src.start();
   }
-  const rain = ambience(() => ctx);
+  const rain = ambience(() => ctx, load);
   let pack = settings().sound, hearUntil = 0, hear: Settings["ambience"] = "off";
   const unsubscribe = core.subscribe(() => { if (settings().sound !== pack) { pack = settings().sound; loadPack(); } });
 
@@ -64,7 +63,7 @@ export function createSound(core: Core): Sound {
     preview(what) {
       wake();
       if ("sound" in what) { if (what.sound !== "off") void play(`${what.sound}-focus`); }
-      else { rain.unlock(what.ambience); hear = what.ambience; hearUntil = hear === "off" ? 0 : Date.now() + 6000; }
+      else { hear = what.ambience; hearUntil = hear === "off" ? 0 : Date.now() + 6000; }
     },
     // One notch of the number dial: barely there.
     dialTick() {
@@ -82,40 +81,30 @@ export function createSound(core: Core): Sound {
       }
       if (trying) { name = hear; target = Math.max(target, level() * 0.5); }
       if (ctx) session(target > 0 ? "playback" : "transient");
-      rain.set(name, target);
+      rain(name, target);
     },
-    stop() { off.abort(); unsubscribe(); rain.set("off", 0); void ctx?.close().catch(() => {}); },
+    stop() { off.abort(); unsubscribe(); void ctx?.close().catch(() => {}); },
   };
 }
 
-/** One looping track that fades. An element rather than a buffer: these are long, and it streams. */
-function ambience(context: () => AudioContext | null) {
-  let el: HTMLAudioElement | null = null, gain: GainNode | null = null, name = "off", now = 0, unlocked = false;
-  const setLevel = (v: number) => { now = v; if (gain) gain.gain.value = v; else if (el) el.volume = v; };
-  function make(): HTMLAudioElement {
-    if (el) return el;
-    el = new Audio(); el.loop = true; el.preload = "none";
-    // iPhones ignore `volume`: there it goes through the audio graph.
-    el.volume = 0.5; const ctx = context();
-    if (el.volume !== 0.5 && ctx) { gain = ctx.createGain(); gain.gain.value = 0; ctx.createMediaElementSource(el).connect(gain).connect(ctx.destination); }
-    return el;
+/** One looping track that fades. Decoded whole: it works offline, loops, and iPhones let its level change. */
+function ambience(context: () => AudioContext | null, load: (name: string) => Promise<AudioBuffer | null>) {
+  let src: AudioBufferSourceNode | null = null, gain: GainNode | null = null, name = "off", now = 0, wanted = "off";
+  const stop = () => { src?.stop(); src?.disconnect(); gain?.disconnect(); src = gain = null; name = "off"; now = 0; };
+  async function start(want: string) {
+    wanted = want; const buffer = await load(`amb-${want}`), ctx = context();
+    if (wanted !== want) return;
+    wanted = "off"; if (!buffer || !ctx) return;
+    stop(); name = want;
+    gain = ctx.createGain(); gain.gain.value = 0; src = ctx.createBufferSource(); src.buffer = buffer; src.loop = true;
+    src.connect(gain).connect(ctx.destination); src.start();
   }
-  return {
-    // Safari lets an element play later on its own if a tap has started it once, with something real to play.
-    unlock(want: string) {
-      if (unlocked || want === "off") return;
-      unlocked = true;
-      const a = make(); a.src = at(`amb-${want}`); name = want; a.muted = true;
-      const rest = () => { if (now === 0) a.pause(); a.muted = false; };
-      a.play().then(rest, rest);
-    },
-    set(want: string, target: number) {
-      if (target > 0 && want !== name) { const a = make(); a.pause(); a.src = at(`amb-${want}`); name = want; setLevel(0); }
-      if (!el || name === "off") return;
-      if (target > 0 && el.paused) el.play().catch(() => {});
-      const step = target > now ? 0.02 : 0.04;
-      setLevel(Math.max(0, Math.min(1, now + Math.max(-step, Math.min(step, target - now)))));
-      if (target === 0 && now <= 0.001 && !el.paused) el.pause();
-    },
+  return (want: string, target: number) => {
+    if (target <= 0) wanted = "off"; // it ended while loading
+    else if (want !== name && want !== wanted && context()?.state === "running") void start(want);
+    if (!gain) return;
+    const step = target > now ? 0.02 : 0.04;
+    now = Math.max(0, Math.min(1, now + Math.max(-step, Math.min(step, target - now)))); gain.gain.value = now;
+    if (target <= 0 && now <= 0.001) stop();
   };
 }
