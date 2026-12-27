@@ -60,6 +60,9 @@ export interface ShellHost {
   goToRun(): void;
   openPage(docId: string): void;
   openSettings(section?: SettingsSection): void;
+  /** The core's `celebrate` and `cue` go to the host the platform builds; it passes them on here. */
+  celebrate(what: { kind: "step" | "branch" | "project" | "plan"; docId: string; key?: LineKey; title?: string; nth?: number }): void;
+  cue(cue: Cue): void;
 }
 export type SettingsSection = "timer" | "sound" | "look" | "writing" | "pages" | "sync" | "device";
 
@@ -92,10 +95,4 @@ export interface Platform {
   /** Settings → Sync and Settings → This device: rows for a shell `Group` (packages/ui "settings"). */
   SyncSettings: ComponentType;
   DeviceSettings: ComponentType;
-}
-
-/** The core tells the UI about moments through its host, which the platform builds; it passes them on here. */
-export interface Moments {
-  celebrate(what: { kind: "step" | "branch" | "project" | "plan"; docId: string; key?: LineKey; title?: string; nth?: number }): void;
-  cue(cue: Cue): void;
 }
