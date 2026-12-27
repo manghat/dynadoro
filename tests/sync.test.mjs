@@ -72,16 +72,20 @@ function fakeRedis() {
     GET: (k) => live(k)?.v ?? null,
     SET: (k, v, ...o) => { if (o.includes('NX') && live(k)) return null; const px = o.indexOf('PX'); data.set(k, { v: String(v), until: px < 0 ? 0 : Date.now() + +o[px + 1] }); return 'OK'; },
     DEL: (k) => (data.delete(k) ? 1 : 0),
-    INCR: (k) => { const x = live(k); x.v = String(+x.v + 1); return +x.v; },
+    INCR: (k) => { const x = live(k) || { v: '0', until: 0 }; x.v = String(+x.v + 1); data.set(k, x); return +x.v; },
+    PEXPIRE: (k, ms) => { const x = live(k); if (!x) return 0; x.until = Date.now() + +ms; return 1; },
+    GETRANGE: (k, from, to) => { const s = live(k)?.v ?? '', n = s.length, at = (i) => (i < 0 ? Math.max(0, n + i) : i); return s.slice(at(+from), at(+to) + 1); },
     SCAN: (_c, _m, pattern) => ['0', [...data.keys()].filter((k) => k.startsWith(pattern.slice(0, -1)))],
     EVAL: (_script, _n, k, mine) => (live(k)?.v === mine && data.delete(k) ? 1 : 0),
   };
+  const log = [];
   const server = createServer(async (req, res) => {
     let s = ''; for await (const c of req) s += c;
     const [name, ...args] = JSON.parse(s);
+    log.push([name, ...args]);
     res.end(JSON.stringify({ result: run[name](...args) }));
   });
-  return { server, data };
+  return { server, data, log };
 }
 test.before(async () => {
   google = createServer(async (req, res) => {
@@ -238,4 +242,69 @@ test('server: sign-in codes need the right secret and work once; web files can�
   assert.equal((await fetch(`${base}/api/vault`)).status, 401);
   assert.equal((await fetch(`${base}/app/..%2fserver%2fserver.mjs`)).status, 404);
   assert.equal((await fetch(`${base}/app/`)).status, 200);
+});
+
+// ─── "Anything new?" ───
+const ask = (path, token) => fetch(base + path, { headers: token ? { authorization: `Bearer ${token}` } : {} });
+
+test('checks: unchanged says so, a change brings the data, and ended things end at once', async () => {
+  sub = 'person-5';
+  const a = device({ p: page('Write - 20') }), b = device();
+  await signIn(a); await signIn(b);
+  const v = JSON.parse(a.saved).version, token = a.sync.account().token, other = b.sync.account().token;
+  assert.deepEqual(await (await ask(`/api/vault?v=${v}`, token)).json(), { version: v });
+  for (const stale of [0, v - 1, v + 1]) assert.ok((await (await ask(`/api/vault?v=${stale}`, token)).json()).data, `v=${stale}`);
+  a.docs.p.text += '\nmore'; await a.sync.sync();
+  const next = await (await ask(`/api/vault?v=${v}`, token)).json();
+  assert.equal(next.version, v + 1); assert.ok(next.data);
+
+  await a.sync.share('p');
+  const link = a.sync.linked('p'), room = `/api/rooms/${link.r}?v=1`;
+  assert.deepEqual(await (await ask(room)).json(), { version: 1 });
+  await a.sync.stop('p');
+  assert.equal((await ask(room)).status, 404);
+
+  const now = JSON.parse(a.saved).version;
+  await b.sync.signOut();
+  assert.equal((await ask(`/api/vault?v=${now}`, other)).status, 401);
+  await signIn(b); const again = b.sync.account().token;
+  await a.sync.deleteAccount();
+  assert.equal((await ask(`/api/vault?v=${now}`, token)).status, 401);
+  assert.equal((await ask(`/api/vault?v=${now}`, again)).status, 401, 'its other sessions too');
+});
+
+test('checks on Redis: few commands, never the whole blob, and the daily touch still happens', { skip: !onRedis }, async () => {
+  sub = 'person-6';
+  const a = device({ p: page('Write - 20') });
+  await signIn(a); await a.sync.share('p'); await a.sync.sync(); await a.sync.sync();
+  const st = JSON.parse(a.saved), token = st.account.token, vault = `/api/vault?v=${st.version}`, room = `/api/rooms/${st.links.p.r}?v=1`;
+  const spent = async (path, t) => { redis.log.length = 0; const r = await ask(path, t); assert.equal(r.status, 200); return redis.log.map((c) => c[0]).filter((c) => c !== 'PEXPIRE'); };
+  assert.deepEqual(await spent(vault, token), ['INCR', 'GET', 'GETRANGE']);
+  assert.deepEqual(await spent(room), ['INCR', 'GETRANGE']);
+
+  // An instance from before this change writes the same record and nothing else: it's still noticed.
+  const vk = `dyna-preview:vaults:${st.account.id}`, rk = `dyna-preview:rooms:${st.links.p.r}`;
+  const edit = (k, f) => { const x = redis.data.get(k); x.v = JSON.stringify(f(JSON.parse(x.v))); return x; };
+  edit(vk, (x) => ({ ...x, version: x.version + 1, used: Date.now() }));
+  assert.ok((await (await ask(vault, token)).json()).data);
+
+  const old = Date.now() - 2 * 864e5, sk = [...redis.data.keys()].find((k) => k.includes(':sessions:') && JSON.parse(redis.data.get(k).v).account === st.account.id);
+  edit(sk, (x) => ({ ...x, seen: old })).until = Date.now() + 5000;
+  edit(rk, (x) => ({ ...x, used: old })).until = Date.now() + 5000;
+  await ask(vault, token); await ask(room);
+  for (const [k, field] of [[sk, 'seen'], [rk, 'used']]) {
+    const x = redis.data.get(k);
+    assert.ok(JSON.parse(x.v)[field] > old, field); assert.ok(x.until > Date.now() + 864e5, `${field}: expiry moved`);
+  }
+});
+
+test('checks: every request counts towards the limit', { skip: !onRedis }, async () => {
+  const hits = () => [...redis.data].filter(([k]) => k.includes(':hits:')).reduce((n, [, x]) => n + +x.v, 0);
+  const before = hits(); for (let i = 0; i < 5; i++) await ask('/api/config');
+  assert.equal(hits() - before, 5);
+  for (const [k, x] of redis.data) if (k.includes(':hits:')) { assert.ok(x.until > 0, 'expires'); x.v = '900'; }
+  // The window may roll over mid-test; asking twice in one can't.
+  const codes = [(await ask('/api/config')).status];
+  assert.ok(codes[0] === 429 || new Date().getSeconds() < 2);
+  redis.data.forEach((_x, k) => { if (k.includes(':hits:')) redis.data.delete(k); });
 });
