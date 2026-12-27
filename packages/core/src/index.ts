@@ -1,12 +1,116 @@
 // Dynadoro's thinking, with no screen attached: the parser, roll-up, answers and the timer. See docs/WEBAPP.md.
+// Each file below adds its functions to one shared context (ctx.ts), so a part can only use the parts before it.
 export * from "./types";
-import type { Core, CoreHost, AppState } from "./types";
+import type { AppState, Core, CoreHost } from "./types";
+import type { Base, LiveRun } from "./ctx";
+import { makeAnswers } from "./answers";
+import { makeClock } from "./clock";
+import { makeCommands } from "./commands";
+import { makeLinks } from "./links";
+import { fromMarkdown, toMarkdown } from "./markdown";
+import { makeOutline } from "./outline";
+import { makePages } from "./pages";
+import { makeParse } from "./parse";
+import { makePlan } from "./plan";
+import { makeRollup } from "./rollup";
+import { makeRows } from "./rows";
+import { blankDoc, migrateFrom, tidyKeys } from "./state";
+import { fmtClock } from "./text";
+import { makeTokens } from "./tokens";
+import { makeView } from "./view";
+import { makeWords } from "./words";
+
+type Why = "local" | "sync" | "tick";
+const randomId = () => Math.random().toString(36).slice(2, 10);
+const copy = (saved: unknown): unknown => (saved && typeof saved === "object" ? structuredClone(saved) : saved);
+
+/** Every part, wired up. The tests reach in here; the app only sees `createCore`. */
+export function assemble(saved: unknown, host: CoreHost) {
+  const now = () => host.now(), uid = () => host.uid?.() ?? randomId();
+  const watchers = new Set<(why: Why) => void>();
+  let depth = 0, waiting: Why | null = null;
+  const base: Base & { version: number } = {
+    S: migrateFrom(copy(saved), { now, uid }),
+    get run() { return this.S.run as LiveRun | null; },
+    set run(r) { this.S.run = r as AppState["run"]; },
+    askView: null, version: 0, host, now, uid,
+    commit(why = "local") { this.version++; if (depth) waiting = why; else watchers.forEach((fn) => fn(why)); },
+    cue(cue, manual) { host.cue?.(cue, manual); },
+    runEdited() {},
+  };
+  // However much one command changes, whoever is watching hears about it once, when it's done.
+  function together<T>(fn: () => T): T {
+    depth++;
+    try { return fn(); } finally { if (!--depth && waiting) { const why = waiting; waiting = null; watchers.forEach((f) => f(why)); } }
+  }
+  const parse = Object.assign(base, makeParse(base));
+  const rollup = Object.assign(parse, makeRollup(parse));
+  const outline = Object.assign(rollup, makeOutline(rollup));
+  const clock = Object.assign(outline, makeClock(outline));
+  const plan = Object.assign(clock, makePlan(clock));
+  const links = Object.assign(plan, makeLinks(plan));
+  const answers = Object.assign(links, makeAnswers(links));
+  const pages = Object.assign(answers, makePages(answers));
+  const words = Object.assign(pages, makeWords(pages));
+  const rows = Object.assign(words, makeRows(words));
+  const view = Object.assign(rows, makeView(rows));
+  const tokens = Object.assign(view, makeTokens(view));
+  const c = Object.assign(tokens, makeCommands(tokens));
+  return Object.assign(c, { together, watchers });
+}
+export type Assembled = ReturnType<typeof assemble>;
 
 /** `saved` is whatever was stored (any older shape, or null for a first visit); it is migrated, never trusted. */
-export function createCore(_saved: unknown, _host: CoreHost): Core {
-  throw new Error("not built yet: docs/handoff/20-web-core.md");
+export function createCore(saved: unknown, host: CoreHost): Core {
+  return coreOf(assemble(saved, host));
 }
+
+export function coreOf(c: Assembled): Core {
+  c.S.docs.forEach((d) => tidyKeys(c.S, d));
+  const links = (doc: Parameters<Core["backlinks"]>[0]) => c.backlinks(doc).map((x) => ({ docId: x.doc.id, line: x.line.line }));
+  return {
+    get state() { return c.S; },
+    get version() { return c.version; },
+    subscribe(fn) { c.watchers.add(fn); return () => { c.watchers.delete(fn); }; },
+    dispatch: (cmd) => c.together(() => c.dispatch(cmd)),
+    tick: () => c.together(() => { if (c.settled()) c.commit("tick"); }),
+    replace: (change, why = "sync") => c.together(() => {
+      change(c.S);
+      // Every page gone is a decision made elsewhere, not a first visit: one blank plan, and the settings stay.
+      if (!c.S.docs.length) c.S.docs.push(blankDoc(c, "plan", "Today", ""));
+      c.S = migrateFrom(c.S, c); c.S.docs.forEach((d) => tidyKeys(c.S, d));
+      c.commit(why);
+    }),
+    doc: (id) => c.docById(id) ?? null,
+    lines(doc) {
+      const L = c.parseLines(doc.text, doc.kind), est = c.budgetMarks(doc, L);
+      for (const l of L) if (l.type === "group") l.est = est[l.line];
+      return L;
+    },
+    tokens: c.tokens, rows: c.rows, view: c.view, marks: c.lineMarks, lists: c.lists, zoomTitle: c.zoomTitle, summary: c.summary,
+    run: () => null,
+    clock: () => (c.isActive(c.run) ? { text: fmtClock(c.remainingMs()), remainingMs: c.remainingMs(), frac: c.fracDone() } : null),
+    timeline: () => [],
+    tags: () => {
+      const used = c.tagIndex(), inUse = new Set(used.map(([t]) => t)), more = (t: string) => { const s = c.starterOf(t); return { color: s ? s.color : null, ...(s?.hint ? { hint: s.hint } : {}) }; };
+      const spare = c.S.settings.tagStarters === false ? [] : c.starterTags().filter((s) => !inUse.has(s.name));
+      return [...used, ...spare.map((s): [string, number] => [s.name, 0])].map(([tag, count]) => ({ tag, count, ...more(tag) }));
+    },
+    tagged: (tag) => c.tagged(tag).map((x) => ({ docId: x.doc.id, lines: x.lines.map((l) => l.line) })),
+    suggest: c.suggest,
+    resolve(link, from) {
+      const r = c.resolveLink(link, from);
+      return !r ? null : r.doc ? { docId: r.doc.id, line: r.line ? r.line.line : null } : { url: r.url };
+    },
+    backlinks: links, find: c.find,
+    toMarkdown: (doc) => toMarkdown(doc),
+    fromMarkdown(md, fileName) { const { tempo: _, id, ...page } = fromMarkdown(md, fileName); return id ? { ...page, id } : page; },
+  };
+}
+
+export { isSample } from "./state";
+
 /** Older shapes to today's, exactly as the shipped app does it. */
-export function migrate(_saved: unknown): AppState {
-  throw new Error("not built yet: docs/handoff/20-web-core.md");
+export function migrate(saved: unknown): AppState {
+  return migrateFrom(copy(saved), { now: Date.now, uid: randomId });
 }
