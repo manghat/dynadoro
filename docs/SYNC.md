@@ -45,6 +45,19 @@ A link holds a room ID and a key after the `#`. It shares one page (text and tic
 ## What a check costs
 A device asks "anything since version v?" far more often than it writes. On Redis, "no" takes 3 commands for an account (rate limit, session, the end of the vault's record) and 2 for a live link, plus one to set an expiry in each rate-limit window. The version is read from the record itself (`peek` in `server/redis.mjs`): it comes after `data`, so keep it, `owner` and `used` last, in that order. If they move, checks still work but read the whole blob again. No second key holds the version, so an older server writing the same record can't make a change look like none. Upstash bills a script as one command plus one per call inside it (checked Dec 2026), so scripts don't save anything here.
 
+## How often it checks
+`syncEvery` in `web/app.js`. Edits (after 0.9s), focus and coming back online sync at once. Otherwise, the first that fits:
+
+| When | Every |
+|---|---|
+| Within a minute of a change, here or arriving from elsewhere | 4s |
+| The open page has a live link and the window is visible | 4s |
+| Under 45s left in a running block, on the signed-in device that will ring | 4s |
+| Visible, or a block is running | 30s |
+| Hidden, nothing running | 2 min |
+
+The 45s rule lets a pause made on another device arrive before this one rings. Mid-block, a pause can take up to 30s to show on another idle device. With the Mac window hidden and nothing running, the menu bar panel can be up to 2 minutes behind another device.
+
 ## Risks to settle first
 - **Two sync systems.** Mac pages sync through iCloud Drive today. The owner will drop that once our sync works (Dec 2026). Until then, treat a change that arrives twice as one change. When dropping it: back up, move pages to a local folder, and note that `~/Documents` itself syncs through iCloud if "Desktop & Documents Folders" is on. People with no account lose the Mac-to-Mac sync they get now.
 - **Losing writing.** Merge needs tests before it touches real pages, and a backup of `state.json` and the pages folder before first sync.
