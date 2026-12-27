@@ -163,3 +163,14 @@ test("what the timer asks about can be found from anywhere, and answered", () =>
   const a = core.ask()!; expect(a).toMatchObject({ docId, line: 1, title: "Copy", key: "copy" });
   go(a.actions[0]!.cmd); expect(core.ask()).toBeNull(); expect(core.doc(docId)!.text.split("\n")[1]).not.toBe("Copy - 1");
 });
+test("someone typing on another device: the timer waits until they pause", () => {
+  const { core, docId, go, pass } = running("A - 30\nB - 10", "plan"), type = (text: string) => core.replace((s) => { s.docs.find((d) => d.id === docId)!.text = text; });
+  go({ do: "start", docId }); pass(10); type("A - 44\nB - 10"); pass(0.015); type("A - 4\nB - 10"); pass(0.01);
+  expect(core.run()).toMatchObject({ title: "A" }); type("A - 45\nB - 10"); pass(0.025); expect(core.clock()!.text).toBe("34:57");
+});
+test("the running line checked off through a live link: the timer follows after the usual quiet, and it isn't this device's doing", () => {
+  const { core, docId, go, pass } = running("A - 30\nB - 10", "plan"), why: string[] = [];
+  go({ do: "start", docId }); pass(10); core.subscribe((w) => why.push(w));
+  core.replace(() => { go({ do: "text", docId, text: "✓ A - 30\nB - 10" }); }); expect(core.run()).toMatchObject({ won: false, title: "A" });
+  pass(0.03); expect(core.run()!.won).toBe(true); expect(why).not.toContain("local");
+});

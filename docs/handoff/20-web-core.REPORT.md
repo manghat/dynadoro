@@ -9,15 +9,14 @@
 - **Timer**: `clock` (reads it), `timer` (changes it), `run` (run view and timeline), `commands` (the one door in).
 
 ## Decisions, and why
-- **Contract additions** (commit "Core contract", not yet approved by the lead when this was written): "ask" has `label`/`title`; a "goto" row part; `reveal`; `marks()`; `lists()`, with `planFor` list -1 taking a step off; `CoreHost.quiet`; `suggest(…, line)`; `TimelineEntry.holdAway`; the Token comment names the shipped `hl-*`/`md-*` classes, which the editor asked for.
+- **Contract additions** (commit "Core contract", approved by the lead): "ask" has `label`/`title`; a "goto" row part; `reveal`; `marks()`; `lists()`, with `planFor` list -1 taking a step off; `CoreHost.quiet`; `suggest(…, line)`; `TimelineEntry.holdAway`; the Token comment names the shipped `hl-*`/`md-*` classes, which the editor asked for.
 - **Confirming**: a command that would cut a running block short returns `{ ok: false, confirm: true, note }`. The same command within 3 seconds goes through.
 - **Edits to a running plan** settle for 1.2 s as before, but on `tick()`, since core has no timers. Call it about once a second. `createCore` doesn't catch up on missed time by itself; the first `tick()` does, once the app is listening for cues.
-- **`resetPlan`** clears a project's logged pomodoros (after a confirm). On a plan it clears its finished run. The second is my guess.
+- **`resetPlan`** clears a project's logged pomodoros (after a confirm). On a plan it clears its finished run. (The lead confirmed the second.)
 - **Done lines being hidden** linger 1.8 s in core; a "tick" change says when to call `view()` again.
 - Titles leave out key hints; the UI adds them where there's a keyboard.
 
 ## Different from the shipped app
-- A tag filter hides the other lines (the contract's wording); the shipped app dims them.
 - `? now` in won time, after a plan's last block, says "not running". **The shipped app throws there** and stops repainting. To see it: `A - 20`, `B - 10`, `? now`; let A run out, check B off early.
 - Text comes back plain. The shipped app escapes the countdown's tooltip twice, so `&` in a title shows as `&amp;`.
 - Kept as shipped though it looks like a slip: a paused project step in minutes doesn't get the row class "paused" (its controls do).
@@ -30,13 +29,17 @@
 - Older states migrate as in the shipped app; a newer version's state and unknown fields survive.
 - One keystroke on 340 lines (parse, rows, colours), median in Node: 2.4 to 2.8 ms for a plan, 3.7 to 4.7 ms for a project. The slowest single ones (the first few) were 11 to 27 ms. Beyond the old app's memos, core remembers each line's colours and each name it looks links up by. That came after the 4,000-seed run; the page seeds and the 200 runs were repeated after it.
 
+## After the merge: edits that arrive by sync
+Reviewed the lead's `replace()`, "local"/"tick" and `ask()` changes, and added synced edits, live-link edits, bursts, deleted pages and runs changed elsewhere to the random runs, against the shipped app's own sync entry points. Two bugs found and fixed:
+- The running plan followed 1.2 s after the *first* synced edit, not the last, so a number half typed on another device could end the block. Every edit now starts the wait again, as shipped.
+- Text dispatched inside `replace()` (a live link) was treated as typed here: checking off the running line acted at once, and the timer change could be reported as "local". It now waits like any synced edit and is a "tick".
+- `ask()` appears exactly when the shipped app's question does, about the same line.
+
 ## Not tested against the shipped app
 - The search and tag filters in `view()`, `find()`, what `suggest()` inserts, and `summary()` beyond the outline cases.
 - Colours inside code blocks, and lines with marks inside (brackets), where the shipped spans can overlap.
 - `RunView.next`, `secondary` and `toast` wording; `lastActive` and `quiet` have tests of their own only.
 - A real browser, a real saved state file, or other locales and time zones.
 
-## Open questions
-1. Should the `? now` crash be fixed in the shipped app? I didn't touch `web/`.
-2. Is clearing the finished run what `resetPlan` should do on a plan?
-3. When the timer asks "done?" about a line that isn't on screen, the shipped app shows a note. `RunView` has no field for that; the shell can't show it yet.
+## Open question
+Should the `? now` crash be fixed in the shipped app? It's on the owner's list; `web/` is untouched. (`resetPlan` on a plan is settled, and `core.ask()` covers a "done?" about a line that's off screen.)
