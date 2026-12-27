@@ -196,7 +196,8 @@ export function makeRows(c: Base & Parse & Rollup & Clock & Plan & Links & Answe
     else if (l.count == null) parts.push(playStep(doc, l, `Start ${fmtDur(Math.max(1, l.mins - d))} on this (${l.isBreak ? "a rest" : "a block, not a pomodoro"})`), dur(`${d ? `${fmtDur(d)}/` : ""}${fmtDur(l.mins)}`, l.isBreak));
     else parts.push(playStep(doc, l, "Start a pomodoro on this"), dur(`${d}/${l.count}`));
     const over = l.done || (l.count == null && l.isBreak);
-    return row(parts, (working ? "now" : complete ? (over ? "done" : "due") : "") + (asking ? " asking" : "") + (next ? " next" : "") + (working ? paused(r!) : ""),
+    // The shipped app doesn't mark a paused step in minutes as paused (its controls are); kept as it is.
+    return row(parts, (working ? "now" : complete ? (over ? "done" : "due") : "") + (asking ? " asking" : "") + (next ? " next" : "") + (working && l.count != null ? paused(r!) : ""),
       working ? (l.count == null && l.isBreak ? "now b" : "now") : asking ? "ask" : "");
   }
 

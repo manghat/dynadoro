@@ -19,7 +19,7 @@ function html(raw: string, ts: Token[], kind: Kind) {
   const ghost = num && /^\d+(\.\d+)?$/.test(raw.slice(num.from, num.to)) ? `<span data-u="${txt.defaultUnit(kind, brk)}"></span>` : "";
   return at.map((x, i) => x[0] + (num && i === num.to ? ghost : "") + x[1] + (raw[i] ?? "")).join("");
 }
-/** What tests/outline.js reaches for (window.TempoTest), answered by the core. What isn't built yet says "later". */
+/** What tests/outline.js reaches for (window.TempoTest), answered by the core. Anything missing says "later". */
 function hooks(): Record<string, unknown> {
   const own: Record<string, unknown> = {
     ...c,

@@ -2,7 +2,7 @@
 import type { ActionPart, Row, RowPart } from "../src/types";
 
 const t = (title?: string) => (title ? ` title="${title}"` : "");
-const act: Record<string, string> = { end: "stop", restartBlock: "restart", add5: "add5", done: "doneRun", skip: "skip", toggle: "toggle", skipBreak: "skipbreak", wonNext: "wonNext", wonBreak: "wonBreak", break: "break" };
+const act: Record<string, string> = { end: "stop", restartBlock: "restart", add5: "add5", done: "doneRun", skip: "skip", toggle: "toggle", skipBreak: "skipbreak", wonNext: "wonNext", wonBreak: "breakNow", break: "break" };
 
 function go(p: ActionPart) {
   const c = p.cmd, how = c.do === "startStep" ? `data-start="${c.key}" data-docid="${c.docId}"` : `data-act="${act[c.do]}"`;
@@ -56,6 +56,7 @@ export function shipped(row: { html?: string; cls?: string; band?: string } | un
     .replace(/<span class="a-slot"><\/span>|<span class="a-est-p">\+<\/span>/g, "").replace(/<span class="a-gap-w">(.*?)<\/span>/g, "$1")
     .replace(/ (title|aria-label)="([^"]*?) {2}[^"]*"/g, ' $1="$2"').replace(/ title=""/g, "")
     .replace(/data-act="go" (data-key="[^"]*")/g, (_, k: string) => k.replace("data-key", "data-start") + ` data-docid="${docId}"`)
-    .replace(/class="dot under cur"/g, 'class="dot  cur"').replace(/(<\w+[^<>]*?) +(title=|>|data-)/g, "$1 $2").replace(/ >/g, ">");
-  return { html: unesc(html), cls: row.cls || "", band: row.band || "" };
+    .replace(/class="dot under cur"/g, 'class="dot  cur"').replace(/(<\w+[^<>]*?) +(title=|>|data-)/g, "$1 $2").replace(/" {2,}/g, "\" ").replace(/ >/g, ">");
+  // (Twice: it escapes some titles twice.)
+  return { html: unesc(unesc(html)), cls: row.cls || "", band: row.band || "" };
 }

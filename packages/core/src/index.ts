@@ -14,8 +14,10 @@ import { makeParse } from "./parse";
 import { makePlan } from "./plan";
 import { makeRollup } from "./rollup";
 import { makeRows } from "./rows";
+import { makeRunView } from "./run";
 import { migrateFrom, tidyKeys } from "./state";
 import { fmtClock } from "./text";
+import { makeTimer } from "./timer";
 import { makeTokens } from "./tokens";
 import { makeView } from "./view";
 import { makeWords } from "./words";
@@ -55,7 +57,9 @@ export function assemble(saved: unknown, host: CoreHost) {
   const rows = Object.assign(words, makeRows(words));
   const view = Object.assign(rows, makeView(rows));
   const tokens = Object.assign(view, makeTokens(view));
-  const c = Object.assign(tokens, makeCommands(tokens));
+  const timer = Object.assign(tokens, makeTimer(tokens));
+  const run = Object.assign(timer, makeRunView(timer));
+  const c = Object.assign(run, makeCommands(run));
   return Object.assign(c, { together, watchers });
 }
 export type Assembled = ReturnType<typeof assemble>;
@@ -67,13 +71,15 @@ export function createCore(saved: unknown, host: CoreHost): Core {
 
 export function coreOf(c: Assembled): Core {
   c.S.docs.forEach((d) => tidyKeys(c.S, d));
+  // Time that passed while nobody was looking is caught up on by the first tick(), once the app is listening.
+  if (c.run?.kind === "plan") c.syncRunFromDoc();
   const links = (doc: Parameters<Core["backlinks"]>[0]) => c.backlinks(doc).map((x) => ({ docId: x.doc.id, line: x.line.line }));
   return {
     get state() { return c.S; },
     get version() { return c.version; },
     subscribe(fn) { c.watchers.add(fn); return () => { c.watchers.delete(fn); }; },
     dispatch: (cmd) => c.together(() => c.dispatch(cmd)),
-    tick: () => c.together(() => { if (c.settled()) c.commit("tick"); }),
+    tick: () => c.together(() => { c.tick(); if (c.settled()) c.commit("tick"); }),
     replace: (change, why = "sync") => c.together(() => {
       change(c.S);
       c.S = migrateFrom(c.S, c); c.S.docs.forEach((d) => tidyKeys(c.S, d));
@@ -86,9 +92,9 @@ export function coreOf(c: Assembled): Core {
       return L;
     },
     tokens: c.tokens, rows: c.rows, view: c.view, marks: c.lineMarks, lists: c.lists, zoomTitle: c.zoomTitle, summary: c.summary,
-    run: () => null,
+    run: c.runView,
     clock: () => (c.isActive(c.run) ? { text: fmtClock(c.remainingMs()), remainingMs: c.remainingMs(), frac: c.fracDone() } : null),
-    timeline: () => [],
+    timeline: c.timeline,
     tags: () => {
       const used = c.tagIndex(), inUse = new Set(used.map(([t]) => t)), more = (t: string) => { const s = c.starterOf(t); return { color: s ? s.color : null, ...(s?.hint ? { hint: s.hint } : {}) }; };
       const spare = c.S.settings.tagStarters === false ? [] : c.starterTags().filter((s) => !inUse.has(s.name));

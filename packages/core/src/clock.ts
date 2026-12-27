@@ -27,7 +27,7 @@ export function makeClock(c: Base & Parse & Rollup) {
 
   const fmtTime = (t: number) => { const p = timeParts(t); return p.period ? `${p.clock} ${p.period}` : p.clock; };
 
-  const isActive = (r: LiveRun | null): r is LiveRun => !!r && (r.phase === 'running' || r.phase === 'paused');
+  const isActive = (r: LiveRun | null): r is LiveRun & { phase: 'running' | 'paused' } => !!r && (r.phase === 'running' || r.phase === 'paused');
   // Inside a plan block in pomodoros the run is on part `sub` of its `segs` (focus, break, focus …). `subKey` ties
   // that to the block, so moving to another block (or the text shifting it) starts it from its first part.
   // `subSpent` / `subBreaks`: minutes the earlier parts took (all, and the breaks among them).
