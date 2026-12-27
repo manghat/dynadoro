@@ -1,9 +1,10 @@
 // The real sync server on a spare port, with a stand-in for Google, as tests/sync.test.mjs does it.
-import { createServer, type Server } from "node:http";
-import { mkdtemp, rm } from "node:fs/promises";
+import { createServer, request, type Server } from "node:http";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { extname, join, normalize } from "node:path";
+import { fileURLToPath } from "node:url";
 // @ts-ignore: plain script
 import { createApp } from "../../../server/server.mjs";
 // @ts-ignore: plain script
@@ -26,8 +27,10 @@ function fakeRedis() {
   };
   return createServer(async (req, res) => { let s = ""; for await (const c of req) s += c; const [name, ...args] = JSON.parse(s) as string[]; res.end(JSON.stringify({ result: run[name!]!(...args) })); });
 }
-/** `web`: a folder to serve at /app/. `port`: 0 picks one. `redis`: the store Vercel uses. The stand-in signs in as `who` without asking. */
-export async function startServer(o: { web?: string; port?: number; redis?: boolean } = {}): Promise<TestServer> {
+/** `web`: a folder to serve at /app/. `port`: 0 picks one. `redis`: the store Vercel uses.
+ * `front`: another server that has the app; this one passes everything but the API on to it, and has the shipped app at
+ * /old/, so all three share an address as they do on the site. `back`: where signing in returns to. The stand-in signs in as `who` without asking. */
+export async function startServer(o: { web?: string; port?: number; redis?: boolean; front?: string; back?: string; headers?: Record<string, string> } = {}): Promise<TestServer> {
   const who = { sub: "person-1", email: "someone@example.com" };
   const listen = (s: Server, port = 0) => new Promise<number>((ok) => s.listen(port, () => ok((s.address() as AddressInfo).port)));
   const google = createServer(async (req, res) => {
@@ -41,10 +44,17 @@ export async function startServer(o: { web?: string; port?: number; redis?: bool
   const url = `http://localhost:${await listen(http, o.port)}`;
   const redis = o.redis ? fakeRedis() : null, store = redis ? { store: redisStore(`http://localhost:${await listen(redis)}`, "t") } : {};
   const app = await createApp({
-    ...store,
+    ...store, ...(o.back ? { APP_URL: url + o.back } : {}),
     DATA_DIR: dir, PUBLIC_URL: url, GOOGLE_CLIENT_ID: "client", GOOGLE_CLIENT_SECRET: "secret",
     GOOGLE_AUTH_URL: `http://localhost:${g}/auth`, GOOGLE_TOKEN_URL: `http://localhost:${g}/token`, ...(o.web ? { WEB_DIR: o.web } : {}),
   });
-  http.on("request", app.handler);
+  http.on("request", (req, res) => {
+    if (!o.front || req.url!.startsWith("/api/")) return void app.handler(req, res);
+    if (req.url!.startsWith("/old/")) return void old(new URL(req.url!, url).pathname.slice(5) || "index.html").then((f) => { res.writeHead(200, { "content-type": f.type, "cache-control": "no-store" }); res.end(f.body); }, () => { res.writeHead(404); res.end(); });
+    const pass = request(new URL(req.url!, o.front), { method: req.method, headers: { ...req.headers, host: new URL(o.front).host } }, (r) => { res.writeHead(r.statusCode!, { ...r.headers, ...o.headers }); r.pipe(res); });
+    pass.on("error", () => { res.writeHead(502); res.end(); }); req.pipe(pass);
+  });
   return { url, who, async close() { http.closeAllConnections(); google.closeAllConnections(); redis?.closeAllConnections(); http.close(); google.close(); redis?.close(); await rm(dir, { recursive: true, force: true }); } };
 }
+const TYPES: Record<string, string> = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".m4a": "audio/mp4", ".woff2": "font/woff2" };
+const old = async (path: string) => ({ body: await readFile(join(fileURLToPath(new URL("../../../web/", import.meta.url)), normalize(path))), type: TYPES[extname(path)] ?? "application/octet-stream" });

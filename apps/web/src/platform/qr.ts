@@ -86,10 +86,22 @@ function penalty(m: boolean[][]): number {
 }
 
 type Reader = (v: HTMLVideoElement) => Promise<string | null>;
-/** Reads codes from the camera: the browser's own reader where there is one, a small library where there isn't (iPhone). */
+interface Detector { detect(v: HTMLVideoElement | HTMLCanvasElement): Promise<{ rawValue: string }[]> }
+/** The browser's own reader, if it really works: some say they can read codes and then never answer. */
+async function builtIn(): Promise<Detector | null> {
+  const B = (window as { BarcodeDetector?: { new (o: { formats: string[] }): Detector; getSupportedFormats(): Promise<string[]> } }).BarcodeDetector;
+  if (!B) return null;
+  const tried = (async () => {
+    if (!(await B.getSupportedFormats()).includes("qr_code")) return null;
+    const d = new B({ formats: ["qr_code"] }), c = document.createElement("canvas"); c.width = c.height = 32; c.getContext("2d")!.fillRect(0, 0, 8, 8);
+    await d.detect(c); return d;
+  })().catch(() => null);
+  return Promise.race([tried, new Promise<null>((ok) => setTimeout(() => ok(null), 1500))]);
+}
+/** Reads codes from the camera: the browser's reader, or a small library where there isn't one (iPhone). */
 export async function createReader(): Promise<Reader> {
-  const B = (window as { BarcodeDetector?: { new (o: { formats: string[] }): { detect(v: HTMLVideoElement): Promise<{ rawValue: string }[]> }; getSupportedFormats(): Promise<string[]> } }).BarcodeDetector;
-  if (B && (await B.getSupportedFormats().catch(() => [] as string[])).includes("qr_code")) { const d = new B({ formats: ["qr_code"] }); return async (v) => (await d.detect(v).catch(() => []))[0]?.rawValue ?? null; }
+  const d = await builtIn();
+  if (d) return async (v) => (await d.detect(v).catch(() => []))[0]?.rawValue ?? null;
   const { default: read } = await import("jsqr"), canvas = document.createElement("canvas"), g = canvas.getContext("2d", { willReadFrequently: true })!;
   return async (v) => {
     const k = Math.min(1, 720 / Math.max(v.videoWidth, v.videoHeight, 1)), w = (canvas.width = Math.round(v.videoWidth * k)), h = (canvas.height = Math.round(v.videoHeight * k));
