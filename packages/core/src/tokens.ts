@@ -12,7 +12,7 @@ const web = (u: string) => (/^www\./i.test(u) ? "https://" + u : u);
 type Span = [from: number, to: number];
 
 export function makeTokens({ resolveLink }: Links) {
-  function tokens(raw: string, _kind: Kind, line?: PLine): Token[] {
+  function colour(raw: string, line?: PLine): Token[] {
     const out: Token[] = [];
     const add = (from: number, to: number, cls: string, more?: Partial<Token>) => { if (to > from) out.push({ from, to, cls, ...more }); };
 
@@ -104,6 +104,16 @@ export function makeTokens({ resolveLink }: Links) {
       add(body, x, fence); add(x, y, "md-cl"); add(y, raw.length, fence);
     }
     return out;
+  }
+  // A keystroke changes one line, so the others' colours are remembered. Not a line with a [[link]]: whether that finds
+  // anything depends on the other pages. Read-only for callers.
+  const memo = new Map<string, Token[]>();
+  function tokens(raw: string, _kind: Kind, line?: PLine): Token[] {
+    if (raw.includes("[[")) return colour(raw, line);
+    const code = line?.type === "code" ? `${line.fence}|${line.one ? 1 : 0}|${line.marks || 0}|${line.code ? 1 : 0}` : "", key = `${code}|${line?.est || ""}|${raw}`;
+    let had = memo.get(key);
+    if (!had) { if (memo.size > 5000) memo.clear(); memo.set(key, (had = colour(raw, line))); }
+    return had;
   }
   return { tokens };
 }
