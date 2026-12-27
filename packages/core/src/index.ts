@@ -35,7 +35,7 @@ export function assemble(saved: unknown, host: CoreHost) {
     S: migrateFrom(copy(saved), { now, uid }),
     get run() { return this.S.run as LiveRun | null; },
     set run(r) { this.S.run = r as AppState["run"]; },
-    askView: null, version: 0, host, now, uid,
+    version: 0, host, now, uid,
     commit(why = "local") { this.version++; if (!depth) watchers.forEach((fn) => fn(why)); else if (why !== "tick" || !waiting) waiting = why; /* the clock moving on never hides what a person did */ },
     cue(cue, manual) { host.cue?.(cue, manual); },
     runEdited() {},

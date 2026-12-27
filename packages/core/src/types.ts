@@ -111,7 +111,7 @@ export interface RunView {
   primary: ActionPart | null; secondary: ActionPart[]; next: string;
   summary?: string; toast?: { text: string; action?: ActionPart; until: number } | null;
 }
-/** "Done?", asked by the timer about one line. It can outlive the run, so it isn't part of the run view. */
+/** "Done?", asked by the timer about one line. It belongs to the run, but it's about a line the run has already left (the next block or a break may be on, or the plan over), so it isn't part of the run view. */
 export interface Ask { docId: string; line: number; key: LineKey; title: string; label: string; question: string; actions: ActionPart[] }
 export type Cue = "focus" | "break" | "done" | "warn" | "win" | "held";
 export interface TimelineEntry { startAt: number; endAt: number; title: string; isBreak: boolean; cue: string; fx?: string | null; nTitle: string; nBody: string; /** the next block waits if you're away when this ends */ holdAway?: boolean }
