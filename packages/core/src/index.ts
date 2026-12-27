@@ -35,7 +35,7 @@ export function assemble(saved: unknown, host: CoreHost) {
     S: migrateFrom(copy(saved), { now, uid }),
     get run() { return this.S.run as LiveRun | null; },
     set run(r) { this.S.run = r as AppState["run"]; },
-    askView: null, version: 0, host, now, uid,
+    version: 0, host, now, uid,
     commit(why = "local") { this.version++; if (!depth) watchers.forEach((fn) => fn(why)); else if (why !== "tick" || !waiting) waiting = why; /* the clock moving on never hides what a person did */ },
     cue(cue, manual) { host.cue?.(cue, manual); },
     runEdited() {},
@@ -81,12 +81,12 @@ export function coreOf(c: Assembled): Core {
     dispatch: (cmd) => c.together(() => c.dispatch(cmd)),
     tick: () => c.together(() => { c.tick(); if (c.settled()) c.commit("tick"); }),
     replace: (change, why = "sync") => c.together(() => {
-      const editing = c.runEditPending();
-      change(c.S);
-      // Every page gone is a decision made elsewhere, not a first visit: one blank plan, and the settings stay.
-      if (!c.S.docs.length) c.S.docs.push(blankDoc(c, "plan", "Today", ""));
-      c.S = migrateFrom(c.S, c); c.S.docs.forEach((d) => tidyKeys(c.S, d));
-      c.followPage(!editing);
+      c.arrive(() => {
+        change(c.S);
+        // Every page gone is a decision made elsewhere, not a first visit: one blank plan, and the settings stay.
+        if (!c.S.docs.length) c.S.docs.push(blankDoc(c, "plan", "Today", ""));
+        c.S = migrateFrom(c.S, c); c.S.docs.forEach((d) => tidyKeys(c.S, d));
+      });
       c.commit(why);
     }),
     doc: (id) => c.docById(id) ?? null,

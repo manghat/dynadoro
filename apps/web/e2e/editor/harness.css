@@ -1,0 +1,4 @@
+/* The shell's measurements around the page, so the editor is tested in the room it really has. */
+body { margin: 0; } html { --bar-top: 56px; --bar-bottom: 0px; } html[data-size="phone"] { --bar-top: 0px; --bar-bottom: 76px; }
+#top, #foot { position: fixed; left: 0; right: 0; z-index: 20; background: var(--bg); } #top { top: 0; height: var(--bar-top); } #foot { bottom: 0; height: var(--bar-bottom); border-top: 1px solid var(--line); }
+#app { max-width: 844px; margin: 0 auto; padding: calc(var(--bar-top) + 70px) 48px calc(var(--bar-bottom) + 30vh); } html[data-size="phone"] #app { padding-inline: 18px; }

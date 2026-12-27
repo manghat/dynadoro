@@ -6,8 +6,6 @@ export interface Base {
   S: AppState;
   /** `S.run`, with every field the engine keeps on it. */
   run: LiveRun | null;
-  /** A project's "done?" asked while nothing runs there. Not saved. */
-  askView: (Ask & { docId: string }) | null;
   host: CoreHost;
   now(): number;
   uid(): string;
