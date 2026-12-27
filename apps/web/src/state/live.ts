@@ -7,7 +7,7 @@ export function live<T>(value: T): LiveValue<T> {
   const fns = new Set<() => void>();
   return {
     get: () => value,
-    set(v) { if (Object.is(v, value)) return; value = v; for (const f of [...fns]) f(); },
+    set(v) { if (Object.is(v, value)) return; value = v; for (const f of Array.from(fns)) f(); },
     subscribe(fn) { fns.add(fn); return () => { fns.delete(fn); }; },
   };
 }

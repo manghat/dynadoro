@@ -8,7 +8,7 @@ const test = base.extend<{ server: TestServer; profile: (init?: string) => Promi
   profile: async ({ browser }, use) => { const all: BrowserContext[] = []; await use(async (init) => { const c = await (browser as Browser).newContext({ permissions: [] }); if (init) await c.addInitScript(init); all.push(c); return c; }); for (const c of all) await c.close(); },
 });
 test.skip(!!process.env.E2E_BUILD, "the bare page is only on the dev server");
-test.beforeEach(({}, info) => { test.skip(info.project.name !== "desktop" && info.project.name !== "webkit", "nothing here depends on the size of the screen"); });
+test.beforeEach(() => { test.skip(!["desktop", "webkit"].includes(test.info().project.name), "nothing here depends on the size of the screen"); });
 
 type W = typeof globalThis & { P: any; notes: string[]; TempoTest: any };
 const open = async (c: BrowserContext, s: TestServer, hash = "") => { const p = await c.newPage(); await p.goto(s.url + BACK + hash); await p.waitForFunction(() => !!(window as unknown as W).P); return p; };
@@ -28,7 +28,7 @@ const oldText = (p: Page, text?: string) => p.evaluate((t) => { const T = (windo
 const oldTexts = (p: Page) => p.evaluate(() => (window as unknown as W).TempoTest.state().docs.map((d: any) => d.text) as string[]);
 async function typeOld(p: Page, text: string) { await p.locator("#ledger").click(); await p.keyboard.press("ControlOrMeta+a"); await p.keyboard.insertText(text); await p.waitForTimeout(300); }
 /** Sign the shipped app in. The server sends sign-ins back to the new app, so the trip to Google is made out here. */
-async function signInOld(p: Page, s: TestServer) {
+async function signInOld(p: Page) {
   await p.route("**/api/auth/google*", async (r) => {
     let at = r.request().url();
     while (!at.includes("#auth=")) at = (await fetch(at, { redirect: "manual" })).headers.get("location")!;
@@ -91,7 +91,7 @@ test("add a device by scanning the code", async ({ server, profile }) => {
 
 test("the shipped app and this one, both ways: text, a tick, settings", async ({ server, profile }) => {
   const o = await openOld(await profile(), server), n = await open(await profile(), server);
-  await typeOld(o, "Write - 20\nEmail - 10"); await signInOld(o, server);
+  await typeOld(o, "Write - 20\nEmail - 10"); await signInOld(o);
   const key = await o.locator(".sync-key").innerText();
   await signIn(n); await unlock(n, key);
   await expect.poll(() => texts(n)).toContain("Write - 20\nEmail - 10");
@@ -118,7 +118,7 @@ test("a live link between the two apps; ending it leaves both copies", async ({ 
 
 test("an old visitor, signed in with a timer running: all of it is there, and syncing goes on without doubling", async ({ server, profile }) => {
   const c = await profile(), o = await openOld(c, server);
-  await typeOld(o, "Write - 20\nEmail - 10"); await signInOld(o, server);
+  await typeOld(o, "Write - 20\nEmail - 10"); await signInOld(o);
   await o.evaluate(() => { const T = (window as unknown as W).TempoTest; T.restartPlan(T.state().docs[0].id); }); await o.waitForTimeout(1500);
   const was = await o.evaluate(() => (window as unknown as W).TempoTest.state()), key = await o.locator(".sync-key").innerText(); await o.close();
   const n = await open(c, server);

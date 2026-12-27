@@ -6,6 +6,7 @@ const EXT = /\.(md|markdown|txt)$/i;
 export function fileNames(docs: Doc[]): Map<string, string> {
   const taken = new Set<string>(), out = new Map<string, string>();
   for (const d of docs) {
+    // oxlint-disable-next-line no-control-regex -- taking control characters out is the point
     const stem = (d.name || (d.kind === "plan" ? "Plan" : "Project")).replace(/[\\/:*?"<>|\u0000-\u001f]/g, " ").replace(/\s+/g, " ").replace(/^[. ]+|[. ]+$/g, "").slice(0, 60) || "Page";
     let name = `${stem}.md`;
     for (let n = 2; taken.has(name.toLowerCase()); n++) name = `${stem} ${n}.md`;

@@ -46,7 +46,7 @@ export function createClock(o: {
     if (last && !late && !o.quiet()) o.sound().play(last === "held" ? "warn" : last);
     if (!ended || o.quiet()) return;
     const run = core.run(), when = late ? `Ended at ${time.format(ended.endAt)}. ` : "";
-    const title = run?.held && !/^Ready when you are/.test(ended.nTitle) ? `Ready when you are: ${run.title}` : ended.nTitle;
+    const title = run?.held && !ended.nTitle.startsWith("Ready when you are") ? `Ready when you are: ${run.title}` : ended.nTitle;
     if (document.hidden) o.notify(title, when + ended.nBody);
     else if (late) o.say(`${ended.title} ended at ${time.format(ended.endAt)}, while this was asleep.`, 12_000);
   }

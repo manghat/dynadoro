@@ -45,11 +45,14 @@ export function createSound(core: Core): Sound {
   for (const t of ["pointerup", "keydown"]) addEventListener(t, wake, { capture: true, signal: off.signal });
 
   async function play(name: string, volume = level()) {
-    if (!ctx || !volume) return;
+    if (!volume) return;
+    if (!ctx) wake(); // nobody has touched this page yet; some browsers let an app you use a lot play anyway
+    if (!ctx) return;
     const asked = performance.now(), buffer = await load(name);
-    // Loading took so long that it would sound like something else had happened.
-    if (!buffer || !ctx || performance.now() - asked > 3000) return;
-    if (ctx.state !== "running") await ctx.resume().catch(() => {});
+    if (ctx.state !== "running") await Promise.race([ctx.resume().catch(() => {}), new Promise((ok) => setTimeout(ok, 400))]);
+    // Not allowed to play, or it took so long to load that it would sound like something else had happened. Anything
+    // started now would wait in the queue and chime at the next tap.
+    if (!buffer || (ctx.state as string) !== "running" || performance.now() - asked > 3000) return;
     const src = ctx.createBufferSource(), gain = ctx.createGain();
     src.buffer = buffer; gain.gain.value = Math.min(1, volume);
     src.connect(gain).connect(ctx.destination); src.start();

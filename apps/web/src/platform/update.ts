@@ -10,16 +10,20 @@ export function createUpdates(o: { timing(): boolean; flush(): Promise<void> }):
   let reg: ServiceWorkerRegistration | undefined, every: ReturnType<typeof setInterval> | undefined, touched = Date.now(), release: (() => void) | null = null, asked = false, reloading = false, had = false;
   const mine = () => o.timing() || (!document.hidden && Date.now() - touched < QUIET_MS);
   // While this tab is in use it holds a shared lock; whoever wants to update has to get it alone.
+  let holding: Promise<unknown> = Promise.resolve();
   function hold() {
     if (!navigator.locks) return;
-    if (mine() && !release) { release = () => {}; void navigator.locks.request(BUSY, { mode: "shared" }, () => new Promise<void>((ok) => { release = ok; if (!mine()) { release = null; ok(); } })).catch(() => {}); }
-    else if (!mine() && release) { release(); release = null; }
+    if (mine() && !release) {
+      const kept = new Promise<void>((ok) => { release = ok; });
+      holding = navigator.locks.request(BUSY, { mode: "shared" }, () => kept).catch(() => {});
+    } else if (!mine() && release) { release(); release = null; }
   }
   async function whenQuiet() {
     hold();
     if (!reg?.waiting || mine()) return;
     if (!navigator.locks) { if (document.hidden) await swap(); return; }
-    await navigator.locks.request(BUSY, { ifAvailable: true }, async (l) => { if (l) await swap(); });
+    await holding; // our own hold has to be gone first
+    await navigator.locks.request(BUSY, { ifAvailable: true }, async (l) => { if (l && !mine()) await swap(); });
   }
   async function swap() {
     try { await o.flush(); } catch { return; /* not saved: not now */ }

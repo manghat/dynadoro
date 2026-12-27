@@ -17,9 +17,9 @@ export const isSample = (d: Doc) => SAMPLES.includes(d.text);
 export function createCore(saved: unknown, host: CoreHost): Core {
   const state = migrate(saved), fns = new Set<(why: "local" | "sync" | "tick") => void>();
   let version = 0;
-  const say = (why: "local" | "sync" | "tick") => { version++; for (const f of [...fns]) f(why); };
+  const say = (why: "local" | "sync" | "tick") => { version++; for (const f of Array.from(fns)) f(why); };
   const find = (x: string) => state.docs.find((d) => d.id === x) ?? null;
-  const items = (d: Doc) => d.text.split("\n").flatMap((raw, line) => { const m = /^(.*?) - ([\d.]+)$/.exec(raw); return m ? [{ key: m[1]!.toLowerCase(), title: m[1]!, note: "", mins: +m[2]!, isBreak: /^break/.test(raw), line }] : []; });
+  const items = (d: Doc) => d.text.split("\n").flatMap((raw, line) => { const m = /^(.*?) - ([\d.]+)$/.exec(raw); return m ? [{ key: m[1]!.toLowerCase(), title: m[1]!, note: "", mins: +m[2]!, isBreak: raw.startsWith("break"), line }] : []; });
   const cur = (r: Run | null) => r?.items?.[r.index ?? 0];
   const left = () => { const r = state.run; return r && cur(r) ? r.segStart + cur(r)!.mins * 6e4 + r.extra - (r.pausedAt ?? host.now()) : 0; };
   const timeline = (): TimelineEntry[] => {

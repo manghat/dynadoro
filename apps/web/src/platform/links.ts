@@ -30,6 +30,7 @@ export async function packPage(core: Core, d: Doc): Promise<string> {
   return typeof CompressionStream === "function" ? "1" + b64(await through(raw, new CompressionStream("deflate-raw"))) : "0" + b64(raw);
 }
 export interface Shared { kind: Kind; name: string; text: string }
+// oxlint-disable-next-line no-control-regex -- taking control characters out is the point
 export const cleanText = (s: string) => s.replace(/\r\n?/g, "\n").replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g, "");
 export async function unpackPage(code: string): Promise<Shared> {
   if (!/^[01][\w-]+$/.test(code) || code.length > MAX * 1.4) throw new Error("not a page");

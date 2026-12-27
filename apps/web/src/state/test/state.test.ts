@@ -2,13 +2,13 @@
 import { IDBFactory } from "fake-indexeddb";
 import { afterEach, expect, test } from "vitest";
 import type { Core } from "@dynadoro/core";
-import { loadOracle } from "../../../packages/core/test/oracle";
-import { createKeeper, finishLeft, type Keeper } from "../src/state/keeper";
-import { moveIn, OLD } from "../src/state/movein";
-import { mergePacks, pack, unpack } from "../src/state/pack";
-import { memoryStore, openStore, type Store } from "../src/state/store";
-import { createTabs } from "../src/state/tabs";
-import { syncEvery } from "../src/platform/sync";
+import { loadOracle } from "../../../../../packages/core/test/oracle";
+import { createKeeper, finishLeft, type Keeper } from "../keeper";
+import { moveIn, OLD } from "../movein";
+import { mergePacks, pack, unpack } from "../pack";
+import { memoryStore, openStore, type Store } from "../store";
+import { createTabs } from "../tabs";
+import { syncEvery } from "../../platform/sync";
 import { createCore, migrate } from "./fake-core";
 
 class Notes { m = new Map<string, string>(); getItem(k: string) { return this.m.get(k) ?? null; } setItem(k: string, v: string) { this.m.set(k, v); (this as Record<string, unknown>)[k] = v; } removeItem(k: string) { this.m.delete(k); delete (this as Record<string, unknown>)[k]; } }

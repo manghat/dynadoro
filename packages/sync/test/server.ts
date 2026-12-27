@@ -10,7 +10,11 @@ import { createApp } from "../../../server/server.mjs";
 // @ts-ignore: plain script
 import { redisStore } from "../../../server/redis.mjs";
 
-export interface TestServer { url: string; who: { sub: string; email: string }; close(): Promise<void> }
+export interface TestServer {
+  url: string; who: { sub: string; email: string }; close(): Promise<void>;
+  /** With `front`: `old` puts the shipped app at /app/, `release` makes sw.js a new version, `asked` is what reached the server. */
+  site: { old: boolean; release: number; asked: string[] };
+}
 /** Just enough of Upstash's REST API, in memory (as tests/sync.test.mjs has it). */
 function fakeRedis() {
   const data = new Map<string, { v: string; until: number }>();
@@ -31,7 +35,7 @@ function fakeRedis() {
  * `front`: another server that has the app; this one passes everything but the API on to it, and has the shipped app at
  * /old/, so all three share an address as they do on the site. `back`: where signing in returns to. The stand-in signs in as `who` without asking. */
 export async function startServer(o: { web?: string; port?: number; redis?: boolean; front?: string; back?: string; headers?: Record<string, string> } = {}): Promise<TestServer> {
-  const who = { sub: "person-1", email: "someone@example.com" };
+  const site = { old: false, release: 0, asked: [] as string[] }, who = { sub: "person-1", email: "someone@example.com" };
   const listen = (s: Server, port = 0) => new Promise<number>((ok) => s.listen(port, () => ok((s.address() as AddressInfo).port)));
   const google = createServer(async (req, res) => {
     const u = new URL(req.url!, "http://x");
@@ -49,12 +53,17 @@ export async function startServer(o: { web?: string; port?: number; redis?: bool
     GOOGLE_AUTH_URL: `http://localhost:${g}/auth`, GOOGLE_TOKEN_URL: `http://localhost:${g}/token`, ...(o.web ? { WEB_DIR: o.web } : {}),
   });
   http.on("request", (req, res) => {
+    site.asked.push(`${req.method} ${req.url}`);
     if (!o.front || req.url!.startsWith("/api/")) return void app.handler(req, res);
-    if (req.url!.startsWith("/old/")) return void old(new URL(req.url!, url).pathname.slice(5) || "index.html").then((f) => { res.writeHead(200, { "content-type": f.type, "cache-control": "no-store" }); res.end(f.body); }, () => { res.writeHead(404); res.end(); });
-    const pass = request(new URL(req.url!, o.front), { method: req.method, headers: { ...req.headers, host: new URL(o.front).host } }, (r) => { res.writeHead(r.statusCode!, { ...r.headers, ...o.headers }); r.pipe(res); });
+    const path = new URL(req.url!, url).pathname;
+    if (path.startsWith("/old/") || (site.old && path.startsWith("/app/"))) return void old(path.slice(5) || "index.html").then((f) => { res.writeHead(200, { "content-type": f.type, "cache-control": "no-store" }); res.end(f.body); }, () => { res.writeHead(404); res.end(); });
+    const pass = request(new URL(req.url!, o.front), { method: req.method, headers: { ...req.headers, "accept-encoding": "identity", host: new URL(o.front).host } }, (r) => {
+      const { "content-length": _n, etag: _e, ...headers } = r.headers;
+      res.writeHead(r.statusCode!, { ...headers, ...o.headers }); r.on("data", (d) => res.write(d)); r.on("end", () => res.end(path.endsWith("/sw.js") && site.release ? `\n// release ${site.release}` : ""));
+    });
     pass.on("error", () => { res.writeHead(502); res.end(); }); req.pipe(pass);
   });
-  return { url, who, async close() { http.closeAllConnections(); google.closeAllConnections(); redis?.closeAllConnections(); http.close(); google.close(); redis?.close(); await rm(dir, { recursive: true, force: true }); } };
+  return { url, who, site, async close() { http.closeAllConnections(); google.closeAllConnections(); redis?.closeAllConnections(); http.close(); google.close(); redis?.close(); await rm(dir, { recursive: true, force: true }); } };
 }
 const TYPES: Record<string, string> = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".m4a": "audio/mp4", ".woff2": "font/woff2" };
 const old = async (path: string) => ({ body: await readFile(join(fileURLToPath(new URL("../../../web/", import.meta.url)), normalize(path))), type: TYPES[extname(path)] ?? "application/octet-stream" });

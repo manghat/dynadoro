@@ -5,11 +5,11 @@ import { join } from "node:path";
 import jsqr from "jsqr";
 import { expect, test } from "vitest";
 import { Sync } from "@dynadoro/sync";
-import { loadOracle } from "../../../packages/core/test/oracle";
-import { zip } from "../src/platform/files";
-import { packPage, unpackPage } from "../src/platform/links";
-import { codeToKey, keyToCode, qr } from "../src/platform/qr";
-import { createCore } from "./fake-core";
+import { loadOracle } from "../../../../../packages/core/test/oracle";
+import { zip } from "../files";
+import { packPage, unpackPage } from "../links";
+import { codeToKey, keyToCode, qr } from "../qr";
+import { createCore } from "../../state/test/fake-core";
 
 test("every key makes a code a camera reads back", () => {
   for (let n = 0; n < 60; n++) {

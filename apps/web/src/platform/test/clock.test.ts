@@ -1,9 +1,9 @@
 // Who rings, and when: at a block's end, once, in the tab that leads, on the device you're using, and never late.
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { Cue } from "@dynadoro/core";
-import { createClock } from "../src/platform/clock";
-import type { Sound } from "../src/platform/sound";
-import { createCore } from "./fake-core";
+import { createClock } from "../clock";
+import type { Sound } from "../sound";
+import { createCore } from "../../state/test/fake-core";
 
 const doc = Object.assign(new EventTarget(), { hidden: false, title: "" });
 beforeEach(() => { vi.useFakeTimers({ now: Date.UTC(2026, 11, 1, 9) }); vi.stubGlobal("document", doc); vi.stubGlobal("navigator", {}); doc.hidden = false; });
