@@ -115,3 +115,38 @@ test("a menu pressed before its code is here still opens", async ({ page }) => {
   await page.getByRole("button", { name: "View" }).click();
   await expect(page.getByRole("menuitemcheckbox", { name: /Hide done lines/ })).toBeVisible();
 });
+
+test("ending asks once, then ends", async ({ page }) => {
+  test.skip(isPhone(page));
+  const mod = process.platform === "darwin" ? "Meta" : "Control", clock = page.getByText(/^\d\d:\d\d$/).first();
+  await page.getByRole("button", { name: /^Start/ }).click(); await expect(clock).toBeVisible();
+  await page.keyboard.press(`${mod}+Alt+p`); await expect(page.getByText("Press again to end the timer")).toBeVisible(); await expect(clock).toBeVisible();
+  await page.getByRole("button", { name: "Go ahead" }).click(); await expect(clock).toBeHidden();
+});
+
+test("scroll and caret come back", async ({ page }) => {
+  const box = page.getByRole("textbox", { name: "Page", exact: true });
+  await box.fill(Array.from({ length: 80 }, (_, i) => `Step ${i} - 10`).join("\n"));
+  await box.evaluate((e: HTMLTextAreaElement) => { e.focus(); e.setSelectionRange(700, 700); scrollTo(0, 900); });
+  await page.waitForTimeout(150); const y = await page.evaluate(() => scrollY); expect(y).toBeGreaterThan(500);
+  await page.evaluate(() => { location.hash = "#/settings"; });
+  await expect(page.getByRole("heading", { name: "Settings", exact: true })).toBeVisible();
+  expect(await page.evaluate(() => scrollY)).toBeLessThan(5);
+  await page.goBack(); await expect(title(page)).toHaveValue("Today");
+  await expect.poll(() => page.evaluate(() => scrollY)).toBe(y);
+  await expect.poll(() => box.evaluate((e: HTMLTextAreaElement) => (document.activeElement === e ? e.selectionStart : -1))).toBe(700);
+});
+
+test("a dropped text file becomes a page, and a picture is turned down", async ({ page }) => {
+  const drop = (name: string, text: string) => page.evaluate(([n, t]) => { const d = new DataTransfer(); d.items.add(new File([t!], n!)); dispatchEvent(new DragEvent("drop", { dataTransfer: d, cancelable: true })); }, [name, text]);
+  await drop("cat.png", "x"); await expect(page.getByText("Only Markdown and text files can become pages")).toBeVisible();
+  await drop("Trip.md", "Pack - 2"); await expect(title(page)).toHaveValue("Trip");
+});
+
+test("with Reduce Motion, nothing moves for long", async ({ page }) => {
+  test.skip(!isPhone(page));
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.getByRole("button", { name: "Pages", exact: true }).click(); await expect(page.getByRole("dialog")).toBeVisible();
+  const slow = await page.evaluate(() => [...document.querySelectorAll("*")].flatMap((e) => { const c = getComputedStyle(e), s = (v: string) => Math.max(...v.split(",").map((x) => parseFloat(x) * (x.includes("ms") ? 1 : 1000))); const moves = /transform|translate|scale|rotate|all/.test(c.transitionProperty) && s(c.transitionDuration) > 20, runs = c.animationName !== "none" && s(c.animationDuration) > 20; return moves || runs ? [`${e.tagName} ${e.className}`.slice(0, 90)] : []; }));
+  expect(slow).toEqual([]);
+});

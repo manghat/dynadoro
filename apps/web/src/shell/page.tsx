@@ -40,7 +40,7 @@ export function PageView({ id, at, tag }: { id: string; at?: string; tag?: strin
   if (!doc) return null;
 
   const hits = find?.q.trim() ? core.find(find.q, id) : [], i = Math.min(find?.i ?? 0, Math.max(0, hits.length - 1)), z = core.zoomTitle(doc), empty = !doc.text.trim();
-  const ended = mine && (mine.phase === "done" || (mine.phase === "ready" && mine.line < 0)) ? mine : null;
+  const ended = mine && (mine.phase === "done" || (mine.phase === "ready" && mine.line < 0 && !mine.isBreak)) ? mine : null;
   return (
     <article className="mx-auto w-full max-w-[940px] px-[clamp(16px,4vw,48px)] pt-3 phone:px-4.5 phone:pt-2" aria-label={pageName(doc)}>
       {z ? <ZoomHead doc={doc} z={z} /> : <Head doc={doc} phone={phone} />}

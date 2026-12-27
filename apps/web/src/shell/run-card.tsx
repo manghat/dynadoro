@@ -10,12 +10,15 @@ export const Fill = ({ on, size = 24 }: { on: boolean; size?: number }) => (on ?
 /** Counting now (even if paused), as opposed to waiting for a yes or finished. */
 export const counting = (r: RunView) => !r.held && (r.phase === "running" || r.phase === "paused");
 
+/** The card has its own pause, +5, tick and finish, so of a live run's other actions only the ones it can't show. */
+const extra = (r: RunView) => (r.phase !== "running" && r.phase !== "paused" ? r.secondary : r.secondary.filter((a) => (r.held ? a.cmd.do === "end" : a.cmd.do === "wonBreak")));
+
 export function Actions({ r, size = "sm", className }: { r: RunView; size?: "sm" | "lg"; className?: string }) {
   const s = useShell(), rest = (a: ActionPart) => a.rest ?? r.won;
   return (
     <div className={cn("flex flex-wrap items-center gap-2", className)}>
       {r.primary && <Button size={size} look={rest(r.primary) ? "rest" : "primary"} title={r.primary.title} onClick={() => s.run(r.primary!.cmd)} className={size === "lg" ? "flex-1" : ""}>{r.primary.icon === "play" && <Play size={12} fill="currentColor" strokeWidth={0} />}{r.primary.label}</Button>}
-      {r.secondary.map((a) => <Button key={a.label} size={size} look="quiet" title={a.title} onClick={() => s.run(a.cmd)}>{a.label}</Button>)}
+      {extra(r).map((a) => <Button key={a.label} size={size} look="quiet" title={a.title} onClick={() => s.run(a.cmd)}>{a.label}</Button>)}
     </div>
   );
 }
@@ -29,7 +32,7 @@ export function RunCard({ r, mini }: { r: RunView; mini?: boolean }) {
   return (
     <section aria-label="Timer" className={cn("relative isolate flex flex-col items-center overflow-hidden text-center", mini ? "h-full justify-center gap-1 p-4" : "gap-1.5 rounded-xl px-5 pt-6 pb-6")}>
       {live && <Band rest={rest} className="-z-10" />}
-      <p className={cn("font-medium", mini ? "text-[12px]" : "text-[14px]", rest ? "text-rest-ink" : "text-focus-ink")}>{r.lastMinute ? "1 min left, wrapping up?" : r.eyebrow}</p>
+      <p className={cn("font-medium", mini ? "text-[12px]" : "text-[14px]", rest ? "text-rest-ink" : "text-focus-ink")}>{r.eyebrow}</p>
       <h2 className={cn("max-w-full font-semibold tracking-[-.02em] text-balance", mini ? "truncate text-[15px]" : "line-clamp-3 text-[22px] leading-tight")}>{r.title}</h2>
       {live ? <>
         <Clock className={cn("font-light tracking-[-.045em]", mini ? "text-[58px] leading-[1.1]" : "my-1 text-[84px] leading-none", r.paused && "opacity-55")} />
@@ -41,7 +44,7 @@ export function RunCard({ r, mini }: { r: RunView; mini?: boolean }) {
         </div>
         {(r.won || r.primary) && r.primary?.cmd.do !== "toggle" && <Actions r={r} size={mini ? "sm" : "lg"} className={cn("justify-center", mini ? "mt-1" : "mt-3 w-full")} />}
       </> : <>
-        {(r.summary || r.until) && <p className={cn("max-w-[42ch] text-pretty text-muted", mini ? "text-[13px]" : "text-[15px]")}>{r.summary ?? r.until}</p>}
+        {(r.summary || r.until || r.next) && <p className={cn("max-w-[42ch] first-letter:uppercase text-pretty text-muted", mini ? "text-[13px]" : "text-[15px]")}>{r.summary || r.until || r.next}</p>}
         <Actions r={r} size={mini ? "sm" : "lg"} className={cn("justify-center", mini ? "mt-2" : "mt-4 w-full")} />
       </>}
     </section>
@@ -51,7 +54,7 @@ export function RunExtras({ r }: { r: RunView }) {
   const s = useShell();
   return (
     <div className="flex flex-col gap-1 pt-3">
-      {r.next && counting(r) && <p className="flex items-baseline gap-2.5 px-3 pb-2 text-[15px]"><span className="text-muted">Next</span><span className="truncate text-ink-2">{r.next}</span></p>}
+      {r.next && counting(r) && <p className="truncate px-3 pb-2 text-center text-[15px] text-muted">{r.next}</p>}
       {counting(r) && <div className="grid grid-cols-3 gap-2">
         {([["Restart", RotateCcw, () => s.run({ do: "restartBlock" })], ["Finish block", SkipForward, () => s.run({ do: "skip" })]] as const).map(([label, Icon, run]) => <Button key={label} onClick={run} className="h-12 px-2"><Icon size={16} />{label}</Button>)}
         <Button onClick={s.end} className="h-12 px-2">End</Button>

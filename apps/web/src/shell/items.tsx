@@ -1,6 +1,5 @@
 import type { Doc } from "@dynadoro/core";
 import type { MenuItem } from "@dynadoro/ui/components/menu";
-import { useState } from "react";
 import { useShell } from "./shell";
 
 // What a page's Share and More offer: rows of a menu on a desktop, of a sheet on a phone.
@@ -13,11 +12,11 @@ export function ShareItems({ doc, item: Item }: { doc: Doc; item: typeof MenuIte
   </>;
 }
 export function PageItems({ doc, item: Item }: { doc: Doc; item: typeof MenuItem }) {
-  const s = useShell(), p = s.core.summary(doc), [sure, setSure] = useState(false), began = doc.kind === "plan" ? p.running : p.frac > 0;
+  const s = useShell(), p = s.core.summary(doc), began = doc.kind === "plan" ? p.running : p.frac > 0;
   return <>
     <Item name={s.core.state.settings.guide ? "Hide how this works" : "How this works"} onPick={() => { const on = !s.core.state.settings.guide; s.set({ guide: on }); s.ui.set({ sheet: null }); if (on) setTimeout(() => document.getElementById("guide")?.scrollIntoView({ behavior: "smooth", block: "start" }), 60); }} />
     <Item name="Export as Markdown" onPick={() => void s.platform.exportPages(doc.id)} />
-    {began && <Item stay={!sure} name={sure ? "Sure? Press again" : doc.kind === "plan" ? "Restart plan" : "Reset progress"} sub={doc.kind === "plan" ? "From the top" : "Logged pomodoros go back to none"} onPick={() => { if (!sure) return setSure(true); setSure(false); s.ui.set({ sheet: null }); s.run({ do: doc.kind === "plan" ? "restartPlan" : "resetPlan", docId: doc.id }); }} />}
+    {began && <Item name={doc.kind === "plan" ? "Restart plan" : "Reset progress"} sub={doc.kind === "plan" ? "From the top" : "Logged pomodoros go back to none"} onPick={() => { s.ui.set({ sheet: null }); s.run({ do: doc.kind === "plan" ? "restartPlan" : "resetPlan", docId: doc.id }); }} />}
     <Item danger name="Delete page" onPick={() => { s.ui.set({ sheet: null }); s.deletePage(doc.id); }} />
   </>;
 }

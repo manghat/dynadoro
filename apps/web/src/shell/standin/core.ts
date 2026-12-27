@@ -9,7 +9,7 @@ const act = (cmd: Command, label: string, more: Partial<ActionPart> = {}): Actio
 export function createStandinCore(saved: AppState | null, host: CoreHost): Core {
   const c = assemble(saved, host), core = coreOf(c), now = () => host.now();
   if (!saved) { Object.assign(c.S.docs[0]!, FIRST_PAGE); c.S.docs[1]!.text = LAUNCH; }
-  let armed = 0;
+  let armed = 0, ending = 0;
   const dur = (m: number) => { m = Math.max(0, Math.round(m)); const h = Math.floor(m / 60); return h ? `${h}h${m % 60 ? ` ${m % 60}m` : ""}` : `${m}m`; };
   const blank = (docId: string, kind: "plan" | "project"): LiveRun => ({ docId, kind, phase: "running", segStart: now(), pausedAt: null, extra: 0, startedAt: now(), items: [], index: 0, curKey: null, log: [] });
   const hold = (r: LiveRun) => Object.assign(r, { phase: "paused", segStart: now(), pausedAt: now(), extra: 0, held: { at: now(), away: false } });
@@ -57,7 +57,7 @@ export function createStandinCore(saved: AppState | null, host: CoreHost): Core 
       case "restartPlan": c.run = null; return begin(cmd.docId);
       case "resetPlan": { const d = c.docById(cmd.docId)!; d.progress = {}; if (r?.docId === d.id) c.run = null; return { ok: true }; }
       case "focusMode": c.S.settings.focusMode = cmd.on ?? !c.S.settings.focusMode; return { ok: true };
-      case "end": c.run = null; return { ok: true };
+      case "end": if (live && !r.held && now() - ending > 3000) { ending = now(); return { ok: false, confirm: true, note: "Press again to end the timer" }; } c.run = null; return { ok: true };
       case "toggle": {
         if (!r || !live) return { ok: false };
         if (r.phase === "running") { r.phase = "paused"; r.pausedAt = now(); return { ok: true }; }
@@ -76,13 +76,14 @@ export function createStandinCore(saved: AppState | null, host: CoreHost): Core 
   function run(): RunView | null {
     const r = c.run, d = r && c.docById(r.docId); if (!r || !d) return null;
     const i = c.segInfo()!, left = c.remainingMs(), held = !!r.held, plan = r.kind === "plan", next = plan ? r.items[r.index + 1] : c.nextTask(d, r.lastKey, r.scope);
-    const base = { docId: d.id, docName: c.docName(d), phase: r.phase, held, paused: r.phase === "paused" && !held, isBreak: i.isBreak, won: false, lastMinute: c.lastMinute(), title: i.title, path: i.path, note: i.note, line: c.runTaskLine(r, d), frac: c.fracDone(), remainingMs: left, secondary: [] as ActionPart[], next: next ? `${next.title}, ${dur(next.mins ?? c.S.settings.pomo)}` : "" };
+    const base = { docId: d.id, docName: c.docName(d), phase: r.phase, held, paused: r.phase === "paused" && !held, isBreak: i.isBreak, won: false, lastMinute: c.lastMinute(), title: i.title, path: i.path, note: i.note, line: c.runTaskLine(r, d), frac: c.fracDone(), remainingMs: left, secondary: [] as ActionPart[], next: next ? `Next ${next.title} · ${dur(next.mins ?? c.S.settings.pomo)}` : "Last block. Finish strong." };
     if (r.phase === "done") {
       const log = r.log ?? [], mins = log.reduce((a, x) => a + x.mins, 0);
       return { ...base, eyebrow: "", title: "That’s the plan. All done", line: -1, until: "", primary: act({ do: "restartPlan", docId: d.id }, "Run it again"), secondary: [act({ do: "end" }, "Clear")], summary: `${log.length} block${log.length === 1 ? "" : "s"} and ${dur(mins)}, ${c.fmtTime(r.startedAt)} to ${c.fmtTime(r.finishedAt ?? now())}.` };
     }
     if (r.phase === "ready") return { ...base, eyebrow: "Break’s over", title: next?.title ?? d.name, line: next?.line ?? -1, until: "Ready when you are", primary: next ? act({ do: "startStep", docId: d.id, key: next.key }, "Start", { icon: "play", primary: true }) : null, secondary: [act({ do: "end" }, "End")] };
-    return { ...base, eyebrow: i.isBreak ? "Break" : plan ? `Focus · ${r.index + 1} of ${r.items.length}` : "Focus", until: held ? "Ready when you are" : `until ${c.fmtTime(now() + left)}`, primary: held ? act({ do: "toggle" }, "Start", { icon: "play", primary: true }) : null };
+    return { ...base, eyebrow: base.lastMinute ? "1 min left · wrapping up?" : i.isBreak ? "Break" : plan ? `Focus · ${r.index + 1} of ${r.items.length}` : "Focus", until: held ? "ready when you are" : `until ${c.fmtTime(now() + left)}`, primary: held ? act({ do: "toggle" }, "Start", { icon: "play", primary: true }) : act({ do: "toggle" }, base.paused ? "Resume" : "Pause", { icon: base.paused ? "play" : "pause", primary: true }),
+      secondary: [act({ do: "add5" }, "+5"), act({ do: "end" }, "End"), act({ do: "done" }, "Done", { icon: "check" }), act({ do: "skip" }, "Finish", { icon: "skip" })] };
   }
   return Object.assign(Object.create(core) as Core, {
     dispatch: (cmd: Command) => (TIMER.has(cmd.do) ? c.together(() => { const r = timer(cmd); if (r.ok) c.commit(); return r; }) : core.dispatch(cmd)),

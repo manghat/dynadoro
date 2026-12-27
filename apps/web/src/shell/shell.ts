@@ -33,6 +33,7 @@ export function createShell(platform: Platform, Ledger: ComponentType<LedgerProp
   let now = { key: "", index: 0 };
   addEventListener("popstate", () => { if (now.key && window.history.state == null) { const key = Math.random().toString(36).slice(2, 10); window.history.replaceState({ key, __TSR_key: key, __TSR_index: now.index + 1 }, ""); } });
   const history = createHashHistory();
+  window.history.scrollRestoration = "manual"; // settle() does it, once the page is drawn
   const ui = createStore<Around>({ sheet: null, palette: false, keys: false, find: null, planFor: null, notes: [], win: null, runSeen: true, mini: null, places: 0 });
   const ledger: { current: LedgerHandle | null } = { current: null };
   let router: AnyRouter, seq = 0;
@@ -54,7 +55,8 @@ export function createShell(platform: Platform, Ledger: ComponentType<LedgerProp
   /** Called once a place is on screen: put the scroll and caret back, or land where a link asked. */
   function settle() {
     if (keepScroll) { keepScroll = false; return; }
-    const was = left.get(now.key), p = place(), to = landing; landing = null;
+    // The place on screen now, which the router knows before `arrive` hears of it.
+    const was = left.get(stateOf(router.latestLocation.state).key ?? ""), p = place(), to = landing; landing = null;
     if (to && p.k === "page" && p.id === to.docId) return requestAnimationFrame(() => (to.caret === false ? ledger.current?.reveal(to.line, { glow: to.glow }) : ledger.current?.focusLine(to.line, { col: to.col, glow: to.glow })));
     scrollTo(0, was?.y ?? 0);
     // Somewhere that isn't a page: a screen reader starts at its heading.
@@ -100,7 +102,7 @@ export function createShell(platform: Platform, Ledger: ComponentType<LedgerProp
   // ─── Doing things ───
   /** Every command goes through here, so what the core has to say about it is always said. */
   function told(r: CommandResult, cmd: Command) {
-    if (r.confirm) say(r.note ?? "Press again to go ahead", { label: "Go ahead", run: () => run(cmd) }, 3000);
+    if (r.confirm) say(r.note ?? "Press again to go ahead", { label: "Go ahead", run: () => { const again = run(cmd); if (again.ok && cmd.do === "end") ui.set({ sheet: null }); } }, 3000);
     else if (r.note) say(r.note);
     return r;
   }
@@ -122,11 +124,8 @@ export function createShell(platform: Platform, Ledger: ComponentType<LedgerProp
     openPage(core.state.current, { replace: true });
     say(`${pageName(d)} deleted`, { label: "Undo", run: () => { const u = core.dispatch({ do: "undelete" }); openPage(u.docId ?? docId); } }, 9000);
   }
-  let endAt = 0;
-  function end() {
-    if (Date.now() - endAt < 3000 || core.run()?.phase === "done") { endAt = 0; ui.set({ sheet: null }); return run({ do: "end" }); }
-    endAt = Date.now(); say("End the timer?", { label: "End it", run: () => { endAt = 0; ui.set({ sheet: null }); run({ do: "end" }); } }, 3000);
-  }
+  /** The core asks before it cuts a block short; asking again within a moment goes through. */
+  function end() { const r = run({ do: "end" }); if (r.ok) ui.set({ sheet: null }); return r; }
   function openFind() {
     const d = page(), p = place(); if (!d) return;
     if (p.k !== "page") return void go("/search");
