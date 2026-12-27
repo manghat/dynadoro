@@ -22,7 +22,7 @@ export function ThumbBar({ away }: { away: boolean }) {
         ) : idle ? (
           <button type="button" onClick={() => (can ? s.start() : here.k === "page" ? s.ledger.current?.focus("end") : s.openPage(core.state.current))} onPointerDown={(e) => e.preventDefault()}
             className={cn("flex h-14 min-w-0 flex-1 items-center justify-center gap-2 rounded-full px-5 text-[17px] font-semibold shadow-bar transition-transform active:scale-98", can ? "fill-focus text-on-accent" : "bg-raised text-ink-2 ring-1 ring-line-hi")}>
-            {can ? <><Play size={15} fill="currentColor" strokeWidth={0} />{p.startLabel}</> : here.k === "page" ? (p?.done ? "All done" : "Write a line first") : "Back to the page"}
+            {can ? <><Play size={15} fill="currentColor" strokeWidth={0} className="shrink-0" /><span className="truncate">{p.startLabel}</span></> : here.k === "page" ? (p?.done ? "All done" : "Write a line first") : "Back to the page"}
           </button>
         ) : (
           <div className="relative isolate flex h-14 min-w-0 flex-1 items-center overflow-hidden rounded-full bg-raised shadow-bar ring-1 ring-line-hi">

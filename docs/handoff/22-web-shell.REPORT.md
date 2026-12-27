@@ -20,6 +20,8 @@ Everything around the page is built and works, on the real core, timer included,
 ## Decisions, and why
 - **Addresses use the hash** (`#/p/…`). Line names, tags and searches are people's words; in a path or query a reload would send them to the server. The lead agreed.
 - **Browser-reserved keys have a second key**, and the one that works is the one shown: ⌘J running line, ⇧⌘D plan for, ⌥⌘N new plan, ⌥⇧⌘N new project, ⌃1 to ⌃9 pages.
+- **The zoomed heading is the line,** as shipped: writing in it renames the line and you stay on it. An empty name isn't written. It shows the line as written, tag and number included, without the shipped app's colours.
+- **⌘T** goes to the question first, then the running line, as PRODUCT.md says.
 - **⌘K** opens the palette unless words are selected or the caret is in a link; then the editor uses it.
 - **Menus and sheets load just after first paint.** Pressed earlier, a menu opens when it arrives.
 - **Some shipped greys are stronger.** Light `--muted` and both `--faint`s failed AA. The old faint is now `--ghost`, for marks that aren't words.
@@ -28,19 +30,18 @@ Everything around the page is built and works, on the real core, timer included,
 
 ## Tested
 - `bun run test`, `check-types` and `lint` pass. 9 unit tests: keys, addresses, the first page.
-- `e2e/shell.spec.ts` passes in Chromium (desktop, phone, tablet) and WebKit (desktop, iPhone). It covers Start on a first visit, Back, Forward, reload, typed and dead addresses, scroll and caret coming back, zoom, delete and undo, theme, ending, answering "done?" from another page, the keyboard, sideways scroll and 44px targets on a phone, Reduce Motion on the pages sheet, dropped files, and that a search is never in a request. The flick that closes a sheet is tested in Chromium only.
+- `e2e/shell.spec.ts` passes in Chromium (desktop, phone, tablet) and WebKit (desktop, iPhone). It covers Start on a first visit, Back, Forward, reload, typed and dead addresses, scroll and caret coming back, zoom, renaming a line from its heading, delete and undo, theme, ending, answering "done?" from another page, the keyboard, sideways scroll and 44px targets on a phone, Reduce Motion on the pages sheet, dropped files, and that a search is never in a request. The flick that closes a sheet is tested in Chromium only.
 - Contrast of every text colour on 8 backgrounds, both themes: lowest 4.56.
 - Screenshots at 390, 820 and 1440 wide, in dark and light, though not every surface in both.
 - The mini timer opens, shows the run and pauses it, in headless Chromium.
 - First load is about 164 KB of gzipped JS **without the editor, sync or the real timer** (measured before the timer went in). The 250 KB budget will be tight once CodeMirror is in.
 
 ## Not tested
-- The real editor and platform with this shell.
+- The real editor and platform with this shell. Three things in `ports.ts` wait for the editor to use them: `onGoTo` ("today 9:00" opens that exact line), `onUp` (↑ on the first row goes into the zoomed heading) and `focusAsk` (⌘T puts the keys on the answers). Until `focusAsk` is there, ⌘T goes to the question's line and lights it.
 - A real phone: safe areas, the keyboard pushing the search field up, buzzes, how sheets feel.
 - A screen reader. Reduce Motion anywhere but the pages sheet.
 - Firefox and Windows. The mini timer's look at its real size.
 - The Import button, the offers, and scroll and caret with the real editor (the test uses the stand-in).
 
 ## Open questions
-1. With no run, the shipped app asks only after you tap a line's own "done?" chip (`askView`). The core has no command for that, so a question with no run can't happen yet and I couldn't test it. Is the chip's tap wanted, or are the answers beside it enough?
-2. If the budget is missed: `cn` (class merging) is 10 KB gzipped, and could go with some rewriting here.
+1. If the budget is missed: `cn` (class merging) is 10 KB gzipped, and could go with some rewriting here.

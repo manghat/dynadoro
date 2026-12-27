@@ -44,7 +44,7 @@ export function createShell(platform: Platform, Ledger: ComponentType<LedgerProp
   const place = (): Place => { const l = router.latestLocation; return placeOf(l.pathname, l.search as Record<string, unknown>); };
   const names = new Map<number, Place>(), left = new Map<string, Left>();
   const stateOf = (s: unknown) => s as { key?: string; __TSR_index?: number };
-  let keepScroll = false, landing: { docId: string; line: number; col?: number; glow?: boolean; caret?: boolean } | null = null;
+  let keepScroll = false, landing: { docId: string; line: number; col?: number; glow?: boolean; caret?: boolean; ask?: boolean } | null = null;
   try { for (const [k, y] of JSON.parse(sessionStorage.getItem("shell.scroll") ?? "[]")) left.set(k, { y }); } catch { /* a fresh start is fine */ }
   addEventListener("pagehide", () => { left.set(now.key, { ...left.get(now.key), y: scrollY }); try { sessionStorage.setItem("shell.scroll", JSON.stringify([...left].slice(-50).map(([k, v]) => [k, v.y]))); } catch { /* full */ } });
   function leave() { if (now.key) left.set(now.key, { y: scrollY, mark: ledger.current?.mark(), focused: ledger.current?.hasFocus() }); }
@@ -59,7 +59,7 @@ export function createShell(platform: Platform, Ledger: ComponentType<LedgerProp
     if (keepScroll) { keepScroll = false; return; }
     // The place on screen now, which the router knows before `arrive` hears of it.
     const was = left.get(stateOf(router.latestLocation.state).key ?? ""), p = place(), to = landing; landing = null;
-    if (to && p.k === "page" && p.id === to.docId) return requestAnimationFrame(() => (to.caret === false ? ledger.current?.reveal(to.line, { glow: to.glow }) : ledger.current?.focusLine(to.line, { col: to.col, glow: to.glow })));
+    if (to && p.k === "page" && p.id === to.docId) return requestAnimationFrame(() => to.ask && ledger.current?.focusAsk?.() ? undefined : (to.caret === false ? ledger.current?.reveal(to.line, { glow: to.glow }) : ledger.current?.focusLine(to.line, { col: to.col, glow: to.glow })));
     scrollTo(0, was?.y ?? 0);
     // Somewhere that isn't a page: a screen reader starts at its heading.
     if (p.k !== "page" && (document.activeElement === document.body || !document.activeElement)) { const h = document.querySelector<HTMLElement>("main h1"); if (h) { h.tabIndex = -1; h.style.outline = "none"; h.focus({ preventScroll: true }); } }
@@ -69,7 +69,7 @@ export function createShell(platform: Platform, Ledger: ComponentType<LedgerProp
     if (o.keep) keepScroll = true;
     return router.navigate({ to, params: o.params, search: o.search ?? {}, replace: o.replace } as never);
   };
-  function openPage(docId: string, o: { at?: LineKey | null; tag?: string; line?: number; col?: number; glow?: boolean; caret?: boolean; replace?: boolean; keep?: boolean } = {}) {
+  function openPage(docId: string, o: { at?: LineKey | null; tag?: string; line?: number; col?: number; glow?: boolean; caret?: boolean; ask?: boolean; replace?: boolean; keep?: boolean } = {}) {
     const d = core.doc(docId); if (!d) return;
     ui.set({ sheet: null, palette: false });
     // A zoom is remembered with its page, so going to the page goes back into it unless a line outside is wanted.
@@ -79,7 +79,7 @@ export function createShell(platform: Platform, Ledger: ComponentType<LedgerProp
       if (l) {
         for (let a = l.parent; a >= 0; a = L[a]!.parent) if (d.folded[L[a]!.key]) core.dispatch({ do: "fold", docId, key: L[a]!.key, on: false });
         const root = L.find((x) => x.key === at); if (root && !(o.line >= root.line && o.line <= root.end)) at = null;
-        landing = { docId, line: o.line, col: o.col, glow: o.glow, caret: o.caret };
+        landing = { docId, line: o.line, col: o.col, glow: o.glow, caret: o.caret, ask: o.ask };
       }
     }
     const p = place(), same = p.k === "page" && p.id === docId && (p.at ?? null) === (at ?? null) && p.tag === o.tag;
@@ -111,9 +111,10 @@ export function createShell(platform: Platform, Ledger: ComponentType<LedgerProp
   const run = (cmd: Command) => told(core.dispatch(cmd), cmd);
   const page = () => { const p = place(); return core.doc(p.k === "page" ? p.id : core.state.current); };
   function start() { const d = page(); if (d) run({ do: "start", docId: d.id, line: ledger.current?.caretLine() ?? null }); }
-  function goToAsk() { const a = core.ask(); ui.set({ sheet: null }); if (a) openPage(a.docId, { line: a.line, caret: false, glow: true }); }
+  /** To the line the timer is asking about, with its answers under the keys. False when it isn't asking. */
+  function goToAsk() { const a = core.ask(); ui.set({ sheet: null }); if (a) openPage(a.docId, { line: a.line, caret: false, glow: true, ask: true }); return !!a; }
   function goToRun(caret = true) {
-    const r = core.run(); ui.set({ sheet: null }); if (!r) return goToAsk();
+    const r = core.run(); ui.set({ sheet: null }); if (!r) return;
     openPage(r.docId, r.line >= 0 ? { line: r.line, caret } : {});
   }
   function newPage(kind: Kind, name?: string, text?: string, replace?: boolean) {
@@ -146,7 +147,7 @@ export function createShell(platform: Platform, Ledger: ComponentType<LedgerProp
   }
 
   platform.attach({
-    say, goToRun: () => goToRun(), openPage: (id) => openPage(id), openSettings: (s) => openSettings(s),
+    say, goToRun: () => { if (!goToAsk()) goToRun(); }, openPage: (id) => openPage(id), openSettings: (s) => openSettings(s),
     celebrate: (w) => { ui.set({ win: { ...w, id: ++seq } }); },
     cue: () => {},
   });

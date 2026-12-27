@@ -43,6 +43,22 @@ test("zooming into a line is a place", async ({ page }) => {
   await expect(title(page)).toHaveValue("Launch");
 });
 
+test("the zoomed heading is the line: writing in it renames the line, and you stay on it", async ({ page }) => {
+  await toLaunch(page);
+  await page.evaluate(() => { location.hash += `?at=${encodeURIComponent("mvp scoping #essential")}`; });
+  const name = page.getByRole("textbox", { name: "Line", exact: true }), text = () => page.evaluate(() => (JSON.parse(sessionStorage.standin).docs as { name: string; text: string }[]).find((d) => d.name === "Launch")!.text);
+  await expect(name).toHaveValue(/^MVP scoping #essential/); const was = await name.inputValue(), places = await page.evaluate(() => history.length);
+  await name.press("Home"); await name.pressSequentially("The  first and by some way the longest ", { delay: 2 });
+  await expect(name).toBeFocused(); await expect(name).toHaveValue(`The  first and by some way the longest ${was}`);
+  await expect.poll(text).toContain(`The first and by some way the longest ${was}`); await expect.poll(() => hash(page)).toContain("at=the");
+  expect(await page.evaluate(() => history.length)).toBe(places); // one place, however much you type
+  if (isPhone(page)) expect(await page.getByRole("button", { name: /^Start The first/ }).evaluate((b) => b.scrollHeight <= b.clientHeight)).toBe(true); // a long name stays inside the button
+  await name.fill(""); await expect.poll(text).toContain(`The first and by some way the longest ${was}`); // an empty name isn't written
+  await name.press("Enter"); await expect(name).not.toBeFocused(); await expect(name).toHaveValue(`The first and by some way the longest ${was}`);
+  await expect(page.getByRole("textbox", { name: "Page", exact: true })).toBeFocused();
+  await page.getByRole("button", { name: "Up one level" }).click(); await expect(title(page)).toHaveValue("Launch");
+});
+
 test("nothing you wrote is ever in a request", async ({ page }) => {
   const asked: string[] = []; page.on("request", (r) => asked.push(r.url()));
   await page.evaluate(() => { location.hash = "#/search?q=pitch"; });

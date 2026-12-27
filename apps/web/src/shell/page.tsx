@@ -2,7 +2,7 @@ import type { Doc } from "@dynadoro/core";
 import { Button, IconButton, Kbd } from "@dynadoro/ui/components/button";
 import { cn } from "@dynadoro/ui/lib/utils";
 import { ArrowLeft, ChevronDown, ChevronUp, Ellipsis, Play, Search, Share, X } from "lucide-react";
-import { useEffect, useLayoutEffect, useRef } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Guide } from "./guide";
 import { keyFor } from "./keys";
 import { later, Soon } from "./later";
@@ -49,7 +49,7 @@ export function PageView({ id, at, tag }: { id: string; at?: string; tag?: strin
       <Ledger ref={(h) => { s.ledger.current = h; }} core={core} doc={doc} touch={touch} tag={tag} search={find?.q.trim() ? { q: find.q, current: hits[i]?.line ?? -1 } : null}
         focusMode={core.state.settings.focusMode && !!mine && mine.phase !== "done" && mine.line >= 0} onView={seen} onResult={s.told}
         onOpenTag={(t) => s.openPage(id, { at: at ?? null, tag: t })} onZoom={(key) => s.openPage(id, { at: key })} onPlanFor={(line, rect) => s.ui.set({ planFor: { docId: id, line, at: rect } })}
-        onOpenLink={(link) => openLink(link)} />
+        onOpenLink={(link) => openLink(link)} onGoTo={(docId, line) => s.openPage(docId, { line, glow: true })} onUp={z ? () => { const h = document.querySelector<HTMLTextAreaElement>("[data-line-name]"); h?.focus(); h?.setSelectionRange(h.value.length, h.value.length); } : undefined} />
       <HiddenDone doc={doc} />
       {ended && <section aria-label="How it went" className="mt-5 flex animate-rise flex-col items-start gap-1 rounded-xl bg-tint/3 px-5 py-4.5 ring-1 ring-inset ring-line">
         <h2 className="text-[19px] font-semibold tracking-[-.02em] text-balance phone:text-[21px]">{ended.title}</h2>
@@ -95,11 +95,38 @@ function ZoomHead({ doc, z }: { doc: Doc; z: { title: string; summary: string; c
         <IconButton small label="Up one level" onClick={() => s.openPage(doc.id, { at: z.crumbs.at(-1)?.key ?? null })}><ArrowLeft size={16} /></IconButton>
         {z.crumbs.map((c, i) => <span key={i} className="flex min-w-0 items-center">{!!i && <span className="px-1 text-ghost">›</span>}<button type="button" onClick={() => s.openPage(doc.id, { at: c.key })} className="truncate rounded-xs px-1 py-1 hover:text-ink touch:py-3">{c.title || pageName(doc)}</button></span>)}
       </nav>
-      <div className="flex items-baseline justify-between gap-4"><h1 className="min-w-0 text-[25px] leading-tight font-bold tracking-[-.025em] text-balance">{z.title}</h1><span className="shrink-0 text-[13px] text-muted nums phone:text-[15px]">{z.summary}</span></div>
+      <div className="flex items-baseline justify-between gap-x-4 phone:flex-col phone:items-stretch"><LineName doc={doc} title={z.title} /><span className="shrink-0 text-[13px] text-muted nums phone:text-[15px]">{z.summary}</span></div>
       {!phone && s.core.summary(doc).canStart && !s.core.summary(doc).running && <Button look="soft" size="pill" className="mt-1" onPointerDown={(e) => e.preventDefault()} onClick={s.start}><Play size={10} fill="currentColor" strokeWidth={0} />Start this part</Button>}
     </header>
   );
 }
+
+/** The zoomed line, as the heading of its own page. Writing in it writes the line; an empty name isn't written, or the line would be gone. */
+function LineName({ doc, title }: { doc: Doc; title: string }) {
+  const s = useShell(), { core } = s, [draft, setDraft] = useState<string | null>(null);
+  const line = core.lines(doc).findIndex((l) => l.type !== "blank" && l.key === doc.zoom), raws = doc.text.split("\n"), raw = raws[line] ?? "", text = raw.trim();
+  // Your own spacing holds while you type, until the line says something else (an edit from another device).
+  const typed = draft == null ? null : tidy(draft), value = draft != null && (!typed || typed === tidy(text)) ? draft : text;
+  function write(to: string) {
+    setDraft(to); const t = tidy(to); if (!t || line < 0 || t === text) return;
+    raws[line] = raw.slice(0, raw.length - raw.trimStart().length) + t; core.dispatch({ do: "text", docId: doc.id, text: raws.join("\n") });
+    // Stay on this line, even when its new name is also another line's.
+    const d = core.doc(doc.id), key = d && core.lines(d)[line]?.key; if (key && d.zoom !== key) core.dispatch({ do: "zoom", docId: doc.id, key });
+  }
+  function down() {
+    const v = core.view(doc), l = core.lines(doc)[line]; let to = line + 1; while (l && to <= l.end && v.hidden[to]) to++;
+    if (l && to <= l.end) s.ledger.current?.focusLine(to, { col: raws[to]!.length - raws[to]!.trimStart().length }); else s.ledger.current?.focus("end");
+  }
+  return (
+    <h1 aria-label={title} className="grid min-w-0 flex-1 text-[25px] leading-tight font-bold tracking-[-.025em] *:[grid-area:1/1] touch:*:py-1.5">
+      <span aria-hidden="true" className="invisible break-words whitespace-pre-wrap">{value || " "}</span>
+      <textarea data-line-name aria-label="Line" rows={1} value={value} spellCheck={false} enterKeyHint="done" onChange={(e) => write(e.target.value.replace(/\s*\n\s*/g, " "))} onBlur={() => setDraft(null)}
+        onKeyDown={(e) => { if (e.nativeEvent.isComposing || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return; if (e.key === "Enter" || e.key === "Escape" || (e.key === "ArrowDown" && e.currentTarget.selectionEnd === value.length)) { e.preventDefault(); down(); } }}
+        className="w-full resize-none overflow-hidden bg-transparent break-words outline-none" />
+    </h1>
+  );
+}
+const tidy = (t: string) => t.replace(/\s+/g, " ").trim();
 
 function FindBar({ q, i, n, current, docId }: { q: string; i: number; n: number; current?: number; docId: string }) {
   const s = useShell(), all = q.trim() ? s.core.find(q).length : 0, input = useRef<HTMLInputElement>(null), step = (d: 1 | -1) => { if (n) s.ui.set({ find: { q, i: (i + d + n) % n } }); };

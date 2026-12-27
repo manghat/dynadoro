@@ -10,7 +10,7 @@ export function command(s: Shell, id: KeyId): void {
     case "start": return s.start();
     case "toggle": case "done": case "skip": case "add5": if (run) s.run({ do: id }); return;
     case "end": if (run) s.end(); return;
-    case "show": return s.goToRun();
+    case "show": if (!s.goToAsk()) s.goToRun(); return;
     case "mini": return void toggleMini(s);
     case "planFor": { const d = s.page(), line = s.ledger.current?.caretLine(); if (!d || line == null) return s.say("Put the caret on a step to plan it"); if (!core.lists(d.id, line).length) return s.say("Only a step that isn’t done can be planned"); ui.set({ planFor: { docId: d.id, line, at: new DOMRect(innerWidth / 2, innerHeight / 3, 0, 0) } }); return; }
     case "newPlan": return s.newPage("plan");
