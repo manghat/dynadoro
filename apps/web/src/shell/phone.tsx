@@ -29,12 +29,12 @@ export function ThumbBar({ away }: { away: boolean }) {
         {idle ? (
           <button type="button" onClick={() => (can ? s.start() : here.k === "page" ? s.ledger.current?.focus("end") : s.openPage(core.state.current))} onPointerDown={(e) => e.preventDefault()}
             className={cn("flex h-14 min-w-0 flex-1 items-center justify-center gap-2 rounded-full px-5 text-[17px] font-semibold shadow-bar transition-transform active:scale-98", can ? "fill-focus text-on-accent" : "bg-raised text-ink-2 ring-1 ring-line-hi")}>
-            {can ? <><Play size={15} fill="currentColor" strokeWidth={0} />{p.startLabel}</> : here.k === "page" ? (p?.done ? "All done" : "Write something to start") : "Back to the page"}
+            {can ? <><Play size={15} fill="currentColor" strokeWidth={0} />{p.startLabel}</> : here.k === "page" ? (p?.done ? "All done" : "Write a line first") : "Back to the page"}
           </button>
         ) : (
           <div className="relative isolate flex h-14 min-w-0 flex-1 items-center overflow-hidden rounded-full bg-raised shadow-bar ring-1 ring-line-hi">
             {live && <Band rest={rest} className="-z-10" />}
-            <button type="button" aria-haspopup="dialog" onClick={() => s.ui.set({ sheet: "run" })} className="flex h-full min-w-0 flex-1 flex-col justify-center pl-5 text-left leading-tight">
+            <button type="button" aria-haspopup="dialog" onClick={() => s.ui.set({ sheet: "run" })} className="flex h-full min-w-0 flex-1 flex-col justify-center rounded-l-full pl-5 text-left leading-tight focus-visible:-outline-offset-3">
               {live ? <Clock className={cn("text-[18px] font-semibold", rest ? "text-rest-ink" : "text-focus-ink", r.paused && "opacity-60")} /> : <span className={cn("text-[13px] font-medium", rest ? "text-rest-ink" : "text-focus-ink")}>{r.phase === "done" ? "Finished" : "Ready when you are"}</span>}
               <span className="truncate text-[13.5px] text-ink-2">{r.title}</span>
             </button>

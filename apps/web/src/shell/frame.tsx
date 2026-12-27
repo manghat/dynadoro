@@ -24,6 +24,19 @@ function Once({ when, children }: { when: boolean; children: ReactNode }) { cons
 export function Frame({ children }: { children: ReactNode }) {
   const s = useShell(), core = useCore(), size = useSize(), phone = size === "phone", rail = size === "tablet" || core.state.settings.sideHidden, away = useKeyboard(), u = s.ui.use((x) => x);
   useKeys();
+  // Text files dropped anywhere become pages. Everything else the page's own drag and drop deals with.
+  useEffect(() => {
+    const files = (e: DragEvent) => !!e.dataTransfer?.types.includes("Files");
+    const over = (e: DragEvent) => { if (files(e)) e.preventDefault(); };
+    const drop = async (e: DragEvent) => {
+      if (!files(e)) return; e.preventDefault();
+      const all = [...e.dataTransfer!.files], text = all.filter((f) => /\.(md|markdown|txt)$/i.test(f.name));
+      if (!text.length) return s.say("Only Markdown and text files can become pages");
+      const r = await s.platform.importFiles(text); if (r.docIds[0]) s.openPage(r.docIds[0]);
+    };
+    addEventListener("dragover", over); addEventListener("drop", drop);
+    return () => { removeEventListener("dragover", over); removeEventListener("drop", drop); };
+  }, [s]);
   useEffect(() => {
     const st = document.documentElement.style;
     st.setProperty("--bar-top", phone ? "var(--safe-t)" : "calc(56px + var(--safe-t))"); st.setProperty("--bar-bottom", phone && !away ? "calc(76px + var(--safe-b))" : "0px");
@@ -83,5 +96,5 @@ function Trouble() {
     : st.sync.state === "locked" ? { text: "Not syncing yet. This device needs your recovery key.", label: "Enter it", run: () => s.openSettings("sync") }
     : st.sync.state === "error" && st.online ? { text: st.sync.error ?? "Sync isn’t getting through. Your pages are safe here.", label: "Look", run: () => s.openSettings("sync") } : null;
   if (!t) return null;
-  return <div role="alert" className="mx-auto mb-1 flex w-[min(844px,calc(100%-32px))] flex-wrap items-center gap-x-3 rounded-lg bg-over/8 px-4 py-2 text-[13.5px] ring-1 ring-inset ring-over/25 phone:mt-2 phone:text-[15px]"><span className="flex-1 text-pretty">{t.text}</span><button type="button" onClick={t.run} className="font-semibold text-over underline-offset-2 hover:underline touch:min-h-11">{t.label}</button></div>;
+  return <div role="alert" className="mx-auto mt-3 mb-1 flex w-[min(844px,calc(100%-32px))] flex-wrap items-center gap-x-3 rounded-lg bg-over/8 px-4 py-2 text-[13.5px] ring-1 ring-inset ring-over/25 phone:mt-2 phone:text-[15px]"><span className="flex-1 text-pretty">{t.text}</span><button type="button" onClick={t.run} className="font-semibold text-over underline-offset-2 hover:underline touch:min-h-11">{t.label}</button></div>;
 }

@@ -27,7 +27,12 @@ interface Left { y: number; mark?: CaretMark | null; focused?: boolean }
 
 export type Shell = ReturnType<typeof createShell>;
 export function createShell(platform: Platform, Ledger: ComponentType<LedgerProps>) {
-  const core = platform.core, history = createHashHistory();
+  const core = platform.core;
+  // An address typed or pasted in carries no place number: it comes after where you were, like any link. Listening
+  // before the router does means it only ever sees numbered places.
+  let now = { key: "", index: 0 };
+  addEventListener("popstate", () => { if (now.key && window.history.state == null) { const key = Math.random().toString(36).slice(2, 10); window.history.replaceState({ key, __TSR_key: key, __TSR_index: now.index + 1 }, ""); } });
+  const history = createHashHistory();
   const ui = createStore<Around>({ sheet: null, palette: false, keys: false, find: null, planFor: null, notes: [], win: null, runSeen: true, mini: null, places: 0 });
   const ledger: { current: LedgerHandle | null } = { current: null };
   let router: AnyRouter, seq = 0;
@@ -36,12 +41,12 @@ export function createShell(platform: Platform, Ledger: ComponentType<LedgerProp
   const place = (): Place => { const l = router.latestLocation; return placeOf(l.pathname, l.search as Record<string, unknown>); };
   const names = new Map<number, Place>(), left = new Map<string, Left>();
   const stateOf = (s: unknown) => s as { key?: string; __TSR_index?: number };
-  let now = { key: "", index: 0 }, keepScroll = false, landing: { docId: string; line: number; col?: number; glow?: boolean; caret?: boolean } | null = null;
+  let keepScroll = false, landing: { docId: string; line: number; col?: number; glow?: boolean; caret?: boolean } | null = null;
   try { for (const [k, y] of JSON.parse(sessionStorage.getItem("shell.scroll") ?? "[]")) left.set(k, { y }); } catch { /* a fresh start is fine */ }
   addEventListener("pagehide", () => { left.set(now.key, { ...left.get(now.key), y: scrollY }); try { sessionStorage.setItem("shell.scroll", JSON.stringify([...left].slice(-50).map(([k, v]) => [k, v.y]))); } catch { /* full */ } });
   function leave() { if (now.key) left.set(now.key, { y: scrollY, mark: ledger.current?.mark(), focused: ledger.current?.hasFocus() }); }
   function arrive() {
-    const l = router.latestLocation, s = stateOf(l.state), index = s.__TSR_index ?? 0;
+    const s = stateOf(router.latestLocation.state), index = s.__TSR_index ?? 0;
     if (s.key !== now.key && index > now.index) for (const i of names.keys()) if (i > index) names.delete(i);
     now = { key: s.key ?? "", index }; names.set(index, place());
     ui.set({ places: ui.get().places + 1 });

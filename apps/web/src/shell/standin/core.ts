@@ -3,7 +3,7 @@ import { assemble, coreOf, type ActionPart, type AppState, type Command, type Co
 import { FIRST_PAGE } from "../first-page";
 
 type LiveRun = NonNullable<ReturnType<typeof assemble>["run"]>;
-const LAUNCH = "Competitive research - 3 #deep\n  pricing pages, app store reviews\nOne page pitch - 2\nMVP scoping - 4 #essential\n  Core flows - 2\n  Cut list - 1\nBuild - 5\nEmail Priya about the logo - 15m #work/clients\n\n? left\n";
+const LAUNCH = "Competitive research #deep - 3\n  pricing pages, app store reviews\nOne page pitch - 2\nMVP scoping #essential - 4\n  Core flows - 2\n  Cut list - 1\nBuild - 5\nEmail Priya about the logo #work/clients - 15m\n\n? left\n";
 const act = (cmd: Command, label: string, more: Partial<ActionPart> = {}): ActionPart => ({ k: "action", cmd, label, ...more });
 
 export function createStandinCore(saved: AppState | null, host: CoreHost): Core {

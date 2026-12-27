@@ -1,6 +1,6 @@
 import type { Doc } from "@dynadoro/core";
 import { cn } from "@dynadoro/ui/lib/utils";
-import { Fragment } from "react";
+import { Fragment, type ReactNode } from "react";
 import { useShell } from "./shell";
 
 /** One line of a page, shown somewhere else (a tag, a search, a backlink), in the page's own type and colours. */
@@ -11,8 +11,10 @@ export function LineText({ doc, line, ranges = [], className }: { doc: Doc; line
   return (
     <span className={cn("page-text text-[14px] leading-normal [overflow-wrap:anywhere] phone:text-[15.5px]", L?.done && "text-muted", className)}>
       {cuts.slice(0, -1).map((from, i) => {
-        const to = cuts[i + 1]!, text = raw.slice(from, to), t = toks.find((x) => x.from <= from && x.to >= to), hit = ranges.some(([a, b]) => a <= from && b >= to);
-        const piece = t ? <span className={t.cls.split(" ").map((c) => `tok-${c}`).join(" ")} data-t={t.tag}>{text}</span> : text;
+        const to = cuts[i + 1]!, text = raw.slice(from, to), over = toks.filter((x) => x.from <= from && x.to >= to), hit = ranges.some(([a, b]) => a <= from && b >= to);
+        // Markdown's own marks are for the editor. Here only what they mean shows.
+        if (over.some((x) => /\b(hl|md)-mk\b/.test(x.cls)) && !hit) return null;
+        const piece = over.reduceRight<ReactNode>((inside, x) => <span className={x.cls} data-t={x.tag}>{inside}</span>, text);
         return <Fragment key={from}>{hit ? <mark className="rounded-[3px] bg-(--hit-soft) text-inherit">{piece}</mark> : piece}</Fragment>;
       })}
     </span>

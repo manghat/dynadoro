@@ -158,3 +158,10 @@
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition-duration: .01ms !important; scroll-behavior: auto !important; }
 }
+
+/* A range you drag: drawn here because browsers paint an unfilled track black on paper. `--v` is how far along it is. */
+.slider { appearance: none; background: transparent; cursor: default; }
+.slider::-webkit-slider-runnable-track { height: 4px; border-radius: 9px; background: linear-gradient(to right, var(--focus-b) var(--v), rgb(var(--rule) / .16) var(--v)); }
+.slider::-moz-range-track { height: 4px; border-radius: 9px; background: linear-gradient(to right, var(--focus-b) var(--v), rgb(var(--rule) / .16) var(--v)); }
+.slider::-webkit-slider-thumb { appearance: none; width: 18px; height: 18px; margin-top: -7px; border-radius: 50%; border: 0; background: var(--knob, #fff); box-shadow: 0 0 0 1px rgb(var(--rule) / .14), 0 1px 4px rgb(0 0 0 / .3); }
+.slider::-moz-range-thumb { width: 18px; height: 18px; border-radius: 50%; border: 0; background: var(--knob, #fff); box-shadow: 0 0 0 1px rgb(var(--rule) / .14), 0 1px 4px rgb(0 0 0 / .3); }

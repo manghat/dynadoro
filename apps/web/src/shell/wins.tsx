@@ -6,7 +6,7 @@ import { useShell } from "./shell";
 
 const still = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
 export function Wins() {
-  const s = useShell(), win = s.ui.use((u) => u.win), canvas = useRef<HTMLCanvasElement>(null), big = win?.kind === "plan" || win?.kind === "project";
+  const s = useShell(), win = s.ui.use((u) => u.win), sheet = s.ui.use((u) => !!u.sheet), canvas = useRef<HTMLCanvasElement>(null), big = win?.kind === "plan" || win?.kind === "project";
   useEffect(() => {
     if (!win) return;
     navigator.vibrate?.(big ? [14, 60, 14, 60, 28] : win.kind === "branch" ? [12, 50, 18] : 12);
@@ -19,7 +19,7 @@ export function Wins() {
   return (
     <div className="pointer-events-none fixed inset-0 z-80" aria-live="polite">
       {big ? <canvas ref={canvas} className="size-full" aria-hidden="true" /> : (
-        <div key={win.id} className="absolute inset-x-0 bottom-[calc(var(--bar-bottom)+18px)] flex justify-center px-4">
+        <div key={win.id} className={`absolute inset-x-0 flex justify-center px-4 ${sheet ? "top-[calc(var(--safe-t)+14px)]" : "bottom-[calc(var(--bar-bottom)+18px)]"}`}>
           <span className="flex animate-rise items-center gap-2.5 rounded-full bg-raised py-2 pr-4.5 pl-2 text-[14px] font-medium shadow-pop ring-1 ring-rest-a/35 phone:text-[16px]"><span className="grid size-6.5 animate-pop place-items-center rounded-full fill-rest text-on-accent"><Check size={15} strokeWidth={3} /></span>{words}</span>
         </div>
       )}
@@ -30,7 +30,7 @@ export function Wins() {
 function paper(c: HTMLCanvasElement) {
   const x = c.getContext("2d"); if (!x) return;
   const k = Math.min(2, devicePixelRatio || 1), W = innerWidth, H = innerHeight; c.width = W * k; c.height = H * k; x.scale(k, k);
-  const css = getComputedStyle(document.documentElement), ink = ["--focus-a", "--focus-b", "--break-a", "--over", "--text"].map((v) => css.getPropertyValue(v).trim());
+  const css = getComputedStyle(document.documentElement), ink = ["--focus-a", "--focus-b", "--break-a", "--tag"].map((v) => css.getPropertyValue(v).trim());
   const bits = Array.from({ length: W < 700 ? 70 : 120 }, (_, i) => { const a = -Math.PI / 2 + (Math.random() - .5) * 1.1, v = (.75 + Math.random() * .6) * Math.sqrt(H) * .62; return { x: W / 2 + (Math.random() - .5) * 80, y: H + 10, vx: Math.cos(a) * v * 1.5, vy: Math.sin(a) * v, w: 4 + Math.random() * 4, h: 9 + Math.random() * 8, r: Math.random() * 6, vr: (Math.random() - .5) * .24, f: Math.random() * 6, c: ink[i % ink.length]! }; });
   let raf = 0, last = performance.now(); const t0 = last;
   const frame = (t: number) => {

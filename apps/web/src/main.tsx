@@ -5,9 +5,10 @@ import { routeTree } from "./routeTree.gen";
 import { keepLook } from "./shell/look";
 import { createShell, ShellContext } from "./shell/shell";
 import { markSize } from "./shell/size";
-// Stand-ins until src/editor and src/platform are merged: swap these two lines.
+// Stand-ins until src/editor and src/platform are merged: swap these for theirs.
 import { StandinLedger as Ledger } from "./shell/standin/ledger";
 import { createPlatform } from "./shell/standin/platform";
+import "./shell/standin/tokens.css";
 
 async function open() {
   // A page sent as a link, or coming back from signing in. Out of the address first, so a reload doesn't do it twice.

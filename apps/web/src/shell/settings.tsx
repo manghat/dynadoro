@@ -2,20 +2,21 @@ import type { Settings, StarterTag } from "@dynadoro/core";
 import { Button, IconButton } from "@dynadoro/ui/components/button";
 import { Group, Row, Section, Segments, Slider, SwitchRow } from "@dynadoro/ui/components/settings";
 import { cn } from "@dynadoro/ui/lib/utils";
-import { ArrowUp, X } from "lucide-react";
+import { ArrowUp, ChevronLeft, X } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { FONTS, isTagName, TAG_COLORS } from "./look";
 import { keyFor } from "./keys";
 import { pageName } from "./places";
 import type { SettingsSection } from "./ports";
 import { useCore, useShell } from "./shell";
+import { useSize, useTouch } from "./size";
 
 const SECTIONS: [SettingsSection, string][] = [["timer", "Timer"], ["sound", "Sound"], ["look", "Appearance"], ["writing", "Writing"], ["pages", "Pages"], ["sync", "Sync"], ["device", "This device"]];
 const SOUNDS = [["bowl", "Bowl", "Low and slow"], ["kalimba", "Kalimba", "Bright and wooden"], ["glass", "Glass", "Clear and light"], ["tide", "Tide", "A soft swell"], ["off", "Off", "No sound"]] as const;
 const FIELD = "rounded-sm bg-transparent px-1.5 py-1 outline-none ring-1 ring-inset ring-transparent transition-shadow hover:ring-line focus:ring-focus-b/50";
 
 export function SettingsView({ section }: { section?: SettingsSection }) {
-  const s = useShell(), core = useCore(), set = core.state.settings, { SyncSettings, DeviceSettings } = s.platform, [reading, read] = useState<SettingsSection>(section ?? "timer"), jumped = useRef<string | undefined>(undefined);
+  const s = useShell(), core = useCore(), set = core.state.settings, { SyncSettings, DeviceSettings } = s.platform, [reading, read] = useState<SettingsSection>(section ?? "timer"), jumped = useRef<string | undefined>(undefined), phone = useSize() === "phone";
   const put = <K extends keyof Settings>(k: K) => (v: Settings[K]) => { s.set({ [k]: v } as Partial<Settings>); };
   const jump = (id: SettingsSection, smooth = true) => document.getElementById(`set-${id}`)?.scrollIntoView({ behavior: smooth ? "smooth" : "auto", block: "start" });
   useEffect(() => { if (section && jumped.current !== section) { jumped.current = section; requestAnimationFrame(() => jump(section, false)); } }, [section]);
@@ -28,8 +29,9 @@ export function SettingsView({ section }: { section?: SettingsSection }) {
   return (
     <div className="mx-auto w-full max-w-[720px] px-[clamp(16px,4vw,48px)] pt-3 pb-[calc(var(--bar-bottom)+35vh)] phone:px-4.5">
       <header className="flex items-center justify-between gap-4"><h1 className="text-[28px] leading-tight font-bold tracking-[-.028em] phone:text-[30px]">Settings</h1><Button title="Back to the page  Esc" onClick={s.closePlace}>Done</Button></header>
-      <nav aria-label="Settings sections" className="no-bar sticky top-(--bar-top) z-10 -mx-2 mt-1 flex gap-0.5 overflow-x-auto border-b border-line bg-page px-1 py-2">
-        {SECTIONS.map(([id, name]) => <button key={id} id={`nav-${id}`} type="button" aria-current={reading === id ? "true" : undefined} onClick={() => jump(id)} className="shrink-0 rounded-full px-3 py-1.5 text-[13px] font-medium text-muted transition-colors hover:text-ink aria-[current]:bg-panel-hi aria-[current]:text-ink touch:h-11 touch:px-4 touch:text-[15px]">{name}</button>)}
+      <nav aria-label="Settings sections" className="sticky top-(--bar-top) z-10 -mx-2 mt-1 flex items-center border-b border-line bg-page py-2">
+        {phone && <IconButton label="Back to the page" onClick={s.closePlace}><ChevronLeft size={22} /></IconButton>}<div className="no-bar flex min-w-0 flex-1 gap-0.5 overflow-x-auto px-1">
+        {SECTIONS.map(([id, name]) => <button key={id} id={`nav-${id}`} type="button" aria-current={reading === id ? "true" : undefined} onClick={() => jump(id)} className="shrink-0 rounded-full px-3 py-1.5 text-[13px] font-medium text-muted transition-colors hover:text-ink aria-[current]:bg-panel-hi aria-[current]:text-ink touch:h-11 touch:px-4 touch:text-[15px]">{name}</button>)}</div>
       </nav>
       <div className="[&>section]:scroll-mt-10">
         <Section id="set-timer" title="Timer" sub="How long blocks run, and what happens between them.">
@@ -53,7 +55,7 @@ export function SettingsView({ section }: { section?: SettingsSection }) {
           </Group>
         </Section>
         <Section id="set-look" title="Appearance" sub="The colours, and the type your plans are written in.">
-          <Pick label="Typeface" value={set.font as "mono"} options={FONTS.map((f) => [f.id, <><b className="truncate text-[16px]" style={{ fontFamily: f.stack, fontWeight: set.edWeight, fontVariationSettings: `"ROND" ${set.alloRound}` }}>Write the copy - 45</b><span className="text-[12px] text-muted phone:text-[13px]">{f.name} · {f.sub}</span></>])} onChange={put("font")} className="grid-cols-3 phone:grid-cols-1" />
+          <Pick label="Typeface" value={set.font as "mono"} options={FONTS.map((f) => [f.id, <><b className="truncate text-[16px]" style={{ fontFamily: f.stack, fontWeight: set.edWeight, fontVariationSettings: `"ROND" ${set.alloRound}` }}>Write copy - 45</b><span className="text-[12px] text-muted phone:text-[13px]">{f.name} · {f.sub}</span></>])} onChange={put("font")} className="grid-cols-3 phone:grid-cols-1" />
           <Group>
             <Row name="Theme"><Segments label="Theme" value={set.theme} options={[["system", "System"], ["light", "Light"], ["dark", "Dark"]]} onChange={put("theme")} /></Row>
             <Row name="Cursor"><Segments label="Cursor" value={set.caret} options={[["block", "Block"], ["hollow", "Hollow"], ["bar", "Bar"], ["underline", "Underline"]]} onChange={put("caret")} /></Row>
@@ -102,11 +104,11 @@ function Kept({ value, label, keep, className, placeholder }: { value: string; l
   return <input key={`${value}:${bad}`} defaultValue={value} aria-label={label} placeholder={placeholder} spellCheck={false} autoComplete="off" autoCapitalize="off" className={cn(FIELD, !!bad && "animate-shake", className)} onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); if (e.key === "Escape") { e.preventDefault(); e.currentTarget.value = value; e.currentTarget.blur(); } }} onBlur={(e) => { const v = e.target.value.trim(); if (v !== value && !keep(v)) setBad((n) => n + 1); }} />;
 }
 function Lists() {
-  const s = useShell(), core = useCore(), list = core.state.settings.planFor, put = (planFor: typeof list) => s.set({ planFor }), docs = core.state.docs;
+  const s = useShell(), core = useCore(), touch = useTouch(), list = core.state.settings.planFor, put = (planFor: typeof list) => s.set({ planFor }), docs = core.state.docs;
   const of = (x: { name: string; id?: string }) => docs.find((d) => d.id === x.id) ?? docs.find((d) => d.kind === "plan" && pageName(d).toLowerCase() === x.name.toLowerCase());
   const spare = docs.filter((d) => d.kind === "plan" && !list.some((x) => of(x) === d));
   return <>
-    <Cap sub={`Where ${keyFor("planFor")} sends a line`}>Plan for</Cap>
+    <Cap sub={touch ? "Where a step can be sent" : `Where ${keyFor("planFor")} sends a step`}>Plan for</Cap>
     <Group>
       {list.map((x, i) => <div key={`${x.id}:${x.name}`} className="flex items-center gap-1 py-1.5">
         <Kept label="List name" value={x.name} className="min-w-0 flex-1 font-medium" keep={(v) => { const d = of(x); if (!v || docs.some((p) => p !== d && pageName(p).toLowerCase() === v.toLowerCase())) return false; if (d) core.dispatch({ do: "rename", docId: d.id, name: v }); put(list.map((y, j) => (j === i ? { ...y, name: v } : y))); return true; }} />

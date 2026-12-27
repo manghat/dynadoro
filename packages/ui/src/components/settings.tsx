@@ -1,6 +1,6 @@
 import { Switch as BaseSwitch } from "@base-ui/react/switch";
 import { cn } from "@dynadoro/ui/lib/utils";
-import { useId, type ReactNode } from "react";
+import { useId, type CSSProperties, type ReactNode } from "react";
 
 /** Rows that belong together. One surface, hairlines between, no cards inside cards. */
 export function Group({ children, className }: { children: ReactNode; className?: string }) {
@@ -45,7 +45,7 @@ export function Segments<T extends string>({ label, value, options, onChange, cl
 }
 export function Slider({ id, value, min, max, step = 1, onChange, onDone, label }: { id?: string; value: number; min: number; max: number; step?: number; onChange(v: number): void; onDone?(): void; label: string }) {
   return <input id={id} aria-label={label} type="range" value={value} min={min} max={max} step={step} onChange={(e) => onChange(+e.target.value)} onPointerUp={onDone} onKeyUp={onDone}
-    className="h-6 w-42 accent-(--focus-b) touch:h-11 phone:w-full" />;
+    style={{ "--v": `${((value - min) / (max - min)) * 100}%` } as CSSProperties} className="slider h-6 w-42 touch:h-11 phone:w-full" />;
 }
 export function Section({ id, title, sub, children }: { id: string; title: string; sub: string; children: ReactNode }) {
   return (

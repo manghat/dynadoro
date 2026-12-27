@@ -80,7 +80,7 @@ function Head({ doc, phone }: { doc: Doc; phone: boolean }) {
         {phone ? <IconButton label="This page" onClick={() => s.ui.set({ sheet: "page" })} className="-mr-2.5"><Ellipsis size={22} /></IconButton> : <PageMenus doc={doc} />}
       </div>
       <p className="flex min-h-7 flex-wrap items-center gap-x-3 gap-y-2 text-[13px] text-muted nums phone:text-[15px]">
-        {p.headline ? <span><b className="font-semibold text-ink-2">{p.headline}</b>{p.doneBy && ` · done by ${p.doneBy}${p.running ? "" : " if you start now"}`}</span> : <span>{p.done ? "All done" : doc.kind === "plan" ? "A plan. Numbers are minutes" : "A project. Numbers are pomodoros"}</span>}
+        {p.headline ? <span><b className="font-semibold text-ink-2">{p.headline}</b>{p.doneBy && ` · done by ${p.doneBy}${p.running || phone ? "" : " if you start now"}`}</span> : <span>{p.done ? "All done" : doc.kind === "plan" ? "A plan. Numbers are minutes" : "A project. Numbers are pomodoros"}</span>}
         {!phone && p.canStart && !here && <Button look="soft" size="pill" title="Starts from the line the caret is on" onPointerDown={(e) => e.preventDefault()} onClick={s.start}><Play size={10} fill="currentColor" strokeWidth={0} />{p.startLabel}<Kbd className="ml-0.5 bg-tint/8 px-1 py-0.5 text-[10px] text-current ring-0">{keyFor("start")}</Kbd></Button>}
       </p>
     </header>
@@ -107,7 +107,7 @@ function PageMenus({ doc }: { doc: Doc }) {
   const s = useShell(), on = s.platform.live.shared(doc.id);
   return <>
     <Menu label="Share" trigger={<IconButton label={on ? "Shared: changes go both ways" : "Share this page"} className={on ? "text-focus-ink" : ""}><Share size={17} strokeWidth={1.8} /></IconButton>}><ShareItems doc={doc} item={MenuItem} /></Menu>
-    <Menu label="This page" trigger={<IconButton label="More for this page"><Ellipsis size={18} /></IconButton>}><PageItems doc={doc} item={MenuItem} /><MenuLine /><MenuItem name="Send a line to a list" keys={keyFor("planFor")} sub="Put the caret on it first" onPick={() => command(s, "planFor")} /></Menu>
+    <Menu label="This page" trigger={<IconButton label="More for this page"><Ellipsis size={18} /></IconButton>}><MenuItem name="Plan a line for…" keys={keyFor("planFor")} sub="Today, Tomorrow or Someday" onPick={() => command(s, "planFor")} /><MenuLine /><PageItems doc={doc} item={MenuItem} /></Menu>
   </>;
 }
 function ZoomHead({ doc, z }: { doc: Doc; z: { title: string; summary: string; crumbs: { title: string; key: string | null }[] } }) {
