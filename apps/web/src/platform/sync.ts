@@ -1,0 +1,165 @@
+// Account sync and live links: what `syncHost` and the code around it do in web/app.js, on the core. The engine and
+// the merge rules are the shipped ones (packages/sync). Off until you sign in or make a link.
+import type { AppState, Core, Doc } from "@dynadoro/core";
+import { createWire, Merge, Sync, type SyncAccount, type SyncClient, type SyncHost } from "@dynadoro/sync";
+import type { Keeper } from "@/state/keeper";
+import { live, type Live } from "@/state/live";
+import type { Store } from "@/state/store";
+import type { Tabs } from "@/state/tabs";
+
+type Json = Record<string, unknown>;
+/** These belong to one machine or one window, so they don't follow you (web/app.js LOCAL_SETTINGS). */
+const LOCAL = new Set(["pal", "popStyle", "barStyle", "barTitle", "autoUpdate", "sideHidden", "zoom"]);
+const SETTLE_MS = 900, EVERY_MS = 4000, HIDDEN_TURNS = 8;
+const copy = <T,>(v: T): T => (v === undefined ? v : (JSON.parse(JSON.stringify(v)) as T));
+
+export interface SyncView {
+  /** The server that sent this page can sync. */
+  available: boolean; account: SyncAccount | null; locked: boolean; busy: boolean;
+  at: number; error: string; server: string; links: string[];
+  /** A sign-in was started here and hasn't come back. */
+  waiting: boolean;
+}
+export interface SyncParts {
+  core: Core; keeper: Keeper; tabs: Tabs; store: Store;
+  say(text: string, ms?: number): void;
+  isSample(d: Doc): boolean;
+  /** Text arrived over a live link: progress and folds follow reworded lines. */
+  carryKeys?(state: AppState, d: Doc, before: string, after: string): void;
+  fetch?: typeof fetch; origin?: string;
+}
+export interface SyncControl {
+  readonly view: Live<SyncView>;
+  readonly client: SyncClient;
+  /** Another of your devices is the one you're using: it rings, this one doesn't. */
+  quiet(): boolean;
+  round(): Promise<void>;
+  /** Run something that changes the session or a link: in the leading tab, and on disk when it resolves. */
+  act<T>(fn: (c: SyncClient) => Promise<T> | T): Promise<T>;
+  /** Another tab may have changed the session or links. */
+  reload(): void;
+  /** The server's address changed: ask it whether it can sync. */
+  recheck(): void;
+  start(): void; stop(): void;
+}
+
+const syncPage = (d: Doc): Json => copy({ kind: d.kind, name: d.name, text: d.text, progress: d.progress, took: d.took || {}, folded: d.folded, zoom: d.zoom || null, meta: d.meta, created: d.created });
+const pageFields = (p: Json): Partial<Doc> => copy({ kind: p.kind, name: p.name, text: p.text, progress: p.progress, took: p.took || {}, folded: p.folded, zoom: p.zoom, meta: p.meta, ...(p.created != null ? { created: p.created } : {}) }) as Partial<Doc>;
+const uid = () => Math.random().toString(36).slice(2, 10);
+const blank = (kind: unknown): Doc => ({ id: uid(), kind: kind === "project" ? "project" : "plan", name: "", text: "", progress: {}, took: {}, folded: {}, zoom: null, created: Date.now(), file: null, meta: [] });
+
+export function createSyncControl(o: SyncParts): SyncControl {
+  const { core, keeper, tabs } = o, origin = o.origin ?? location.origin;
+  let composing = false, held = false, timer: ReturnType<typeof setTimeout> | undefined, every: ReturnType<typeof setInterval> | undefined;
+  let chain: Promise<unknown> = Promise.resolve(), running = false, trouble = "", available = false;
+
+  const host: SyncHost = {
+    pages: () => Object.fromEntries(core.state.docs.map((d) => [d.id, syncPage(d)])),
+    order: () => core.state.docs.map((d) => d.id),
+    extras: () => ({
+      settings: copy(Object.fromEntries(Object.entries(core.state.settings).filter(([k]) => !LOCAL.has(k)))),
+      wins: copy(core.state.wins) as unknown as Json, pomoStreak: core.state.pomoStreak || 0, run: copy(core.state.run),
+    }),
+    apply(vault) {
+      const v = vault as { pages: Record<string, Json>; order: string[]; settings?: Json; wins?: AppState["wins"]; pomoStreak?: number; run?: { v: AppState["run"] } };
+      core.replace((s) => {
+        s.docs = v.order.map((id) => {
+          const p = v.pages[id]!, d = s.docs.find((x) => x.id === id);
+          if (!d) return { ...blank(p.kind), ...pageFields(p), id };
+          return Merge.same(syncPage(d), p) ? d : Object.assign(d, pageFields(p));
+        });
+        for (const [k, x] of Object.entries(v.settings ?? {})) if (!LOCAL.has(k)) s.settings[k] = copy(x);
+        if (v.wins) s.wins = copy(v.wins);
+        if (v.pomoStreak !== undefined) s.pomoStreak = v.pomoStreak;
+        if (v.run) s.run = copy(v.run.v) || null;
+      }, "sync");
+    },
+    page: (id) => { const d = core.doc(id); return d ? syncPage(d) : null; },
+    applyPage(id, p) {
+      core.replace((s) => {
+        const d = s.docs.find((x) => x.id === id); if (!d) return;
+        o.carryKeys?.(s, d, d.text, p.text as string);
+        d.text = p.text as string; d.name = p.name as string;
+      }, "sync");
+    },
+    addPage(p) {
+      const d = { ...blank(p.kind), name: p.name as string, text: p.text as string };
+      core.replace((s) => { s.docs.push(d); }, "sync");
+      return d.id;
+    },
+    untouched: (id) => { const d = core.doc(id); return !!d && !Object.keys(d.progress || {}).length && o.isSample(d); },
+    // Mid-composition or mid-drag, nothing is changed underneath you. Nor once another tab has taken over.
+    busy: () => composing || held || !tabs.leading(),
+    backup: () => { void o.store.set("backup-before-sync", copy(core.state)).catch(() => {}); },
+    changed: () => show(),
+    note: (text) => o.say(text, 7000),
+  };
+  const wire = createWire({
+    disk: {
+      get state() { return keeper.sync.state; }, set state(s) { keeper.sync.state = s; },
+      get sent() { return keeper.sync.sent; }, set sent(s) { keeper.sync.sent = s; },
+      changed: () => keeper.changed(), flush: () => keeper.flush(),
+    },
+    fetch: o.fetch ?? ((u, i) => fetch(u, i)), allowed: () => tabs.leading(),
+  });
+  const client = Sync.createSync({ host, server: origin, storage: wire.storage, fetch: wire.fetch });
+
+  const look = (): SyncView => {
+    const account = client.account(), st = client.status();
+    let waiting = false; try { waiting = !!(JSON.parse(keeper.sync.state ?? "{}") as Json).verifier; } catch { /* not signed in */ }
+    return { available, account: account && { ...account }, locked: !!account && !account.key, busy: running, at: st.at, error: trouble || st.error, server: client.server(), links: core.state.docs.map((d) => d.id).filter((id) => client.linked(id)), waiting };
+  };
+  const view = live<SyncView>(look());
+  const show = () => { const v = look(); if (!Merge.same(v, view.get())) view.set(v); };
+
+  /** One thing at a time: rounds, signing in, sharing. */
+  const queue = <T,>(fn: () => Promise<T>): Promise<T> => { const p = chain.then(fn, fn); chain = p.catch(() => {}); return p; };
+  let waitingRound = false;
+  function round(): Promise<void> {
+    if (!tabs.leading() || !client.active() || waitingRound) return Promise.resolve();
+    waitingRound = true;
+    return queue(async () => {
+      waitingRound = false; running = true;
+      try {
+        trouble = "";
+        if (await wire.settle()) client.reload();
+        await client.sync();
+      } catch { trouble = "offline"; }
+      finally { running = false; show(); }
+    });
+  }
+  const soon = () => { if (tabs.leading() && client.active()) { clearTimeout(timer); timer = setTimeout(() => void round(), SETTLE_MS); } };
+  const act: SyncControl["act"] = async (fn) => {
+    await tabs.lead();
+    return queue(async () => { try { return await fn(client); } finally { show(); await keeper.flush().catch(() => {}); } });
+  };
+
+  // A person moved the timer here: this device rings from now on, and its timer is the newest.
+  keeper.onRun(() => { if (tabs.leading()) client.touchedRun(); else void tabs.lead().then(() => client.touchedRun(), () => {}); });
+  const unsubscribe = core.subscribe((why) => { if (why !== "sync") soon(); });
+
+  const off = new AbortController(), on = (t: string, f: () => void, target: EventTarget = window) => target.addEventListener(t, f, { capture: true, signal: off.signal });
+  return {
+    view, client, round, act,
+    quiet: () => client.quiet(),
+    reload() { client.reload(); show(); },
+    recheck: () => { available = false; void check(); },
+    start() {
+      on("pointerdown", () => { held = true; });
+      for (const t of ["pointerup", "pointercancel", "blur"]) on(t, () => { held = false; });
+      on("compositionstart", () => { composing = true; }, document);
+      on("compositionend", () => { composing = false; }, document);
+      on("online", () => void round()); on("focus", () => void round());
+      let n = 0;
+      every = setInterval(() => { if (!document.hidden || ++n % HIDDEN_TURNS === 0) void round(); }, EVERY_MS);
+      void round();
+      void check();
+    },
+    stop() { off.abort(); clearInterval(every); clearTimeout(timer); unsubscribe(); },
+  };
+  /** The server that sent the page says whether it can sync; a plain static host can't. */
+  async function check() {
+    try { const r = await (o.fetch ?? fetch)(`${client.server()}/api/config`, { cache: "no-store" }); available = !!((await r.json()) as Json).dynadoro; } catch { /* offline: the next visit asks again */ }
+    show();
+  }
+}

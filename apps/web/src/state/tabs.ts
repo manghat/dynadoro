@@ -11,12 +11,12 @@ export interface Tabs {
   stepDown(): void;
   close(): void;
 }
-interface Host { onLead(): Promise<void>; onFollow(): void; onSaved(rev: number): void; claim(tab: string): Promise<void> }
+interface Host { /** Read what the last leader left. */ onLead(): Promise<void>; /** It's this tab's now. */ onLed(): void; onFollow(): void; onSaved(rev: number): void; claim(tab: string): Promise<void> }
 type Msg = { from: string; saved?: number; leads?: true };
 const LOCK = "dynadoro-lead";
 
-export function createTabs(host: Host, w: Window & typeof globalThis = window): Tabs {
-  const id = Math.random().toString(36).slice(2, 12), locks = w.navigator.locks as LockManager | undefined;
+export function createTabs(host: Host, id = Math.random().toString(36).slice(2, 12), w: Window & typeof globalThis = window): Tabs {
+  const locks = w.navigator.locks as LockManager | undefined;
   const channel = typeof BroadcastChannel === "function" ? new BroadcastChannel("dynadoro") : null;
   let leading = false, taking: Promise<void> | null = null, release: (() => void) | null = null, queue: AbortController | null = null, closed = false;
 
@@ -28,7 +28,7 @@ export function createTabs(host: Host, w: Window & typeof globalThis = window): 
   async function take(): Promise<void> {
     await host.claim(id);
     await host.onLead();
-    leading = true;
+    leading = true; host.onLed();
     channel?.postMessage({ from: id, leads: true } satisfies Msg);
   }
   /** Hold the lock until someone takes it. Resolves when this tab leads, not when it stops. */
