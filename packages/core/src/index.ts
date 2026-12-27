@@ -14,8 +14,10 @@ import { makeParse } from "./parse";
 import { makePlan } from "./plan";
 import { makeRollup } from "./rollup";
 import { makeRows } from "./rows";
+import { makeRunView } from "./run";
 import { blankDoc, migrateFrom, tidyKeys } from "./state";
 import { fmtClock } from "./text";
+import { makeTimer } from "./timer";
 import { makeTokens } from "./tokens";
 import { makeView } from "./view";
 import { makeWords } from "./words";
@@ -34,7 +36,7 @@ export function assemble(saved: unknown, host: CoreHost) {
     get run() { return this.S.run as LiveRun | null; },
     set run(r) { this.S.run = r as AppState["run"]; },
     askView: null, version: 0, host, now, uid,
-    commit(why = "local") { this.version++; if (depth) waiting = why; else watchers.forEach((fn) => fn(why)); },
+    commit(why = "local") { this.version++; if (!depth) watchers.forEach((fn) => fn(why)); else if (why !== "tick" || !waiting) waiting = why; /* the clock moving on never hides what a person did */ },
     cue(cue, manual) { host.cue?.(cue, manual); },
     runEdited() {},
   };
@@ -55,7 +57,9 @@ export function assemble(saved: unknown, host: CoreHost) {
   const rows = Object.assign(words, makeRows(words));
   const view = Object.assign(rows, makeView(rows));
   const tokens = Object.assign(view, makeTokens(view));
-  const c = Object.assign(tokens, makeCommands(tokens));
+  const timer = Object.assign(tokens, makeTimer(tokens));
+  const run = Object.assign(timer, makeRunView(timer));
+  const c = Object.assign(run, makeCommands(run));
   return Object.assign(c, { together, watchers });
 }
 export type Assembled = ReturnType<typeof assemble>;
@@ -67,18 +71,22 @@ export function createCore(saved: unknown, host: CoreHost): Core {
 
 export function coreOf(c: Assembled): Core {
   c.S.docs.forEach((d) => tidyKeys(c.S, d));
+  // Time that passed while nobody was looking is caught up on by the first tick(), once the app is listening.
+  if (c.run?.kind === "plan") c.syncRunFromDoc();
   const links = (doc: Parameters<Core["backlinks"]>[0]) => c.backlinks(doc).map((x) => ({ docId: x.doc.id, line: x.line.line }));
   return {
     get state() { return c.S; },
     get version() { return c.version; },
     subscribe(fn) { c.watchers.add(fn); return () => { c.watchers.delete(fn); }; },
     dispatch: (cmd) => c.together(() => c.dispatch(cmd)),
-    tick: () => c.together(() => { if (c.settled()) c.commit("tick"); }),
+    tick: () => c.together(() => { c.tick(); if (c.settled()) c.commit("tick"); }),
     replace: (change, why = "sync") => c.together(() => {
+      const editing = c.runEditPending();
       change(c.S);
       // Every page gone is a decision made elsewhere, not a first visit: one blank plan, and the settings stay.
       if (!c.S.docs.length) c.S.docs.push(blankDoc(c, "plan", "Today", ""));
       c.S = migrateFrom(c.S, c); c.S.docs.forEach((d) => tidyKeys(c.S, d));
+      c.followPage(!editing);
       c.commit(why);
     }),
     doc: (id) => c.docById(id) ?? null,
@@ -88,9 +96,9 @@ export function coreOf(c: Assembled): Core {
       return L;
     },
     tokens: c.tokens, rows: c.rows, view: c.view, marks: c.lineMarks, lists: c.lists, zoomTitle: c.zoomTitle, summary: c.summary,
-    run: () => null,
+    run: c.runView, ask: c.ask,
     clock: () => (c.isActive(c.run) ? { text: fmtClock(c.remainingMs()), remainingMs: c.remainingMs(), frac: c.fracDone() } : null),
-    timeline: () => [],
+    timeline: c.timeline,
     tags: () => {
       const used = c.tagIndex(), inUse = new Set(used.map(([t]) => t)), more = (t: string) => { const s = c.starterOf(t); return { color: s ? s.color : null, ...(s?.hint ? { hint: s.hint } : {}) }; };
       const spare = c.S.settings.tagStarters === false ? [] : c.starterTags().filter((s) => !inUse.has(s.name));

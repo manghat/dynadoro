@@ -1,6 +1,6 @@
 // What each line "means" right now: the parts of its answer, and how the line is drawn. Ported from "The run, on its line"
 // in web/app.js, which wrote the same things as HTML. Titles leave out key hints: the UI knows the keys that work here.
-import type { ActionPart, Command, Doc, LineKey, Row, RowPart, Tone } from "./types";
+import type { ActionPart, Ask, Command, Doc, LineKey, Row, RowPart, Tone } from "./types";
 import type { Base, LiveRun, LogEntry, PLine, RollNode, Task } from "./ctx";
 import type { Answers } from "./answers";
 import type { Clock } from "./clock";
@@ -21,7 +21,7 @@ const row = (parts: RowPart[], cls = "", band: Row["band"] = ""): Row => ({ part
 interface Host { kind: "break" | "won" | "pending" | "ready"; key?: LineKey | null; next?: Task | null }
 
 export function makeRows(c: Base & Parse & Rollup & Clock & Plan & Links & Answers & Pages & Words) {
-  const { parseLines, parse, rollup, planSchedule, answerQ, parentKey, timeParts, fmtTime, shownAt, stepEnd, isActive, segInfo, remainingMs, segTail, planSeg, subOf, pomosBefore, tookOf, askOpenOn, canMoreTime,
+  const { parseLines, parse, rollup, planSchedule, answerQ, parentKey, timeParts, fmtTime, shownAt, stepEnd, isActive, segInfo, remainingMs, segTail, planSeg, subOf, pomosBefore, tookOf, activeAsk, askOpenOn, canMoreTime,
     aboveRun, nextTask, projectTasks, isOpen, isTask, fmtU, fmtUWords, fracU, lastMinute, docById, docName, linkedStep, plannedSteps, stepId, runEyebrow, runSub, wonInfo } = c;
 
   // ─── The run ───
@@ -196,7 +196,8 @@ export function makeRows(c: Base & Parse & Rollup & Clock & Plan & Links & Answe
     else if (l.count == null) parts.push(playStep(doc, l, `Start ${fmtDur(Math.max(1, l.mins - d))} on this (${l.isBreak ? "a rest" : "a block, not a pomodoro"})`), dur(`${d ? `${fmtDur(d)}/` : ""}${fmtDur(l.mins)}`, l.isBreak));
     else parts.push(playStep(doc, l, "Start a pomodoro on this"), dur(`${d}/${l.count}`));
     const over = l.done || (l.count == null && l.isBreak);
-    return row(parts, (working ? "now" : complete ? (over ? "done" : "due") : "") + (asking ? " asking" : "") + (next ? " next" : "") + (working ? paused(r!) : ""),
+    // The shipped app doesn't mark a paused step in minutes as paused (its controls are); kept as it is.
+    return row(parts, (working ? "now" : complete ? (over ? "done" : "due") : "") + (asking ? " asking" : "") + (next ? " next" : "") + (working && l.count != null ? paused(r!) : ""),
       working ? (l.count == null && l.isBreak ? "now b" : "now") : asking ? "ask" : "");
   }
 
@@ -251,5 +252,11 @@ export function makeRows(c: Base & Parse & Rollup & Clock & Plan & Links & Answe
     planMarks(doc, L, out); liveMarks(doc, L, out);
     return out;
   }
-  return { rows, projHost };
+  /** The line the timer is asking about, wherever it is: its page may not be open, or the line may be off screen. */
+  function ask(): Ask | null {
+    const a = activeAsk(); if (!a) return null;
+    const p = askPill(a.doc, a.line as Task); if (p.k !== "ask") return null;
+    return { docId: a.doc.id, line: a.line.line, key: a.key, title: a.line.title, label: p.label, question: p.title || "", actions: p.actions };
+  }
+  return { rows, ask, projHost };
 }

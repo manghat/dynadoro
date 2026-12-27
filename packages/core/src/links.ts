@@ -13,7 +13,13 @@ interface Suggestion { insert: string; label: string; sub: string; t: string; st
 
 // [[Page]] opens a page, [[Page › Line]] opens that line (zoomed, like a Dynalist link), [[Line]] a line on the same
 // page. Names match ignoring case, tags and spacing. A link to nothing makes the page when you open it.
-export const norm = (s: string | null | undefined) => plainText(String(s || '')).replace(TAG_RE, '$1').toLowerCase().replace(/\s+/g, ' ').trim();
+// Finding a link compares it with every line, so each name is worked out once.
+const normMemo = new Map<string, string>();
+export function norm(name: string | null | undefined): string {
+  const s = String(name || ''); let had = normMemo.get(s);
+  if (had == null) { if (normMemo.size > 5000) normMemo.clear(); normMemo.set(s, (had = plainText(s).replace(TAG_RE, '$1').toLowerCase().replace(/\s+/g, ' ').trim())); }
+  return had;
+}
 const linkable = (l: PLine) => l.type !== 'blank' && l.type !== 'q' && !!l.title;
 // The starter tags from Settings → Tags, cleaned up (a hand-edited settings file can hold anything).
 const TAG_NAME_RE = /^\p{L}[\p{L}\p{N}_-]*(?:\/[\p{L}\p{N}_-]+)*$/u;
@@ -24,12 +30,12 @@ export type Links = ReturnType<typeof makeLinks>;
 export function makeLinks(c: Base & Parse & Rollup & Clock) {
   const { parseLines, docName, isOpen, stepLeft, isTask } = c;
   function findLine(d: Doc, segs: string[]): PLine | null {
-    const L = parseLines(d.text, d.kind);
+    const L = parseLines(d.text, d.kind), last = norm(segs[segs.length - 1]);
     let p = -1, hit: PLine | undefined;
-    for (const s of segs) { const under = p; hit = L.find((l) => l.parent === under && linkable(l) && norm(l.title) === norm(s)); if (!hit) break; p = hit.line; }
-    return hit || L.find((l) => linkable(l) && norm(l.title) === norm(segs[segs.length - 1])) || null;
+    for (const s of segs) { const under = p, want = norm(s); hit = L.find((l) => l.parent === under && linkable(l) && norm(l.title) === want); if (!hit) break; p = hit.line; }
+    return hit || L.find((l) => linkable(l) && norm(l.title) === last) || null;
   }
-  const pageNamed = (name: string) => c.S.docs.find((d) => norm(docName(d)) === norm(name));
+  const pageNamed = (name: string) => { const want = norm(name); return c.S.docs.find((d) => norm(docName(d)) === want); };
   function resolveLink(text: string, from?: Doc | null): Target | null {
     const segs = String(text).split(LINK_SEP_RE).map((s) => s.trim()).filter(Boolean);
     if (!segs.length) return null;
