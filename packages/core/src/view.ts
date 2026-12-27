@@ -46,7 +46,7 @@ export function hitRanges(text: string, terms: Term[]): [number, number][] {
 }
 
 export function makeView(c: Base & Parse & Rollup & Clock & Plan & Links) {
-  const { parseLines, scopeRange, doneBranches, litLines, docById, docName, rollup, projectTasks, projectStats, isOpen, isActive, runSnap, locate, tookOf, runTaskLine, planSnapshot, planSchedule, fmtTime, nextTask, pageFrac, wholeP, fmtU, fracU } = c;
+  const { parseLines, scopeRange, doneBranches, litLines, litFrom, docById, docName, rollup, projectTasks, projectStats, isOpen, isActive, runSnap, locate, tookOf, runTaskLine, planSnapshot, planSchedule, fmtTime, nextTask, pageFrac, wholeP, fmtU, fracU } = c;
 
   // ─── Search ───
   // The lines of a page that match: every word in the line or in a line it sits under, at least one in the line itself.
@@ -110,33 +110,35 @@ export function makeView(c: Base & Parse & Rollup & Clock & Plan & Links) {
   const settled = () => { if (c.now() < settleAt) return false; settleAt = Infinity; return true; };
 
   // Every line of the page, hidden or not, and the zoomed branch's range. There's never an empty page to type into: a
-  // filter that would leave nothing shows everything instead.
+  // search or hide done that would leave nothing shows everything instead.
   function view(d: Doc, opts: { search?: string; tag?: string } = {}) {
     const L = parseLines(d.text, d.kind), folded = d.folded || {}, hidden = L.map(() => true);
     let from = 0, to = L.length - 1, root: number | null = null;
     if (d.zoom) { const r = L.findIndex((l) => l.type !== 'blank' && l.key === d.zoom); if (r >= 0) { root = r; from = r + 1; to = L[r]!.end; } }
     const inside = (only: Set<number>) => [...only].some((i) => i >= from && i <= to);
+    const q = opts.search?.trim(), hits = q ? findHits(d, q) : [];
+    // Lines that show but step back. A search that finds nothing here leaves the whole page, dimmed.
+    const lit = q ? litFrom(L, hits) : opts.tag ? litLines(L, opts.tag) : null, dim = L.map((l) => !!lit && !lit.has(l.line));
     let only: Set<number> | null = null;
-    if (opts.search?.trim()) {
+    if (q) {
       only = new Set();
-      for (const l of findHits(d, opts.search.trim())) { only.add(l.line); for (let a = l.parent; a >= 0 && !only.has(a); a = L[a]!.parent) only.add(a); }
+      for (const l of hits) { only.add(l.line); for (let a = l.parent; a >= 0 && !only.has(a); a = L[a]!.parent) only.add(a); }
       if (!inside(only)) only = null;
     }
-    if (only) { for (const i of only) if (i >= from && i <= to) hidden[i] = false; return { from, to, root, hidden }; }
-    const lit = opts.tag ? litLines(L, opts.tag) : null, tag = lit && inside(lit) ? lit : null, hide = hideDoneLines(d);
+    if (only) { for (const i of only) if (i >= from && i <= to) hidden[i] = false; return { from, to, root, hidden, dim: L.map(() => false) }; }
+    const hide = hideDoneLines(d);
     const show = (leaveOut: Set<number> | null) => {
       let any = false;
       for (let i = from; i <= to; i++) {
         const l = L[i]!;
         if (leaveOut?.has(i)) { i = l.end; continue; }
-        if (tag && !tag.has(i)) continue;
         hidden[i] = false; if (l.type !== 'blank') any = true;
         if (l.kids && folded[l.key]) i = l.end;
       }
       return any;
     };
     if (!show(hide) && hide?.size) { hidden.fill(true); show(null); }
-    return { from, to, root, hidden };
+    return { from, to, root, hidden, dim };
   }
   function unhide(d: Doc, f: number): boolean {
     const L = parseLines(d.text, d.kind), l = L[f]; if (!l) return false;

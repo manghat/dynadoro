@@ -1,6 +1,6 @@
 // The way in: createCore, migrate, commands and what comes back untouched.
 import { expect, test } from "vitest";
-import { createCore, migrate, type AppState, type Command } from "../src/index";
+import { createCore, isSample, migrate, type AppState, type Command } from "../src/index";
 import { pageText, rng } from "./gen";
 import { loadOracle } from "./oracle";
 
@@ -68,4 +68,28 @@ test("a keystroke on a 340-line page: parse, rows and colours", () => {
     const mid = took.sort((a, b) => a - b)[30]!; console.log(`${kind}: ${mid.toFixed(1)} ms, slowest ${took[59]!.toFixed(1)}`);
     expect(mid).toBeLessThan(8);
   }
+});
+test("a sync that takes the last page leaves a blank plan and keeps everything else", () => {
+  const { core, go } = make("A - 1"); go({ do: "set", settings: { volume: 3 } });
+  core.replace((s) => { s.docs = []; s.later = { a: 1 }; });
+  expect(core.state.docs.map((d) => [d.kind, d.name, d.text])).toEqual([["plan", "Today", ""]]);
+  expect(core.state).toMatchObject({ settings: { volume: 3 }, later: { a: 1 }, current: core.state.docs[0]!.id });
+});
+test("text from a live link carries progress along and counts as sync, told once", () => {
+  const { core, docId, doc, go } = make("Copy - 3\nBuild - 2"); go({ do: "logPomodoro", docId, key: "copy", index: 1 });
+  const why: string[] = []; core.subscribe((w) => why.push(w));
+  core.replace(() => { go({ do: "text", docId, text: "Copy deck - 3\nBuild - 2" }); });
+  expect(doc().progress).toEqual({ "copy deck": 2 }); expect(why).toEqual(["sync"]);
+});
+test("only an untouched sample is a sample", () => {
+  const { core } = make("x"), [plan, project] = core.state.docs;
+  expect(core.state.docs.map(isSample)).toEqual([true, true, false]);
+  expect(isSample({ ...plan!, text: plan!.text + "x" })).toBe(false); expect(isSample({ ...project!, progress: { build: 1 } })).toBe(false);
+});
+test("a tag filter dims the other lines, a search hides them, and one that finds nothing dims the page", () => {
+  const { core, doc } = make("Launch\n  Copy #deep - 1\n    a note\n  Build - 1\nShip - 1"), none = [false, false, false, false, false];
+  expect(core.view(doc(), { tag: "deep" })).toMatchObject({ hidden: none, dim: [false, false, false, true, true] });
+  expect(core.view(doc(), { search: "copy" })).toMatchObject({ hidden: [false, false, true, true, true], dim: none });
+  expect(core.view(doc(), { search: "zebra" })).toMatchObject({ hidden: none, dim: [true, true, true, true, true] });
+  expect(core.view(doc()).dim).toEqual(none);
 });

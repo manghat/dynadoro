@@ -139,15 +139,15 @@ export interface Core {
   dispatch(cmd: Command): CommandResult;
   /** Move past every block whose time is up (safe after hours asleep). The app calls it on a timer, on focus and before reading `run()`. */
   tick(): void;
-  /** Swap in state from storage, another tab or sync. The caret is the editor's business (it follows lines itself). */
+  /** Swap in state from storage, another tab or sync. The caret is the editor's business (it follows lines itself). Progress isn't moved to reworded lines; where it should be (a live link's text), dispatch `text` inside `change`. */
   replace(change: (s: AppState) => void, why?: "sync"): void;
 
   doc(id: string): Doc | null;
   lines(doc: Doc): Line[];
   tokens(raw: string, kind: Kind, line?: Line): Token[];
   rows(doc: Doc): (Row | undefined)[];
-  /** Page lines hidden by folds, zoom, hide done, a tag filter or a search, and the zoomed branch's range. */
-  view(doc: Doc, opts?: { search?: string; tag?: string }): { from: number; to: number; root: number | null; hidden: boolean[] };
+  /** Page lines hidden by folds, zoom, hide done or a search, and the zoomed branch's range. `dim`: shown, but faded back: a tag filter's other lines, or the whole page when a search finds nothing on it. */
+  view(doc: Doc, opts?: { search?: string; tag?: string }): { from: number; to: number; root: number | null; hidden: boolean[]; dim: boolean[] };
   /** Classes for each page line's text: "ln-done", "ln-now" (with " b" on a break), "ln-quiet" (dimmed by focus mode). */
   marks(doc: Doc): string[];
   /** What "Plan for" offers for a line. */

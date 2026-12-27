@@ -14,7 +14,7 @@ import { makeParse } from "./parse";
 import { makePlan } from "./plan";
 import { makeRollup } from "./rollup";
 import { makeRows } from "./rows";
-import { migrateFrom, tidyKeys } from "./state";
+import { blankDoc, migrateFrom, tidyKeys } from "./state";
 import { fmtClock } from "./text";
 import { makeTokens } from "./tokens";
 import { makeView } from "./view";
@@ -76,6 +76,8 @@ export function coreOf(c: Assembled): Core {
     tick: () => c.together(() => { if (c.settled()) c.commit("tick"); }),
     replace: (change, why = "sync") => c.together(() => {
       change(c.S);
+      // Every page gone is a decision made elsewhere, not a first visit: one blank plan, and the settings stay.
+      if (!c.S.docs.length) c.S.docs.push(blankDoc(c, "plan", "Today", ""));
       c.S = migrateFrom(c.S, c); c.S.docs.forEach((d) => tidyKeys(c.S, d));
       c.commit(why);
     }),
@@ -105,6 +107,8 @@ export function coreOf(c: Assembled): Core {
     fromMarkdown(md, fileName) { const { tempo: _, id, ...page } = fromMarkdown(md, fileName); return id ? { ...page, id } : page; },
   };
 }
+
+export { isSample } from "./state";
 
 /** Older shapes to today's, exactly as the shipped app does it. */
 export function migrate(saved: unknown): AppState {

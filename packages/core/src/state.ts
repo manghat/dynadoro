@@ -41,6 +41,9 @@ Marketing and planning - 3
 ? left
 `;
 
+/** A shipped sample nobody has touched: it stays behind when a device joins an account. */
+export const isSample = (d: Doc): boolean => !Object.keys(d.progress || {}).length && ((d.name === "Today" && d.text === SAMPLE_PLAN) || (d.name === "Launch" && d.text === SAMPLE_PROJECT));
+
 /** Where new ids and times come from. */
 export interface Source { now(): number; uid(): string }
 export const blankDoc = (src: Source, kind: Kind, name = "", text = ""): Doc =>
