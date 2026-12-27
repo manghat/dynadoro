@@ -1,39 +1,26 @@
 import { IconButton } from "@dynadoro/ui/components/button";
-import { Menu, MenuItem, MenuLine, MenuSwitch } from "@dynadoro/ui/components/menu";
 import { cn } from "@dynadoro/ui/lib/utils";
 import { ChevronLeft, ChevronRight, Search, SlidersHorizontal } from "lucide-react";
-import { useEffect, useState, type ComponentType, type ReactNode } from "react";
+import { useEffect, type ReactNode } from "react";
 import { Clock } from "./clock";
 import { keyFor } from "./keys";
-import { hasMini, Mini } from "./mini";
+import { later, Once, Soon } from "./later";
+import { Mini } from "./mini";
 import { Notes } from "./notes";
-import { Sheets, ThumbBar } from "./phone";
+import { ThumbBar } from "./phone";
 import { counting } from "./run-card";
 import { useCore, useShell, useStatus } from "./shell";
 import { Sidebar, useCurrent } from "./sidebar";
 import { useKeyboard, useSize } from "./size";
-import { command, useKeys } from "./use-keys";
+import { useKeys } from "./use-keys";
 import { Wins } from "./wins";
 
-/** Something fetched after the page is up. Not React's `lazy`: that holds a new thing back for 300 ms even when its code
- *  has already arrived, and the letters typed after the first ⌘K went to the page instead. */
-function later(load: () => Promise<ComponentType>) {
-  let C: ComponentType | null = null, coming: Promise<void> | null = null;
-  return { get: () => C, fetch: () => (coming ??= load().then((c) => { C = c; }, () => { coming = null; })) };
-}
-const Palette = later(() => import("./palette").then((m) => m.Palette)), KeysDialog = later(() => import("./keys-dialog").then((m) => m.KeysDialog)), PlanFor = later(() => import("./plan-for").then((m) => m.PlanFor));
-/** Drawn from the first time it's asked for, then kept so it can close as well as open. */
-function Once({ when, of }: { when: boolean; of: ReturnType<typeof later> }) {
-  const [on, set] = useState(false), [, came] = useState(0), C = of.get();
-  useEffect(() => { if (when) { set(true); if (!of.get()) void of.fetch().then(() => came((n) => n + 1)); } }, [when, of]);
-  return C && (on || when) ? <C /> : null;
-}
-
+const Palette = later(() => import("./palette").then((m) => m.Palette)), KeysDialog = later(() => import("./keys-dialog").then((m) => m.KeysDialog)), PlanFor = later(() => import("./plan-for").then((m) => m.PlanFor)), Sheets = later(() => import("./sheets").then((m) => m.Sheets)), ViewMenu = later(() => import("./menus").then((m) => m.ViewMenu));
 export function Frame({ children }: { children: ReactNode }) {
   const s = useShell(), core = useCore(), size = useSize(), phone = size === "phone", rail = size === "tablet" || core.state.settings.sideHidden, away = useKeyboard(), u = s.ui.use((x) => x);
   useKeys();
   // Fetched once things are quiet, so they open at once and work offline.
-  useEffect(() => { const t = setTimeout(() => { for (const x of [Palette, KeysDialog, PlanFor]) void x.fetch(); }, 600); return () => clearTimeout(t); }, []);
+  useEffect(() => { const t = setTimeout(() => { for (const x of [Sheets, Palette, KeysDialog, PlanFor]) void x.fetch(); }, 600); return () => clearTimeout(t); }, []);
   // Text files dropped anywhere become pages. Everything else the page's own drag and drop deals with.
   useEffect(() => {
     const files = (e: DragEvent) => !!e.dataTransfer?.types.includes("Files");
@@ -62,9 +49,8 @@ export function Frame({ children }: { children: ReactNode }) {
       <Trouble /><main>{children}</main>
     </div>
     {phone && <ThumbBar away={away} />}
-    <Sheets phone={phone} />
     <Notes /><Wins /><Mini />
-    <Once when={u.palette} of={Palette} /><Once when={u.keys} of={KeysDialog} /><Once when={!!u.planFor} of={PlanFor} />
+    <Once when={!!u.sheet} of={Sheets} /><Once when={u.palette} of={Palette} /><Once when={u.keys} of={KeysDialog} /><Once when={!!u.planFor} of={PlanFor} />
   </>;
 }
 function TopBar() {
@@ -76,13 +62,7 @@ function TopBar() {
         <IconButton label={fwd ? `Forward to ${fwd}` : "Forward"} keys={keyFor("forward")} disabled={!fwd} onClick={s.forward}><ChevronRight size={19} /></IconButton>
         <div className="flex min-w-0 flex-1 justify-center px-2"><Chip /></div>
         <IconButton label={hidden ? "Find" : "Search"} keys={keyFor("find")} onClick={s.openFind}><Search size={18} strokeWidth={1.8} /></IconButton>
-        <Menu label="View" trigger={<IconButton label="View" className={set.hideDone || set.focusMode ? "text-focus-ink" : ""}><SlidersHorizontal size={18} strokeWidth={1.8} /></IconButton>}>
-          <MenuSwitch name="Hide done lines" sub="Checked lines leave the page" keys={keyFor("hideDone")} on={set.hideDone} onChange={(on) => s.run({ do: "hideDone", on })} />
-          <MenuSwitch name="Focus mode" sub="Dims all but the running step" keys={keyFor("focusMode")} on={set.focusMode} onChange={(on) => s.run({ do: "focusMode", on })} />
-          <MenuLine />
-          {hasMini() && <MenuItem name="Mini timer" sub="Floats above other windows" keys={keyFor("mini")} onPick={() => command(s, "mini")} />}
-          <MenuItem name="Go to anything" keys={keyFor("palette")} onPick={() => command(s, "palette")} /><MenuItem name="Keyboard shortcuts" keys={keyFor("keys")} onPick={() => command(s, "keys")} />
-        </Menu>
+        <Soon of={ViewMenu} now={(press) => <IconButton label="View" className={set.hideDone || set.focusMode ? "text-focus-ink" : ""} onClick={() => press("view")}><SlidersHorizontal size={18} strokeWidth={1.8} /></IconButton>} />
       </div>
     </header>
   );

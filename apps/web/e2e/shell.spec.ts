@@ -85,8 +85,8 @@ test("nothing scrolls sideways, and nothing is too small to touch", async ({ pag
     expect(small, at).toEqual([]);
   }
 });
-test("the run sheet flicks away", async ({ page }) => {
-  test.skip(!isPhone(page));
+test("the run sheet flicks away", async ({ page, browserName }) => {
+  test.skip(!isPhone(page) || browserName !== "chromium", "real touches need Chromium's own protocol");
   await page.getByRole("button", { name: /^Start/ }).click();
   await page.getByRole("button", { name: /Read this page/ }).click();
   const sheet = page.getByRole("dialog"); await expect(sheet).toBeVisible(); await page.waitForTimeout(400);
@@ -107,4 +107,11 @@ test("the keyboard gets everywhere", async ({ page }) => {
   await page.keyboard.press(`${mod}+,`); await expect(page.getByRole("heading", { name: "Settings" })).toBeVisible();
   await page.keyboard.press("Escape"); await expect(title(page)).toHaveValue("Launch");
   await page.keyboard.press(`${mod}+/`); await expect(page.getByRole("dialog", { name: "Keyboard shortcuts" })).toBeVisible();
+});
+
+test("a menu pressed before its code is here still opens", async ({ page }) => {
+  test.skip(isPhone(page));
+  await page.reload({ waitUntil: "commit" });
+  await page.getByRole("button", { name: "View" }).click();
+  await expect(page.getByRole("menuitemcheckbox", { name: /Hide done lines/ })).toBeVisible();
 });

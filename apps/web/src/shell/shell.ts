@@ -57,6 +57,8 @@ export function createShell(platform: Platform, Ledger: ComponentType<LedgerProp
     const was = left.get(now.key), p = place(), to = landing; landing = null;
     if (to && p.k === "page" && p.id === to.docId) return requestAnimationFrame(() => (to.caret === false ? ledger.current?.reveal(to.line, { glow: to.glow }) : ledger.current?.focusLine(to.line, { col: to.col, glow: to.glow })));
     scrollTo(0, was?.y ?? 0);
+    // Somewhere that isn't a page: a screen reader starts at its heading.
+    if (p.k !== "page" && (document.activeElement === document.body || !document.activeElement)) { const h = document.querySelector<HTMLElement>("main h1"); if (h) { h.tabIndex = -1; h.style.outline = "none"; h.focus({ preventScroll: true }); } }
     if (was?.focused && was.mark != null) requestAnimationFrame(() => { ledger.current?.restore(was.mark); scrollTo(0, was.y); });
   }
   const go = (to: string, o: { params?: object; search?: object; replace?: boolean; keep?: boolean } = {}) => {
@@ -136,7 +138,9 @@ export function createShell(platform: Platform, Ledger: ComponentType<LedgerProp
     const f = ui.get().find, d = page(); if (!f) return;
     const hit = land && d && f.q.trim() ? core.find(f.q, d.id)[f.i] : undefined;
     ui.set({ find: null });
-    if (hit) requestAnimationFrame(() => openPage(hit.docId, { line: hit.line, col: hit.ranges[0]?.[1], glow: true })); else if (land) ledger.current?.focus();
+    // Unless you've already gone somewhere else in that frame.
+    if (hit) requestAnimationFrame(() => { const p = place(); if (p.k === "page" && p.id === hit.docId) openPage(hit.docId, { line: hit.line, col: hit.ranges[0]?.[1], glow: true }); });
+    else if (land) ledger.current?.focus();
   }
 
   platform.attach({

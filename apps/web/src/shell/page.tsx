@@ -1,17 +1,18 @@
 import type { Doc } from "@dynadoro/core";
 import { Button, IconButton, Kbd } from "@dynadoro/ui/components/button";
-import { Menu, MenuItem, MenuLine } from "@dynadoro/ui/components/menu";
 import { cn } from "@dynadoro/ui/lib/utils";
 import { ArrowLeft, ChevronDown, ChevronUp, Ellipsis, Play, Search, Share, X } from "lucide-react";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef } from "react";
 import { Guide } from "./guide";
 import { keyFor } from "./keys";
+import { later, Soon } from "./later";
 import { LineButton } from "./line";
 import { pageName } from "./places";
 import { Actions } from "./run-card";
 import { useCore, useShell } from "./shell";
 import { useSize, useTouch } from "./size";
-import { command } from "./use-keys";
+
+const PageMenus = later(() => import("./menus").then((m) => m.PageMenus));
 
 export function PageView({ id, at, tag }: { id: string; at?: string; tag?: string }) {
   const s = useShell(), core = useCore(), phone = useSize() === "phone", touch = useTouch(), doc = core.doc(id), find = s.ui.use((u) => u.find);
@@ -77,7 +78,7 @@ function Head({ doc, phone }: { doc: Doc; phone: boolean }) {
         <input data-page-name aria-label="Page name" value={doc.name} maxLength={60} placeholder={doc.kind === "plan" ? "Untitled plan" : "Untitled project"} spellCheck={false} enterKeyHint="done"
           onChange={(e) => s.core.dispatch({ do: "rename", docId: doc.id, name: e.target.value })} onKeyDown={(e) => { if (e.key === "Enter" && !e.nativeEvent.isComposing) { e.preventDefault(); s.ledger.current?.focus("end"); } }}
           className="min-w-0 flex-1 truncate rounded-xs bg-transparent py-1 text-[28px] leading-tight font-bold tracking-[-.028em] outline-none placeholder:text-ghost phone:text-[30px]" />
-        {phone ? <IconButton label="This page" onClick={() => s.ui.set({ sheet: "page" })} className="-mr-2.5"><Ellipsis size={22} /></IconButton> : <PageMenus doc={doc} />}
+        {phone ? <IconButton label="This page" onClick={() => s.ui.set({ sheet: "page" })} className="-mr-2.5"><Ellipsis size={22} /></IconButton> : <Soon of={PageMenus} doc={doc} now={(press) => <><IconButton label="Share this page" onClick={() => press("share")}><Share size={17} strokeWidth={1.8} /></IconButton><IconButton label="More for this page" onClick={() => press("more")}><Ellipsis size={18} /></IconButton></>} />}
       </div>
       <p className="flex min-h-7 flex-wrap items-center gap-x-3 gap-y-2 text-[13px] text-muted nums phone:text-[15px]">
         {p.headline ? <span><b className="font-semibold text-ink-2">{p.headline}</b>{p.doneBy && ` · done by ${p.doneBy}${p.running || phone ? "" : " if you start now"}`}</span> : <span>{p.done ? "All done" : doc.kind === "plan" ? "A plan. Numbers are minutes" : "A project. Numbers are pomodoros"}</span>}
@@ -85,30 +86,6 @@ function Head({ doc, phone }: { doc: Doc; phone: boolean }) {
       </p>
     </header>
   );
-}
-export function ShareItems({ doc, item: Item }: { doc: Doc; item: typeof MenuItem }) {
-  const { platform } = useShell(), { live } = platform, on = live.shared(doc.id);
-  return <>
-    {on ? <><Item name="Copy live link" sub="This page is shared. Changes go both ways" onPick={() => void live.share(doc.id)} /><Item name="Stop sharing" sub="The link stops updating" onPick={() => void live.stop(doc.id)} /></>
-      : live.available && <Item name="Edit together" sub="A live link. Changes go both ways" onPick={() => void live.share(doc.id)} />}
-    <Item name="Send a copy" sub="They get their own. Later edits stay apart" onPick={() => void platform.sendCopy(doc.id)} />
-  </>;
-}
-export function PageItems({ doc, item: Item }: { doc: Doc; item: typeof MenuItem }) {
-  const s = useShell(), p = s.core.summary(doc), [sure, setSure] = useState(false), began = doc.kind === "plan" ? p.running : p.frac > 0;
-  return <>
-    <Item name={s.core.state.settings.guide ? "Hide how this works" : "How this works"} onPick={() => { const on = !s.core.state.settings.guide; s.set({ guide: on }); s.ui.set({ sheet: null }); if (on) setTimeout(() => document.getElementById("guide")?.scrollIntoView({ behavior: "smooth", block: "start" }), 60); }} />
-    <Item name="Export as Markdown" onPick={() => void s.platform.exportPages(doc.id)} />
-    {began && <Item stay={!sure} name={sure ? "Sure? Press again" : doc.kind === "plan" ? "Restart plan" : "Reset progress"} sub={doc.kind === "plan" ? "From the top" : "Logged pomodoros go back to none"} onPick={() => { if (!sure) return setSure(true); setSure(false); s.ui.set({ sheet: null }); s.run({ do: doc.kind === "plan" ? "restartPlan" : "resetPlan", docId: doc.id }); }} />}
-    <Item danger name="Delete page" onPick={() => { s.ui.set({ sheet: null }); s.deletePage(doc.id); }} />
-  </>;
-}
-function PageMenus({ doc }: { doc: Doc }) {
-  const s = useShell(), on = s.platform.live.shared(doc.id);
-  return <>
-    <Menu label="Share" trigger={<IconButton label={on ? "Shared: changes go both ways" : "Share this page"} className={on ? "text-focus-ink" : ""}><Share size={17} strokeWidth={1.8} /></IconButton>}><ShareItems doc={doc} item={MenuItem} /></Menu>
-    <Menu label="This page" trigger={<IconButton label="More for this page"><Ellipsis size={18} /></IconButton>}><MenuItem name="Plan a line for…" keys={keyFor("planFor")} sub="Today, Tomorrow or Someday" onPick={() => command(s, "planFor")} /><MenuLine /><PageItems doc={doc} item={MenuItem} /></Menu>
-  </>;
 }
 function ZoomHead({ doc, z }: { doc: Doc; z: { title: string; summary: string; crumbs: { title: string; key: string | null }[] } }) {
   const s = useShell(), phone = useSize() === "phone";
