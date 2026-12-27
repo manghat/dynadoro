@@ -4,7 +4,7 @@ Everything around the page is built and works, on the real core, timer included,
 
 ## To merge it
 - **Swap the stand-ins** in `apps/web/src/main.tsx`: import `Ledger` from `src/editor` and `createPlatform` from `src/platform`, then delete `src/shell/standin/` (its `tokens.css` is a copy of the editor's colours).
-- **`bun.lock` ** is the lead's to update in `web-next`: I removed four dependencies from `packages/ui`.
+- **`bun.lock`** is the lead's to update in `web-next`: I removed four dependencies from `packages/ui`.
 - `FIRST_PAGE` is in `src/shell/first-page.ts`. The platform writes it on a first visit.
 
 ## What's built
@@ -42,5 +42,5 @@ Everything around the page is built and works, on the real core, timer included,
 - The Import button, the offers, and scroll and caret with the real editor (the test uses the stand-in).
 
 ## Open questions
-1. `core.ask()` is said to work with no run, and the shell handles that, but nothing in the core sets `askView`: ending the timer drops the question. In the shipped app too, or missed in the port?
+1. With no run, the shipped app asks only after you tap a line's own "done?" chip (`askView`). The core has no command for that, so a question with no run can't happen yet and I couldn't test it. Is the chip's tap wanted, or are the answers beside it enough?
 2. If the budget is missed: `cn` (class merging) is 10 KB gzipped, and could go with some rewriting here.
