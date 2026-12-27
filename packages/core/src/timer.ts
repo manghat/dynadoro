@@ -511,7 +511,7 @@ export function makeTimer(c: Base & Parse & Rollup & Outline & Clock & Plan & Li
       segStart: c.now(), extra: (10 - items[i]!.mins) * 60000 });
     fired('focus', true); commit(); return true;
   }
-  function clearAsk() { if (c.run) c.run!.ask = null; c.askView = null; }
+  function clearAsk() { if (c.run) c.run.ask = null; }
   // Answer a line's "done?", whether or not the timer is asking about it right now. done checks it off (with the moment);
   // more plans one more pomodoro, or in a plan gives it 10 more minutes; later lets it be.
   function answerLine(docId: string, key: LineKey, act: 'done' | 'more' | 'later'): boolean {

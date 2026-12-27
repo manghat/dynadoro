@@ -28,7 +28,7 @@ function setUp(r: Rand) {
   }
   const settings = { pomo: 25, short: 5, long: 15, longEvery: r.pick([2, 4]), hideDone: false, focusMode: false, startNext: r.pick(["ask", "away", "auto", "auto"]), earlyFinish: r.pick(["won", "roll"]), autoBreak: r.chance(0.6), focusStart: r.pick(["last", "on", "off"]) };
   for (const S of [o.T.state(), c.S]) { S.docs = plain(docs); S.current = "x"; S.run = null; S.pomoStreak = 0; S.wins = { day: "", n: 0 }; Object.assign(S.settings, settings); }
-  c.askView = null; o.runTimers(-1); o.cues(); cues = [];
+  o.runTimers(-1); o.cues(); cues = [];
 }
 const texts = (S: any) => plain(S.docs.map((d: Doc) => [d.id, d.text, d.progress, d.took || {}, d.zoom]));
 const caught = <T>(fn: () => T): T | string => { try { return fn(); } catch { return "threw"; } };
