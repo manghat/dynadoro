@@ -10,6 +10,8 @@ export interface MergeApi {
   stable(v: unknown): string; same(a: unknown, b: unknown): boolean;
   followLine(from: string, to: string, line: number): number;
   mergeText(base: string, mine: string, theirs: string): string;
+  mergeMap(base: Json | undefined, mine: Json | undefined, theirs: Json | undefined): Json;
+  mergeVault(base: Json | null, mine: Json, theirs: Json | null): Json;
 }
 export interface SyncHost {
   pages(): Record<string, Json>; order(): string[]; extras(): { settings: Json; wins: Json; pomoStreak: number; run: unknown };
@@ -26,7 +28,8 @@ export interface SyncClient {
 }
 export interface SyncApi {
   createSync(o: { host: SyncHost; storage: { get(): string | null; set(s: string): void }; fetch: typeof fetch; server: string }): SyncClient;
-  readLink(code: string): { s: string; r: string; k: string } | null; toRecovery(key: string): string; fromRecovery(text: string): string | null;
+  readLink(code: string): { s: string; r: string; k: string } | null; open(key: string, data: string): Promise<unknown>; seal(key: string, value: unknown): Promise<string>;
+  toRecovery(key: string): string; fromRecovery(text: string): string | null;
 }
 // The files export through `module.exports` where there is one (bundlers, tests) and a global where there isn't.
 const from = <T>(file: unknown, name: string): T => {
@@ -36,3 +39,4 @@ const from = <T>(file: unknown, name: string): T => {
 };
 export const Merge: MergeApi = from<MergeApi>(mergeFile, "DynaMerge");
 export const Sync: SyncApi = from<SyncApi>(clientFile, "DynaSync");
+export { createWire, type Wire, type WireStorage } from "./wire";
