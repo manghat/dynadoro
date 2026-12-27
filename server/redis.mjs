@@ -12,6 +12,13 @@ export function redisStore(url, token, prefix = 'dyna') {
   const at = (kind, key) => `${prefix}:${kind}:${key}`;
   return {
     async get(kind, key) { const v = await cmd('GET', at(kind, key)); return v == null ? null : JSON.parse(v); },
+    // Just the version and last use of a blob, for "anything new?" checks: they come after `data`, so the record's
+    // tail has them. Read from the record itself, never a second key, so no writer can leave the two out of step.
+    // (Upstash bills a script as one command plus one per call in it, so a script wouldn't be cheaper.)
+    async peek(kind, key) {
+      const m = /"version":(\d+),(?:"owner":"[\w-]*",)?"used":(\d+)\}$/.exec((await cmd('GETRANGE', at(kind, key), -200, -1)) || '');
+      return m && { version: +m[1], used: +m[2] };
+    },
     // `ttl` (ms) lets Redis throw old records out by itself, so there's nothing to sweep.
     put: (kind, key, value, ttl) => cmd('SET', at(kind, key), JSON.stringify(value), ...(ttl ? ['PX', ttl] : [])),
     del: (kind, key) => cmd('DEL', at(kind, key)),
@@ -32,9 +39,10 @@ export function redisStore(url, token, prefix = 'dyna') {
     },
     // How many times `key` has been hit in the current window of `per` ms, counted across instances.
     async hit(key, per) {
-      const name = `${prefix}:hits:${key}`;
-      await cmd('SET', name, 0, 'NX', 'PX', per);
-      return cmd('INCR', name);
+      // The window is part of the name, so a count whose expiry never got set can't lock anyone out.
+      const name = `${prefix}:hits:${key}:${Math.floor(Date.now() / per)}`, n = await cmd('INCR', name);
+      if (n === 1) await cmd('PEXPIRE', name, per);
+      return n;
     },
   };
 }

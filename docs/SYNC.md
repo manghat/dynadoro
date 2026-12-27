@@ -42,6 +42,9 @@ Proposed, for the owner to confirm:
 ## Live links
 A link holds a room ID and a key after the `#`. It shares one page (text and ticks), never settings or the timer. Needs: stop sharing, expiry, size and rate limits. Anyone with the link can edit. The current "copy" link stays.
 
+## What a check costs
+A device asks "anything since version v?" far more often than it writes. On Redis, "no" takes 3 commands for an account (rate limit, session, the end of the vault's record) and 2 for a live link, plus one to set an expiry in each rate-limit window. The version is read from the record itself (`peek` in `server/redis.mjs`): it comes after `data`, so keep it, `owner` and `used` last, in that order. If they move, checks still work but read the whole blob again. No second key holds the version, so an older server writing the same record can't make a change look like none. Upstash bills a script as one command plus one per call inside it (checked Dec 2026), so scripts don't save anything here.
+
 ## Risks to settle first
 - **Two sync systems.** Mac pages sync through iCloud Drive today. The owner will drop that once our sync works (Dec 2026). Until then, treat a change that arrives twice as one change. When dropping it: back up, move pages to a local folder, and note that `~/Documents` itself syncs through iCloud if "Desktop & Documents Folders" is on. People with no account lose the Mac-to-Mac sync they get now.
 - **Losing writing.** Merge needs tests before it touches real pages, and a backup of `state.json` and the pages folder before first sync.
