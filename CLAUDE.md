@@ -17,6 +17,7 @@ New agent sessions are started as Rex tabs, each with a brief in `docs/handoff/N
 - `mac/make-sounds.mjs`: synthesises every sound into `web/sounds/`. `mac/make-icon.swift`: app icon.
 - `build.sh`: builds `dist/Dynadoro.app`; `--install` copies it to `~/Applications` and relaunches.
 - `web/sync/` and `server/`: live links and account sync, local-first (docs/SYNC.md). Run `node --test tests/sync.test.mjs`.
+- `apps/web`, `packages/`: the web app at /app/ (docs/WEBAPP.md). Bun workspaces. `web/` is still what the Mac app ships.
 - `site/`: the static launch page (`index.html`, `site.css`, `demo.js`). Its demo copies the parser rules from `app.js`; keep them in step.
 - `prototypes/`: throwaway design explorations (not shipped).
 
@@ -29,5 +30,5 @@ New agent sessions are started as Rex tabs, each with a brief in `docs/handoff/N
 - After JS edits run `node --check web/app.js`.
 - Don't screenshot the whole screen when testing the native app (it captures the owner's other windows); capture a window by id (`screencapture -l<id>`).
 - Releases are signed with `~/.config/tempo/update-signing.key` (`mac/update-key.swift`). Never regenerate or replace it, and don't change what installed copies depend on (docs/ARCHITECTURE.md "Updates").
-- Keep it dependency-free. No frameworks, no bundler.
+- Keep `web/` and `mac/` dependency-free: no frameworks, no bundler. The web app in `apps/` and `packages/` is the exception (docs/WEBAPP.md).
 - Copy: plain, warm, short. No exclamation marks, no emoji in UI chrome.

@@ -1,0 +1,36 @@
+{
+  "name": "dynadoro",
+  "private": true,
+  "workspaces": {
+    "packages": ["apps/*", "packages/*"],
+    "catalog": {
+      "typescript": "^6.0.3",
+      "@types/node": "^26.6.12",
+      "lucide-react": "^1.96.0",
+      "react": "^19.3.1",
+      "react-dom": "^19.3.1",
+      "@types/react": "^19.3.4",
+      "@types/react-dom": "^19.3.0",
+      "tailwindcss": "^4.3.5",
+      "vitest": "^5.1.2"
+    }
+  },
+  "scripts": {
+    "dev": "turbo run dev",
+    "build": "turbo run build",
+    "check-types": "turbo run check-types",
+    "test": "turbo run test",
+    "test:sync": "node --test tests/sync.test.mjs",
+    "e2e": "bun run --cwd apps/web e2e",
+    "lint": "oxlint apps packages"
+  },
+  "devDependencies": {
+    "@dynadoro/config": "workspace:*",
+    "@types/node": "catalog:",
+    "oxfmt": "^0.84.0",
+    "oxlint": "^1.99.0",
+    "turbo": "^2.11.17",
+    "typescript": "catalog:"
+  },
+  "packageManager": "bun@1.4.0"
+}

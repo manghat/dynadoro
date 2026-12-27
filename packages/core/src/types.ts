@@ -1,0 +1,161 @@
+// The shapes everything agrees on. The state shapes are the shipped app's (docs/ARCHITECTURE.md "State", v4): they sync
+// with Macs already out there, so never rename, retype or drop a field here. Unknown fields must survive a round trip.
+
+export type Kind = "plan" | "project";
+export type Unit = "m" | "h" | "p";
+export type LineKey = string;
+
+export interface Took { mins: number; planned: number; [more: string]: unknown }
+export interface Doc {
+  id: string; kind: Kind; name: string; text: string;
+  progress: Record<LineKey, number>;
+  took: Record<LineKey, Took>;
+  folded: Record<LineKey, boolean>;
+  zoom: LineKey | null;
+  created: number | null; updated?: number;
+  file: string | null; meta: string[];
+}
+export interface StarterTag { name: string; hint: string; color: string }
+export interface PlanList { name: string; id?: string }
+export interface Settings {
+  pomo: number; short: number; long: number; longEvery: number; autoBreak: boolean;
+  sound: "bowl" | "kalimba" | "glass" | "tide" | "off"; ambience: "off" | "brown" | "rain" | "waves"; volume: number; warn: boolean;
+  font: string; edWeight: number; alloRound: number; caret: string; theme: "dark" | "light" | "system"; edSpacing: string; edTrack: number;
+  focusMode: boolean; focusStart: "last" | "on" | "off"; hideDone: boolean; sideHidden: boolean; guide: boolean;
+  startNext: "ask" | "away" | "auto"; earlyFinish: "won" | "roll";
+  planFor: PlanList[]; tags: StarterTag[]; tagStarters: boolean;
+  [more: string]: unknown;
+}
+export interface PomoSeg { mins: number; isBreak: boolean; long?: boolean; lead?: boolean }
+export interface PlanItem {
+  key: LineKey; title: string; note: string; mins: number; isBreak: boolean; line: number;
+  path?: string[]; ends?: string[]; count?: number | null; focus?: number; segs?: PomoSeg[]; lead?: number; [more: string]: unknown;
+}
+/** The running timer. Its full field list is in web/app.js; the engine owns it, the UI reads it through `RunView`. */
+export interface Run {
+  docId: string; kind: Kind; phase: "running" | "paused" | "ready" | "done";
+  segStart: number; pausedAt: number | null; extra: number; startedAt: number; scope?: LineKey | null;
+  items?: PlanItem[]; index?: number; curKey?: LineKey; finishedAt?: number;
+  isBreak?: boolean; long?: boolean; taskKey?: LineKey | null; lastKey?: LineKey | null; title?: string; note?: string;
+  [more: string]: unknown;
+}
+export interface AppState {
+  v: number; current: string; docs: Doc[]; settings: Settings; pomoStreak: number; run: Run | null;
+  wins: { day: string; n: number }; onDisk: boolean; folder: string | null; unsynced: string[]; [more: string]: unknown;
+}
+
+// ─── Parsing ───
+export interface Line {
+  type: "task" | "group" | "note" | "q" | "comment" | "blank" | "code" | (string & {});
+  line: number; raw: string; ind: number; parent: number; end: number; depth: number; kids: number;
+  key: LineKey; name: string; title: string; note?: string; path: string[]; tags: string[];
+  /** ✓ on this line itself / on it or a parent. */
+  own: boolean; done: boolean;
+  isBreak?: boolean; mins?: number; focus?: number; unit?: Unit; count?: number | null; budget?: number; q?: string;
+  [more: string]: unknown;
+}
+/** A coloured stretch of a page line: [from, to) in the raw text. `cls` names a token style (styles.css "tok-*"). */
+export interface Token { from: number; to: number; cls: string; href?: string; tag?: string; wiki?: string }
+
+// ─── What a line answers (the right-hand column) ───
+export type Tone = "time" | "dur" | "over" | "early" | "ok" | "due" | "wait" | "muted" | "question" | "hint";
+export type RowPart =
+  | { k: "text"; text: string; tone: Tone; rest?: boolean; title?: string }
+  | { k: "dots"; dots: ("on" | "off" | "over" | "under" | "cur")[]; /** set: tapping dot i logs or unlogs; `add` plans one more */ key?: LineKey; add?: boolean; title?: string }
+  | { k: "bar"; frac: number }
+  /** The live countdown. The UI ticks it from `core.clock()`; everything else here only changes when the run does. */
+  | { k: "clock"; prefix?: string; suffix?: string; rest?: boolean; title?: string }
+  /** The running block's controls. Pointer: slide out on hover or caret. Touch: see docs/WEBAPP.md "Phone". */
+  | { k: "controls"; paused: boolean; lastMinute: boolean; actions: ActionPart[] }
+  | { k: "ask"; key: LineKey; open: boolean; actions: ActionPart[] }
+  | ActionPart;
+export interface ActionPart { k: "action"; cmd: Command; label: string; icon?: "play" | "pause" | "skip" | "restart" | "check"; primary?: boolean; rest?: boolean; title?: string }
+export interface Row { parts: RowPart[]; cls: string; band?: "" | "now" | "now b" | "held" | "held b" | "ask" }
+
+/** Everything a button, a key or a gesture can ask for. One door in: `core.dispatch(cmd)`. */
+export type Command =
+  // timer
+  | { do: "start"; docId: string; line?: number | null } // line: where the caret is ("Starting where you are")
+  | { do: "startStep"; docId: string; key: LineKey }
+  | { do: "toggle" } | { do: "skip" } | { do: "restartBlock" } | { do: "add5" } | { do: "end" } | { do: "done" }
+  | { do: "restartPlan"; docId: string } | { do: "resetPlan"; docId: string }
+  | { do: "break" } | { do: "skipBreak" } | { do: "wonNext" } | { do: "wonBreak" } | { do: "breather" }
+  | { do: "answer"; docId: string; key: LineKey; with: "done" | "more" | "later" }
+  | { do: "focusMode"; on?: boolean }
+  // page
+  | { do: "text"; docId: string; text: string } // the editor's one way to change a page
+  | { do: "logPomodoro"; docId: string; key: LineKey; index: number }
+  | { do: "planOneMore"; docId: string; key: LineKey }
+  | { do: "check"; docId: string; lines: number[] }
+  | { do: "split"; docId: string; line: number; atEnd?: boolean } // result: { line } to put the caret on
+  | { do: "move"; docId: string; line: number; dir: -1 | 1 }
+  | { do: "drop"; docId: string; lines: number[]; at: number; depth: number }
+  | { do: "planFor"; docId: string; line: number; list: number }
+  | { do: "fold"; docId: string; key: LineKey; on?: boolean }
+  | { do: "zoom"; docId: string; key: LineKey | null }
+  | { do: "hideDone"; on?: boolean }
+  // pages
+  | { do: "select"; docId: string } | { do: "newDoc"; kind: Kind; name?: string; text?: string }
+  | { do: "rename"; docId: string; name: string } | { do: "delete"; docId: string } | { do: "undelete" }
+  | { do: "set"; settings: Partial<Settings> };
+export interface CommandResult { ok: boolean; /** say this to the person */ note?: string; docId?: string; line?: number; /** ask again to confirm (e.g. switching a running timer) */ confirm?: boolean }
+
+// ─── The run, for a card, a pill, a title or a notification ───
+export interface RunView {
+  docId: string; docName: string; phase: Run["phase"]; held: boolean; paused: boolean; isBreak: boolean; won: boolean; lastMinute: boolean;
+  eyebrow: string; title: string; path: string[]; note: string; /** page line it's on, or -1 */ line: number;
+  until: string; frac: number; remainingMs: number;
+  primary: ActionPart | null; secondary: ActionPart[]; next: string;
+  summary?: string; toast?: { text: string; action?: ActionPart; until: number } | null;
+}
+export type Cue = "focus" | "break" | "done" | "warn" | "win" | "held";
+export interface TimelineEntry { startAt: number; endAt: number; title: string; isBreak: boolean; cue: string; fx?: string | null; nTitle: string; nBody: string }
+
+export interface PageSummary { docId: string; name: string; kind: Kind; sub: string; frac: number; running: boolean; done: boolean; canStart: boolean; startLabel: string; headline: string; doneBy: string }
+export interface Hit { docId: string; line: number; ranges: [number, number][] }
+
+/** What the outside world gives the core. No DOM, no storage, no timers inside core. */
+export interface CoreHost {
+  now(): number;
+  /** Mark of the last input anywhere on the page (for "Waits if I'm away"). */
+  lastActive?(): number;
+  uid?(): string;
+  locale?: string; timeZone?: string;
+  cue?(cue: Cue, manual: boolean): void;
+  /** A step was finished early or a branch/project/plan ended: the UI celebrates. */
+  celebrate?(what: { kind: "step" | "branch" | "project" | "plan"; docId: string; key?: LineKey; title?: string; nth?: number }): void;
+}
+
+export interface Core {
+  readonly state: AppState;
+  /** Bumped on every change; `subscribe` fires after each. Snapshots for React: read through selectors keyed on `version`. */
+  readonly version: number;
+  subscribe(fn: (why: "local" | "sync" | "tick") => void): () => void;
+  dispatch(cmd: Command): CommandResult;
+  /** Move past every block whose time is up (safe after hours asleep). The app calls it on a timer, on focus and before reading `run()`. */
+  tick(): void;
+  /** Swap in state from storage, another tab or sync. The caret is the editor's business (it follows lines itself). */
+  replace(change: (s: AppState) => void, why?: "sync"): void;
+
+  doc(id: string): Doc | null;
+  lines(doc: Doc): Line[];
+  tokens(raw: string, kind: Kind, line?: Line): Token[];
+  rows(doc: Doc): (Row | undefined)[];
+  /** Page lines hidden by folds, zoom, hide done, a tag filter or a search, and the zoomed branch's range. */
+  view(doc: Doc, opts?: { search?: string; tag?: string }): { from: number; to: number; root: number | null; hidden: boolean[] };
+  zoomTitle(doc: Doc): { title: string; summary: string; crumbs: { title: string; key: LineKey | null }[] } | null;
+  summary(doc: Doc): PageSummary;
+  run(): RunView | null;
+  clock(): { text: string; remainingMs: number; frac: number } | null;
+  timeline(): TimelineEntry[];
+
+  tags(): { tag: string; count: number; color: string | null; hint?: string }[];
+  tagged(tag: string): { docId: string; lines: number[] }[];
+  suggest(raw: string, pos: number, docId: string): { from: number; to: number; items: { insert: string; label: string; hint?: string; color?: string }[] } | null;
+  resolve(link: string, from: Doc): { docId: string; line: number | null } | { url: string } | null;
+  backlinks(doc: Doc): { docId: string; line: number }[];
+  find(q: string, docId?: string): Hit[];
+
+  toMarkdown(doc: Doc): string;
+  fromMarkdown(md: string, fileName: string): Partial<Doc>;
+}

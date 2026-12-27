@@ -1,0 +1,59 @@
+# The web app
+
+The owner asked (Dec 2026) for a full web app: installable, synced, good on a phone, scaffolded with better-t-stack, and gave the go-ahead to rebuild its architecture. The bar: people should be delighted to use it and consider paying for it. This is the design. PRODUCT.md, OUTLINE.md, MODES.md and SYNC.md still decide how Dynadoro behaves; this decides how the web version is built and what a phone adds.
+
+## Shape
+
+```
+apps/web        React 19 + TanStack Router + Tailwind 4 + CodeMirror 6, a PWA, served at /app/
+packages/core   the parser, roll-up, answers and timer. TypeScript, no DOM, no clock of its own
+packages/sync   a typed door to web/sync/*.js (the shipped merge and client, loaded as they are)
+packages/ui     tokens and a few primitives (Base UI underneath)
+web/, mac/      the Mac app. Unchanged, still dependency-free
+server/, api/   the sync server. Same protocol; additions only
+```
+
+Bun workspaces and Turborepo. `bun install`, `bun run dev`, `bun run test`, `bun run check-types`, `bun run build`.
+
+## Decisions
+1. **The Mac app doesn't change.** `web/` stays vanilla. "No frameworks, no bundler" in CLAUDE.md is about `web/` and `mac/`; `apps/` and `packages/` are the exception the owner asked for.
+2. **No backend from the scaffold.** `server/server.mjs` is live, tested, self-hostable, end-to-end encrypted, and shipped Macs talk to it. better-auth, an ORM or tRPC would mean a second account system that can read what people write. So the scaffold is front end only.
+3. **The state shape is the contract.** A page, the settings and a running timer sync between this and the Mac app. Never rename, retype or drop a field.
+4. **The old app is the oracle.** `packages/core/test/oracle.ts` runs the shipped `web/app.js` headless. The port is right when it gives the same answers, on fixed cases and thousands of random pages and runs. Where they differ, the old app is right unless PRODUCT.md says otherwise.
+5. **CodeMirror 6 for the page.** The old editor cancels every `beforeinput`, which fights phone keyboards (autocorrect, swipe typing, dictation, Android composition). CodeMirror handles those, and the page is still plain text.
+6. **One door in.** Every button, key and gesture is a `Command` (`packages/core/src/types.ts`). UI never edits state itself.
+7. **Works offline, always.** No account, no network needed. Sync is an addition.
+
+## Rules
+- The contract is `packages/core/src/types.ts`. Need a change? Tell the lead; don't fork it.
+- New dependencies need a reason in your report. No animation library, no state library, no component kit beyond what's there. First load of the app: under 250 KB of JavaScript gzipped.
+- Copy: plain, warm, short. No exclamation marks, no emoji in UI chrome. Reuse the shipped wording where there is some.
+- The words-that-come-alive drawings (`web/fx.js`) are an Easter egg: not in this version, and never mentioned anywhere public.
+- Accessibility is part of done: keyboard for everything, visible focus, names on icon buttons, 44px touch targets, Reduce Motion, WCAG AA contrast in both themes.
+- Text a person wrote, or that arrives through a link, is never put into HTML as markup.
+
+## Look
+The same warm dark and paper themes: tokens come from `web/styles.css` (`:root`), JetBrains Mono for the page, system sans for the rest. Coral to amber is focus, mint is rest, gold is over. Red only for deleting. The page is the hero; chrome is quiet. Motion is physical and short (150 to 250 ms), and only transform and opacity.
+
+## Desktop
+As the shipped app: sidebar (folds to a rail), the page, answers right-aligned, the run on its line, a chip in the top bar when that line is out of sight. All the shipped keys that a browser lets us have; where the browser keeps one (⌘T, ⌘N, ⌘W, ⌘1-9 in some), offer an alternative and show the one that works. ⌘K opens a palette of pages, lines and commands. In browsers with Document Picture-in-Picture, a mini timer that floats above other windows.
+
+## Phone
+A phone has no hover, no ⌘ and no menu bar, so three things are its own:
+- **The thumb bar**, at the bottom: pages (left), the run or Start (middle, widest), new (right). It is the phone's menu bar, not the dock the owner removed: it doesn't exist on desktop. Tapping the run opens the **run sheet**: the menu bar panel's card at phone size (time, name, until, pause, +5, done, finish, end, what's next).
+- **The key row**, above the keyboard while typing: outdent, indent, ✓, a number stepper for the line, `-`, `?`, `#`, move up and down, done. It replaces the thumb bar while the keyboard is up, and follows it exactly.
+- **Gestures on a line**: swipe right checks it off, swipe left shows Start, Plan for, Open. Long-press lifts it to drag. Drag on a number turns it like a dial. Each also has a button or key row equivalent.
+
+The answer column never squeezes text: durations and progress stay on the right; start times sit under the duration in small type; a long `?` answer goes on its own line below. Shortcut hints never show on touch.
+
+## A phone that rings
+A closed web app can't run a timer. In order: notifications while it's open; a screen wake lock in focus mode (setting); and Web Push from the server for when it's closed (brief 24), with encrypted text the server can't read. Say plainly in Settings what works on this device now. On iPhone, notifications need the app on the Home Screen: explain that at the moment someone starts their first timer, once, not on arrival.
+
+## A second device in seconds
+Typing a 52-character recovery key on a phone is where people would give up. "Add a device" on a signed-in device shows a QR code with the key; the new device signs in with Google and scans it in the app. The code opens nothing by itself: it also takes the Google sign-in. Shown only on request, hidden after a minute. On iPhone the installed app and Safari keep separate storage, so scan inside the app; typing or pasting the key always works.
+
+## Coming from the old web app
+Same address, same origin. First run imports `tempo.v2` (pages, settings, a running timer) and `dynadoro.sync` (session, keys, last agreed version) together, checks what it wrote, and leaves the old keys as a backup. `#p=` page links, `#p=L…` live links and `#auth=` returns keep working. The new service worker lives at the old one's address, so returning visitors get the new app.
+
+## Not in this version
+Payments (hosting is what's sold, docs/SYNC.md; pricing is the owner's), Sign in with Apple, faces, menu bar styles, the pages folder.

@@ -1,0 +1,13 @@
+#!/bin/bash
+# Runs a heavy command (a browser, a full build) one at a time across every session on this Mac, which has 8 GB.
+#   tools/solo bunx playwright test
+lock=/tmp/dynadoro-solo.lock
+until mkdir "$lock" 2>/dev/null; do
+  pid=$(cat "$lock/pid" 2>/dev/null)
+  # Whoever held it is gone: free it.
+  if [ -n "$pid" ] && ! kill -0 "$pid" 2>/dev/null; then rm -f "$lock/pid"; rmdir "$lock" 2>/dev/null; fi
+  sleep 2
+done
+echo $$ > "$lock/pid"
+trap 'rm -f "$lock/pid"; rmdir "$lock"' EXIT
+"$@"

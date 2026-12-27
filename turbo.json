@@ -1,0 +1,12 @@
+{
+  "$schema": "https://turbo.build/schema.json",
+  "ui": "stream",
+  "tasks": {
+    "build": { "dependsOn": ["^build"], "outputs": ["dist/**"] },
+    "check-types": { "dependsOn": ["^check-types"] },
+    "test": {
+      "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/web/app.js", "$TURBO_ROOT$/web/index.html", "$TURBO_ROOT$/web/sync/**", "$TURBO_ROOT$/server/**"]
+    },
+    "dev": { "cache": false, "persistent": true }
+  }
+}
