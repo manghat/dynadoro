@@ -19,12 +19,14 @@
   --text: #f4eee6;
   --text-2: #c9c1b6;
   --muted: #a0988d;
-  --faint: #8c8479;
+  --faint: #958d82;
   --ghost: #57524c;
   --focus-a: #ff7657; --focus-b: #ffb35c;
   --break-a: #4fd8aa; --break-b: #58b9ff;
   --over: #ffcf5c;
   --focus-ink: var(--focus-b); --break-ink: var(--break-a);
+  /* The keyboard's focus outline: 3:1 against anything it sits on, so paper takes the darker ink. */
+  --ring: color-mix(in srgb, var(--focus-b) 75%, transparent);
   /* Channels for translucent fills: --ink tints surfaces, --rule draws strokes, --shade sinks fields, --shadow casts. */
   --ink: 255 246 232; --rule: 255 240 220;
   --shade: 0 0 0; --shade-k: 1; --shadow: 0 0 0; --shadow-k: 1;
@@ -69,7 +71,7 @@
   --focus-a: #ec6446; --focus-b: #f0973a;
   --break-a: #2fb487; --break-b: #3b93df;
   --over: #855a00;
-  --focus-ink: #9c5208; --break-ink: #14714f;
+  --focus-ink: #9c5208; --break-ink: #14714f; --ring: var(--focus-ink);
   --ink: 92 64 34; --rule: 92 64 34;
   --shade: 120 86 46; --shade-k: .2; --shadow: 80 52 24; --shadow-k: .4;
   --line: rgb(var(--rule) / .11); --line-hi: rgb(var(--rule) / .19);
@@ -101,7 +103,7 @@
   --color-panel: var(--panel); --color-panel-hi: var(--panel-hi); --color-tint: rgb(var(--ink)); --color-line: var(--line); --color-line-hi: var(--line-hi);
   --color-focus-a: var(--focus-a); --color-focus-b: var(--focus-b); --color-focus-ink: var(--focus-ink);
   --color-rest-a: var(--break-a); --color-rest-b: var(--break-b); --color-rest-ink: var(--break-ink);
-  --color-over: var(--over); --color-danger: var(--danger); --color-link: var(--link); --color-tag: var(--tag);
+  --color-over: var(--over); --color-danger: var(--danger); --color-link: var(--link); --color-tag: var(--tag); --color-ring: var(--ring);
   --color-on-accent: var(--on-accent); --color-knob: var(--knob); --color-scrim: var(--scrim);
   --font-sans: var(--sans); --font-round: var(--round); --font-mono: var(--mono); --font-page: var(--ed-font);
   --ease-out: var(--ease);
@@ -127,7 +129,7 @@
   [data-touch] input, [data-touch] textarea, [data-touch] select { font-size: max(16px, 1em); }
   ::selection { background: var(--select); }
   ::placeholder { color: var(--faint); opacity: 1; }
-  :focus-visible { outline: 2px solid color-mix(in srgb, var(--focus-b) 75%, transparent); outline-offset: 2px; }
+  :focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
   @media (display-mode: standalone) { html { overscroll-behavior-y: none; } }
 }
 @layer components {

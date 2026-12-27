@@ -36,7 +36,7 @@ export function Segments<T extends string>({ label, value, options, onChange, cl
   return (
     <div role="radiogroup" aria-label={label} className={cn("inline-flex max-w-full flex-wrap gap-0.5 rounded-md bg-tint/5 p-0.75 ring-1 ring-inset ring-line", className)}>
       {options.map(([id, text]) => (
-        <label key={id} className="relative inline-flex h-7 items-center justify-center rounded-sm px-2.75 text-[12.5px] font-medium whitespace-nowrap text-muted transition-colors hover:text-ink has-checked:bg-surface has-checked:text-ink has-checked:shadow-sm has-checked:ring-1 has-checked:ring-inset has-checked:ring-line-hi has-focus-visible:outline-2 has-focus-visible:outline-focus-b touch:h-11 touch:px-3.5 touch:text-[15px] light:has-checked:bg-surface">
+        <label key={id} className="relative inline-flex h-7 items-center justify-center rounded-sm px-2.75 text-[12.5px] font-medium whitespace-nowrap text-muted transition-colors hover:text-ink has-checked:bg-surface has-checked:text-ink has-checked:shadow-sm has-checked:ring-1 has-checked:ring-inset has-checked:ring-line-hi has-focus-visible:outline-2 has-focus-visible:outline-ring touch:h-11 touch:px-3.5 touch:text-[15px] light:has-checked:bg-surface">
           <input type="radio" name={name} checked={value === id} onChange={() => onChange(id)} className="absolute inset-0 m-0 size-full cursor-default opacity-0" />{text}
         </label>
       ))}
