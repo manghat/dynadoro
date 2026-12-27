@@ -29,7 +29,7 @@ function Item({ p, n, rail }: { p: PageSummary; n: number; rail: boolean }) {
       className="flex w-full items-center gap-3 rounded-md px-2.5 py-2 text-left text-ink-2 transition-colors hover:bg-panel aria-[current]:bg-panel-hi aria-[current]:text-ink aria-[current]:ring-1 aria-[current]:ring-inset aria-[current]:ring-line">
       {ring}
       <span className="flex min-w-0 flex-1 flex-col"><span className="truncate font-medium">{p.name}</span><span className="truncate text-[12px] text-muted nums">{p.sub}</span></span>
-      {counting && <Clock className="text-[12px] text-focus-ink" />}
+      {counting && <Clock className={cn("text-[12px]", run.isBreak || run.won ? "text-rest-ink" : "text-focus-ink")} />}
     </button>
   );
 }

@@ -2,7 +2,7 @@ import { IconButton } from "@dynadoro/ui/components/button";
 import { cn } from "@dynadoro/ui/lib/utils";
 import { ChevronLeft, ChevronRight, Search, SlidersHorizontal } from "lucide-react";
 import { useEffect, type ReactNode } from "react";
-import { AskChip } from "./ask";
+import { AskChip, useAskAway } from "./ask";
 import { Clock } from "./clock";
 import { keyFor } from "./keys";
 import { later, Once, Soon } from "./later";
@@ -70,12 +70,12 @@ function TopBar() {
 }
 /** The run, when its line isn't in front of you. */
 function Chip() {
-  const s = useShell(), core = useCore(), r = core.run(), here = useCurrent(), seen = s.ui.use((u) => u.runSeen), on = here.k === "page" && here.id === r?.docId;
+  const ask = useAskAway(), s = useShell(), core = useCore(), r = core.run(), here = useCurrent(), seen = s.ui.use((u) => u.runSeen), on = here.k === "page" && here.id === r?.docId;
   if (!r || r.phase === "done" || (on && seen)) return null;
   const rest = r.isBreak || r.won, live = counting(r);
   return (
     <button type="button" title={`Go to the running line  ${keyFor("show")}`} onClick={() => s.goToRun()} className="flex h-8 max-w-100 min-w-0 animate-rise items-center gap-2 rounded-full bg-raised pr-3.5 pl-3 text-[13px] text-ink-2 ring-1 ring-line-hi transition-colors hover:text-ink touch:h-11">
-      <span className={cn("size-1.75 shrink-0 rounded-full", rest ? "bg-rest-a" : "bg-focus-b", live && !r.paused && "animate-dot")} />{live && <Clock className={cn("font-semibold", rest ? "text-rest-ink" : "text-focus-ink")} />}<span className="truncate">{live ? r.title : `${r.title} is ready`}</span>{!on && <span className="max-w-32 shrink-0 truncate text-muted">{r.docName}</span>}
+      <span className={cn("size-1.75 shrink-0 rounded-full", rest ? "bg-rest-a" : "bg-focus-b", live && !r.paused && "animate-dot")} />{live && <Clock className={cn("font-semibold", rest ? "text-rest-ink" : "text-focus-ink")} />}<span className="truncate">{live ? r.title : `${r.title} is ready`}</span>{!on && !ask && <span className="max-w-32 shrink-0 truncate text-muted">{r.docName}</span>}
     </button>
   );
 }

@@ -14,7 +14,7 @@ export function AskCard({ mini, className }: { mini?: boolean; className?: strin
     <section aria-label="Is it done?" className={cn("flex flex-col items-center gap-1 rounded-xl bg-tint/4 text-center ring-1 ring-inset ring-line", mini ? "p-2.5" : "px-4 py-4", className)}>
       <h2 className={cn("max-w-full truncate font-semibold", mini ? "text-[13px]" : "text-[17px]")}>{a.title}</h2>
       {!mini && <p className="text-[14px] text-pretty text-muted">{a.question}</p>}
-      <div className={cn("flex flex-wrap justify-center gap-2", mini ? "pt-1" : "pt-2.5")}>{a.actions.map((x) => <Button key={x.label} size={mini ? "pill" : "lg"} look={x.primary ? "rest" : "soft"} title={x.title} onClick={() => s.run(x.cmd)} className={mini ? "" : "px-4"}>{x.label}</Button>)}</div>
+      <div className={cn("flex flex-wrap justify-center gap-2", mini ? "pt-1" : "pt-2.5")}>{a.actions.map((x) => <Button key={x.label} size={mini ? "pill" : "lg"} look={x.primary ? "rest" : "plain"} title={x.title} onClick={() => s.run(x.cmd)} className={mini ? "" : "px-4"}>{x.label}</Button>)}</div>
     </section>
   );
 }

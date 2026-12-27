@@ -54,7 +54,7 @@ export function RunExtras({ r }: { r: RunView }) {
   const s = useShell();
   return (
     <div className="flex flex-col gap-1 pt-3">
-      {r.next && counting(r) && <p className="truncate px-3 pb-2 text-center text-[15px] text-muted">{r.next}</p>}
+      {r.next && r.next !== r.eyebrow && counting(r) && <p className="truncate px-3 pb-2 text-center text-[15px] text-muted">{r.next}</p>}
       {counting(r) && <div className="grid grid-cols-3 gap-2">
         {([["Restart", RotateCcw, () => s.run({ do: "restartBlock" })], ["Finish block", SkipForward, () => s.run({ do: "skip" })]] as const).map(([label, Icon, run]) => <Button key={label} onClick={run} className="h-12 px-2"><Icon size={16} />{label}</Button>)}
         <Button onClick={s.end} className="h-12 px-2">End</Button>

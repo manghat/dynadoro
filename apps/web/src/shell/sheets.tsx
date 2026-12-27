@@ -46,7 +46,7 @@ function PagesSheet({ open, onClose }: { open: boolean; onClose(): void }) {
       {docs.filter((d) => d.kind === kind).map((d) => { const p = core.summary(d); return (
         <button key={d.id} type="button" aria-current={here.k === "page" && here.id === d.id ? "page" : undefined} onClick={() => s.openPage(d.id)} className="flex min-h-15 w-full items-center gap-3.5 rounded-lg px-2.5 py-2 text-left active:bg-panel-hi aria-[current]:bg-panel-hi">
           <Ring frac={p.frac} size={28} stroke={2.2} live={p.running} /><span className="flex min-w-0 flex-1 flex-col"><span className="truncate text-[17px] font-medium">{p.name}</span><span className="truncate text-[14px] text-muted nums">{p.sub}</span></span>
-          {p.running && run && counting(run) && <Clock className="text-[15px] font-medium text-focus-ink" />}
+          {p.running && run && counting(run) && <Clock className={cn("text-[15px] font-medium", run.isBreak || run.won ? "text-rest-ink" : "text-focus-ink")} />}
         </button>); })}
     </section>
   );
