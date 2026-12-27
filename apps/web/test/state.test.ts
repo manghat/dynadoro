@@ -6,7 +6,9 @@ import { loadOracle } from "../../../packages/core/test/oracle";
 import { createKeeper, finishLeft, type Keeper } from "../src/state/keeper";
 import { moveIn, OLD } from "../src/state/movein";
 import { mergePacks, pack, unpack } from "../src/state/pack";
-import { openStore, type Store } from "../src/state/store";
+import { memoryStore, openStore, type Store } from "../src/state/store";
+import { createTabs } from "../src/state/tabs";
+import { syncEvery } from "../src/platform/sync";
 import { createCore, migrate } from "./fake-core";
 
 class Notes { m = new Map<string, string>(); getItem(k: string) { return this.m.get(k) ?? null; } setItem(k: string, v: string) { this.m.set(k, v); (this as Record<string, unknown>)[k] = v; } removeItem(k: string) { this.m.delete(k); delete (this as Record<string, unknown>)[k]; } }
@@ -121,7 +123,7 @@ test("moving in brings pages, settings, a run in the middle and the session; twi
   expect(s).toEqual({ ...was, settings: was.settings });
   expect(s.run).toMatchObject({ phase: "running", index: 1 }); expect(first.stored!.sync.state).toBe(old.get(OLD.sync));
   const again = await moveIn(store, keys(old), migrate, "b");
-  expect(again).toEqual({ from: "here", stored: first.stored });
+  expect(again).toMatchObject({ from: "here", stored: first.stored! });
   expect(old).toEqual(before);
 });
 
@@ -138,4 +140,108 @@ test("what's written here stays when the old app's copy is seen again, and its l
 test("an old copy that can't be read is left alone", async () => {
   const store = await fresh();
   expect(await moveIn(store, keys(new Map([[OLD.state, "{oops"]])), migrate, "a")).toEqual({ stored: null, from: "nothing" });
+});
+
+// ─── What the lead's review found ───
+const session = (token: string) => JSON.stringify({ account: { server: "https://x", id: "1", token, email: "e", key: "k" }, links: {}, base: { pages: {} }, version: 3 });
+
+test("the page you're on was deleted in another tab: you land on one that exists", () => {
+  const s = migrate(null), [a, b] = s.docs as [typeof s.docs[0], typeof s.docs[0]]; s.current = b.id;
+  const base = pack(s, 0), mine = structuredClone(s), theirs = structuredClone(s);
+  mine.settings.volume = 5; theirs.docs = [theirs.docs[0]!]; theirs.current = a.id;
+  const out = unpack(mergePacks(base, pack(mine, 0), pack(theirs, 0)));
+  expect(out.docs.map((d) => d.id)).toEqual([a.id]); expect(out.current).toBe(a.id); expect(out.settings.volume).toBe(5);
+  // Each tab deleted what the other kept: one empty page, and the settings stay.
+  mine.docs = [mine.docs[1]!]; const none = unpack(mergePacks(base, pack(mine, 0), pack(theirs, 0)));
+  expect(none.docs).toHaveLength(1); expect(none.docs[0]!.text).toBe(""); expect(none.current).toBe(none.docs[0]!.id); expect(none.settings.volume).toBe(5);
+});
+
+test("an old session that turns up later comes over though another tab leads, and signing out here holds", async () => {
+  for (const store of [await fresh(), memoryStore()]) {
+    const a = await tab(store); await store.claim(a.id); a.write("written here"); await a.keeper.flush();
+    const old = oldApp(); old.set(OLD.sync, session("t1"));
+    const got = await moveIn(store, keys(old), migrate, "b");
+    expect(got.stored!.sync.state).toBe(session("t1")); expect((await store.read())!.sync.state).toBe(session("t1"));
+    expect(unpack(got.stored!.pack).docs.map((d) => d.text)).toEqual(expect.arrayContaining(["written here", "Write - 20\nbreak - 5\nEmail - 30"]));
+    // The tab that led hasn't seen it: its next sync write is refused and it's told so.
+    a.keeper.sync.state = "blank"; a.keeper.changed(); await a.keeper.flush();
+    expect(a.lost.n).toBe(1); expect((await store.read())!.sync.state).toBe(session("t1"));
+    // Signed out here; the old copy is still lying there, and stays there.
+    await store.claim("c"); const s = (await store.read())!;
+    await store.write({ rev: s.head.rev, tab: "c", base: s.pack, pack: s.pack, sync: { state: JSON.stringify({ account: null, links: {} }), sent: null } });
+    old.set(OLD.state, old.get(OLD.state)!.replace("Email", "Mail"));
+    expect((await moveIn(store, keys(old), migrate, "d")).stored!.sync.state).toBe(JSON.stringify({ account: null, links: {} }));
+  }
+});
+
+test("another tab saving right after the move is no error; a copy that reads back wrong leaves nothing behind", async () => {
+  const real = await fresh();
+  const racing: Store = { ...real, async write(w) { const r = await real.write(w); const s = (await real.read())!; await real.write({ rev: s.head.rev, tab: "x", base: s.pack, pack: { ...s.pack, pages: { ...s.pack.pages, z: s.pack.pages[Object.keys(s.pack.pages)[0]!]! } }, sync: null }); return r; } };
+  expect((await moveIn(racing, keys(oldApp()), migrate, "a")).from).toBe("old");
+  // A page the caller's base doesn't know about is on disk: the check sees it, and the whole write is undone.
+  const store = await fresh(), a = await tab(store); a.write("x"); await a.keeper.flush();
+  const s = (await store.read())!, base = { ...s.pack, pages: {} };
+  await expect(store.write({ rev: s.head.rev, tab: "m", base, pack: { ...s.pack, pages: {} }, sync: s.sync, moving: true, also: { moved: 1 } })).rejects.toThrow("read back");
+  expect(await store.read()).toEqual(s); expect(await store.get("moved")).toBeUndefined();
+});
+
+/** Web Locks, enough of them: one holder, a queue, and stealing. */
+function locks() {
+  type Held = { no(e: unknown): void; done: boolean }; let holder: Held | null = null; const line: (() => void)[] = [];
+  return { request(_n: string, o: LockOptions, fn: () => Promise<unknown>) {
+    return new Promise((ok, no) => {
+      const run = () => { const me: Held = (holder = { no, done: false }); const over = () => { me.done = true; if (holder === me) { holder = null; line.shift()?.(); } }; Promise.resolve().then(fn).then((v) => { over(); ok(v); }, (e) => { over(); no(e); }); };
+      if (o.steal) { holder?.no(new DOMException("stolen", "AbortError")); run(); }
+      else if (holder) { line.push(run); o.signal?.addEventListener("abort", () => { const i = line.indexOf(run); if (i >= 0) line.splice(i, 1); no(new DOMException("", "AbortError")); }); }
+      else run();
+    });
+  } };
+}
+const win = (l: unknown) => ({ navigator: { locks: l }, document: { hidden: false, addEventListener() {}, removeEventListener() {} }, addEventListener() {}, removeEventListener() {} }) as unknown as Window & typeof globalThis;
+
+for (const slow of ["claim", "onLead"] as const) test(`the lead is taken while ${slow} waits: one leader, and the disk agrees`, async () => {
+  const store = await fresh(), l = locks(); await store.write({ rev: 0, tab: "x", base: null, pack: pack(migrate(null), 0), sync: null });
+  let go = () => {}; const gate = new Promise<void>((ok) => { go = ok; }); let led = 0;
+  const host = (wait: boolean) => ({ onLead: () => (wait && slow === "onLead" ? gate : Promise.resolve()), onLed() { led++; }, onFollow() {}, onSaved() {}, claim: async (...a: Parameters<Store["claim"]>) => { if (wait && slow === "claim") await gate; return store.claim(...a); } });
+  const a = createTabs(host(true), "a", win(l)), b = createTabs(host(false), "b", win(l));
+  const first = a.lead().then(() => "led", () => "lost"); await nap(10); await b.lead(); go();
+  expect(await first).toBe("lost"); await nap(20);
+  expect([a.leading(), b.leading(), led]).toEqual([false, true, 1]); expect((await store.read())!.head.leader).toBe("b");
+  b.close(); await nap(20); // it was waiting in line
+  expect(a.leading()).toBe(true); expect((await store.read())!.head.leader).toBe("a");
+  a.close();
+});
+test("a claim that arrives late doesn't undo a newer one, unless the clock was set back", async () => {
+  for (const store of [await fresh(), memoryStore()]) {
+    const now = Date.now();
+    expect(await store.claim("new", now)).toBe(true); expect(await store.claim("late", now - 5)).toBe(false); expect(await store.claim("new2", now, () => false)).toBe(false);
+    expect(await store.claim("future", now + 9e6)).toBe(true); expect(await store.claim("after", now)).toBe(true);
+  }
+});
+
+test("a tab that slept doesn't bring back a timer someone ended", async () => {
+  const store = await fresh(), a = await tab(store); a.write("Write - 1\nEmail - 1");
+  a.core.dispatch({ do: "start", docId: a.core.state.docs[0]!.id }); await a.keeper.flush();
+  const b = await tab(store); expect(b.core.state.run?.phase).toBe("running");
+  await nap(5); a.core.dispatch({ do: "end" }); await a.keeper.flush();
+  // b wakes an hour later and its clock moves on before it has heard.
+  b.core.state.run!.segStart -= 36e5; b.core.tick(); expect(b.core.state.run?.phase).toBe("done");
+  await b.keeper.flush(); await a.keeper.refresh();
+  expect(b.core.state.run).toBeNull(); expect(a.core.state.run).toBeNull();
+});
+
+test("the browser cleared the disk under an open tab: its pages come back", async () => {
+  const idb = new IDBFactory() as unknown as globalThis.IDBFactory, store = await openStore("t", idb), a = await tab(store);
+  a.write("still here"); await a.keeper.flush(); a.core.dispatch({ do: "rename", docId: a.core.state.docs[0]!.id, name: "Mine" }); await a.keeper.flush();
+  const other = await openStore("other", idb), broken: Store = { ...other };
+  Object.assign(store, broken); await other.write({ rev: 0, tab: "n", base: null, pack: pack(migrate(null), 0), sync: null });
+  a.core.dispatch({ do: "set", settings: { volume: 9 } }); await a.keeper.flush();
+  expect(unpack((await other.read())!.pack).docs.map((d) => d.text)).toContain("still here");
+});
+
+test("how often it checks", () => {
+  const idle = { sinceChange: 1e6, visible: false, sharedPage: false, running: false, remainingMs: 9e5, rings: true };
+  const every = (o: Partial<typeof idle>) => syncEvery({ ...idle, ...o }) / 1000;
+  expect([every({}), every({ sinceChange: 5e4 }), every({ visible: true }), every({ running: true }), every({ visible: true, sharedPage: true }), every({ sharedPage: true })]).toEqual([120, 4, 30, 30, 4, 120]);
+  expect([every({ running: true, remainingMs: 4e4 }), every({ running: true, remainingMs: 4e4, rings: false })]).toEqual([4, 30]);
 });

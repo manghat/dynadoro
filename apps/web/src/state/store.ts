@@ -3,21 +3,24 @@
 // another tab wrote since, nothing is written and the caller merges first.
 import type { Pack } from "./pack";
 
-export interface Head { rev: number; /** The tab that keeps the clock and syncs. Only it may write sync state. */ leader: string | null }
+export interface Head { rev: number; /** The tab that keeps the clock and syncs. Only it may write sync state. */ leader: string | null; /** When it was given the lead. */ at?: number }
 export interface SyncState { state: string | null; sent: string | null }
 export interface Stored { head: Head; pack: Pack; sync: SyncState }
-export interface Write { rev: number; tab: string; base: Pack | null; pack: Pack; sync: SyncState | null; also?: Record<string, unknown> }
+export interface Write { rev: number; tab: string; base: Pack | null; pack: Pack; sync: SyncState | null; also?: Record<string, unknown>; /** Take the lead with this write, and undo all of it if it doesn't read back the same. */ moving?: boolean }
 export type Wrote = { ok: true; rev: number; led: boolean } | { ok: false };
 
 export interface Store {
   read(): Promise<Stored | null>;
   write(w: Write): Promise<Wrote>;
-  /** This tab leads from now on. */
-  claim(tab: string): Promise<void>;
+  /** This tab leads, given the lead at `at`. False (and nothing changes) if a later claim got here first, or if by the
+   * time the disk is ours `still` says the lead is gone. */
+  claim(tab: string, at?: number, still?: () => boolean): Promise<boolean>;
   get<T>(key: string): Promise<T | undefined>;
   set(key: string, value: unknown): Promise<void>;
 }
 
+/** A time ahead of the clock is from before the clock was set back: it settles nothing. */
+const outranked = (head: Head, at: number) => (head.at ?? 0) > at && head.at! <= Date.now();
 const wait = <T,>(r: IDBRequest<T>) => new Promise<T>((ok, no) => { r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); });
 
 export async function openStore(name = "dynadoro", idb: IDBFactory = indexedDB): Promise<Store> {
@@ -63,6 +66,7 @@ export async function openStore(name = "dynadoro", idb: IDBFactory = indexedDB):
     write: (w) => tx<Wrote>("readwrite", async (pages, kv) => {
       const head = ((await wait(kv.get("head"))) as Head | undefined) ?? { rev: 0, leader: null };
       if (head.rev !== w.rev) return { ok: false };
+      if (w.moving) { head.leader = w.tab; head.at = Date.now(); }
       const led = head.leader === w.tab, rev = head.rev + 1;
       for (const [id, s] of Object.entries(w.pack.pages)) if (w.base?.pages[id] !== s) pages.put(s, id);
       for (const id of Object.keys(w.base?.pages ?? {})) if (!(id in w.pack.pages)) pages.delete(id);
@@ -70,11 +74,18 @@ export async function openStore(name = "dynadoro", idb: IDBFactory = indexedDB):
       if (w.sync && led) { kv.put(w.sync.state, "sync"); kv.put(w.sync.sent, "sent"); }
       for (const [k, v] of Object.entries(w.also ?? {})) kv.put(v, k);
       kv.put({ ...head, rev } satisfies Head, "head");
+      if (w.moving) {
+        const [rest, state, ids, all] = await Promise.all([wait(kv.get("rest")), wait(kv.get("sync")), wait(pages.getAllKeys()), wait(pages.getAll())]);
+        const same = rest === w.pack.rest && (state ?? null) === (w.sync?.state ?? null) && ids.length === Object.keys(w.pack.pages).length && ids.every((id, i) => all[i] === w.pack.pages[String(id)]);
+        if (!same) throw new Error("the copy didn't read back the same");
+      }
       return { ok: true, rev, led };
     }),
-    claim: (tab) => tx("readwrite", async (_p, kv) => {
+    claim: (tab, at = Date.now(), still = () => true) => tx("readwrite", async (_p, kv) => {
       const head = ((await wait(kv.get("head"))) as Head | undefined) ?? { rev: 0, leader: null };
-      kv.put({ ...head, leader: tab }, "head");
+      if (!still() || outranked(head, at)) return false;
+      kv.put({ ...head, leader: tab, at } satisfies Head, "head");
+      return true;
     }),
     get: <T,>(key: string) => tx("readonly", (_p, kv) => wait(kv.get(key)) as Promise<T | undefined>),
     set: (key, value) => tx("readwrite", async (_p, kv) => { kv.put(value, key); }),
@@ -83,18 +94,23 @@ export async function openStore(name = "dynadoro", idb: IDBFactory = indexedDB):
 
 /** No database here (blocked, broken): the same thing in memory, so the app works and says it isn't keeping anything. */
 export function memoryStore(): Store {
-  let now: Stored | null = null, leader: string | null = null;
+  let now: Stored | null = null, leader: string | null = null, since = 0;
   const kv = new Map<string, unknown>();
   return {
     read: async () => now && structuredClone(now),
     async write(w) {
       if ((now?.head.rev ?? 0) !== w.rev) return { ok: false };
+      if (w.moving) { leader = w.tab; since = Date.now(); }
       const led = leader === w.tab, rev = w.rev + 1;
       now = { head: { rev, leader }, pack: structuredClone(w.pack), sync: w.sync && led ? { ...w.sync } : (now?.sync ?? { state: null, sent: null }) };
       for (const [k, v] of Object.entries(w.also ?? {})) kv.set(k, v);
       return { ok: true, rev, led };
     },
-    async claim(tab) { leader = tab; if (now) now.head.leader = tab; },
+    async claim(tab, at = Date.now(), still = () => true) {
+      if (!still() || outranked({ rev: 0, leader, at: since }, at)) return false;
+      leader = tab; since = at; if (now) now.head.leader = tab;
+      return true;
+    },
     get: async <T,>(k: string) => kv.get(k) as T | undefined,
     set: async (k, v) => { kv.set(k, v); },
   };

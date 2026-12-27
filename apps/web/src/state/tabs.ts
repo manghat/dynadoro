@@ -11,7 +11,7 @@ export interface Tabs {
   stepDown(): void;
   close(): void;
 }
-interface Host { /** Read what the last leader left. */ onLead(): Promise<void>; /** It's this tab's now. */ onLed(): void; onFollow(): void; onSaved(rev: number): void; claim(tab: string): Promise<void> }
+interface Host { /** Read what the last leader left. */ onLead(): Promise<void>; /** It's this tab's now. */ onLed(): void; onFollow(): void; onSaved(rev: number): void; claim(tab: string, at: number, still: () => boolean): Promise<boolean> }
 type Msg = { from: string; saved?: number; leads?: true };
 const LOCK = "dynadoro-lead";
 
@@ -19,15 +19,21 @@ export function createTabs(host: Host, id = Math.random().toString(36).slice(2, 
   const locks = w.navigator.locks as LockManager | undefined;
   const channel = typeof BroadcastChannel === "function" ? new BroadcastChannel("dynadoro") : null;
   let leading = false, taking: Promise<void> | null = null, release: (() => void) | null = null, queue: AbortController | null = null, closed = false;
+  // Goes up whenever the lead is taken or lost, so a take that was overtaken while it waited for the disk knows it.
+  let term = 0;
 
   const follow = () => {
+    term++;
     release?.(); release = null;
     if (leading) { leading = false; host.onFollow(); }
     if (!closed) line();
   };
   async function take(): Promise<void> {
-    await host.claim(id);
+    const mine = ++term, at = Date.now(), still = () => mine === term && !closed;
+    const lost = () => new DOMException("another tab took the lead", "AbortError");
+    if (!(await host.claim(id, at, still)) || !still()) throw lost();
     await host.onLead();
+    if (!still()) throw lost();
     leading = true; host.onLed();
     channel?.postMessage({ from: id, leads: true } satisfies Msg);
   }
@@ -55,7 +61,7 @@ export function createTabs(host: Host, id = Math.random().toString(36).slice(2, 
   const inFront = () => { if (!w.document.hidden) lead().catch(() => {}); };
   if (channel) channel.onmessage = (e: MessageEvent<Msg>) => {
     if (e.data.from === id) return;
-    if (e.data.leads && !locks && leading) follow();
+    if (e.data.leads && !locks) follow();
     if (e.data.saved != null) host.onSaved(e.data.saved);
   };
   w.addEventListener("focus", inFront);
@@ -65,6 +71,6 @@ export function createTabs(host: Host, id = Math.random().toString(36).slice(2, 
     id, leading: () => leading, lead,
     saved: (rev) => channel?.postMessage({ from: id, saved: rev } satisfies Msg),
     stepDown: () => { if (leading) follow(); },
-    close() { closed = true; queue?.abort(); release?.(); leading = false; channel?.close(); w.removeEventListener("focus", inFront); w.document.removeEventListener("visibilitychange", inFront); },
+    close() { closed = true; term++; queue?.abort(); release?.(); leading = false; channel?.close(); w.removeEventListener("focus", inFront); w.document.removeEventListener("visibilitychange", inFront); },
   };
 }

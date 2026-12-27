@@ -3,7 +3,7 @@
 import type { Core, Cue, TimelineEntry } from "@dynadoro/core";
 import type { Sound } from "./sound";
 
-const TICK = 250, LATE = 5000;
+const TICK = 250, LATE = 5000, ASLEEP = 5000;
 export interface Clock {
   /** The core's cue: `manual` is something a person just did here, and always sounds. */
   cue(cue: Cue, manual: boolean): void;
@@ -14,6 +14,8 @@ export interface Clock {
 export function createClock(o: {
   core(): Core; sound(): Sound; leading(): boolean; quiet(): boolean;
   say(text: string, ms?: number): void; notify(title: string, body: string): void; passCue(cue: Cue): void;
+  /** Read what other tabs saved. */
+  refresh(): Promise<void>;
 }): Clock {
   let every: ReturnType<typeof setInterval> | undefined, wake: ReturnType<typeof setTimeout> | undefined;
   let late = false, last: Cue | null = null, moving = false, badge = false;
@@ -22,7 +24,19 @@ export function createClock(o: {
   let line: TimelineEntry[] = [], lineAt = -1;
   const timeline = () => { const c = o.core(); if (lineAt !== c.version) { line = c.timeline(); lineAt = c.version; } return line; };
 
+  // After a sleep, what other tabs saved comes first: the timer may have been paused or ended there.
+  let awakeAt = Date.now(), waking = false;
   function check() {
+    if (waking) return;
+    if (Date.now() - awakeAt > ASLEEP) {
+      waking = true;
+      void o.refresh().catch(() => {}).then(() => { waking = false; awakeAt = Date.now(); check(); });
+      return;
+    }
+    awakeAt = Date.now();
+    move();
+  }
+  function move() {
     const core = o.core(), r = core.state.run;
     if (!o.leading() || r?.phase !== "running") return;
     const left = core.clock()?.remainingMs; if (left == null || left > 0) return;

@@ -41,9 +41,11 @@ export function createKeeper(o: {
   let run = mark(core.state);
   const current = () => pack(core.state, runAt);
 
+  // Only what a person did makes this timer the newest. The clock moving it on doesn't: a tab that slept an hour would
+  // otherwise bring back a timer someone ended meanwhile.
   const stop = core.subscribe((why) => {
     const m = mark(core.state);
-    if (m !== run) { run = m; if (why !== "sync") runAt = now(); if (why === "local") for (const f of runFns) f(); }
+    if (m !== run) { run = m; if (why === "local") { runAt = now(); for (const f of runFns) f(); } }
     dirty = true; schedule(SAVE_MS);
   });
   // Not a debounce: someone typing without a pause is saved every 150 ms, not when they stop.
@@ -67,6 +69,8 @@ export function createKeeper(o: {
     run = mark(core.state);
   }
   function take(s: Stored) {
+    // Fewer revisions than we've seen: the browser cleared the disk and someone started over. Nothing missing there was deleted.
+    if (s.head.rev < rev) seen = null;
     const mine = current(), next = mergePacks(seen, mine, s.pack);
     seen = s.pack; rev = s.head.rev; runAt = runAtOf(next);
     put(next, mine);
@@ -110,13 +114,13 @@ export function createKeeper(o: {
     health, sync,
     changed() { syncDirty = true; schedule(SAVE_MS); },
     flush: save,
-    async refresh(withSync) {
-      await busy?.catch(() => {});
+    // In line with the writes, so a read can't be overtaken by one.
+    refresh: (withSync) => (busy = (busy ?? Promise.resolve()).catch(() => {}).then(async () => {
       const s = await store.read(); if (!s) return;
-      if (s.head.rev !== rev) take(s);
+      if (s.head.rev > rev) take(s);
       if (withSync) { sync.state = s.sync.state; sync.sent = s.sync.sent; syncDirty = false; }
       if (dirty) schedule(SAVE_MS);
-    },
+    })),
     leaving() {
       if (!dirty && !busy) return;
       const mine = current();

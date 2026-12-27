@@ -1,7 +1,6 @@
 // Everything under the app: `createPlatform()` finds or moves in the pages, makes the core and keeps it saved, synced,
 // on time and heard. The shell gets it through src/shell/ports.ts and never sees the parts.
-import * as CoreModule from "@dynadoro/core";
-import type { AppState, Core, CoreHost, Doc } from "@dynadoro/core";
+import { createCore, isSample, migrate, type Core } from "@dynadoro/core";
 import { createKeeper, finishLeft } from "@/state/keeper";
 import { live, type LiveValue } from "@/state/live";
 import { moveIn, unpack } from "@/state/movein";
@@ -19,13 +18,6 @@ import { deviceSettings } from "./ui/device-settings";
 import { syncSettings } from "./ui/sync-settings";
 import { createUpdates, type Updates } from "./update";
 
-/** What the platform needs from the core package. Tests hand in their own. */
-export interface CoreParts {
-  createCore(saved: unknown, host: CoreHost): Core;
-  migrate(saved: unknown): AppState;
-  isSample?(d: Doc): boolean;
-  carryKeys?(state: AppState, d: Doc, before: string, after: string): void;
-}
 /** The parts, for the platform's own components. */
 export interface Inside {
   core: Core; sync: SyncControl; device: Device; updates: Updates;
@@ -37,7 +29,7 @@ export interface Inside {
 type Said = Parameters<ShellHost["say"]>;
 const DAY = 864e5;
 
-export async function createPlatform(parts: CoreParts = CoreModule as CoreParts): Promise<Platform & { inside: Inside; stop(): void }> {
+export async function createPlatform(): Promise<Platform & { inside: Inside; stop(): void }> {
   // ─── The shell, once it's there; until then what's said waits ───
   let shell: ShellHost | null = null, waiting: ((s: ShellHost) => void)[] = [];
   const tell = (fn: (s: ShellHost) => void) => { if (shell) fn(shell); else waiting.push(fn); };
@@ -46,9 +38,8 @@ export async function createPlatform(parts: CoreParts = CoreModule as CoreParts)
   // ─── Pages ───
   let store: Store, memory = false, stored: Stored | null = null, tabId = "";
   const old = (() => { try { return window.localStorage; } catch { return null; } })();
-  const fromOld = async () => { const a = await moveIn(store, old, parts.migrate, tabId); stored = a.stored; };
+  const fromOld = async () => { const a = await moveIn(store, old, migrate, tabId); stored = a.stored; };
   const parted: { onLead(): Promise<void>; onLed(): void; onFollow(): void; onSaved(rev: number): void } = { onLead: async () => {}, onLed() {}, onFollow() {}, onSaved() {} };
-  const claim = (tab: string) => store.claim(tab);
   // The tab's own name has to exist before the first write.
   tabId = Math.random().toString(36).slice(2, 12);
   try {
@@ -57,7 +48,7 @@ export async function createPlatform(parts: CoreParts = CoreModule as CoreParts)
     if (stored) stored = await finishLeft(store, stored, old, tabId);
     else {
       // A first visit. Written before anything else, so two tabs opened together share one set of sample pages.
-      const first = pack(parts.migrate(null), 0);
+      const first = pack(migrate(null), 0);
       await store.claim(tabId);
       await store.write({ rev: 0, tab: tabId, base: null, pack: first, sync: { state: null, sent: null } });
       stored = await store.read();
@@ -71,7 +62,7 @@ export async function createPlatform(parts: CoreParts = CoreModule as CoreParts)
 
   // ─── The core ───
   let lastActive = Date.now(), clock: Clock | null = null, sound: Sound | null = null;
-  const core = parts.createCore(stored && unpack((stored as Stored).pack), {
+  const core = createCore(stored && unpack((stored as Stored).pack), {
     now: Date.now, lastActive: () => lastActive,
     cue: (cue, manual) => clock?.cue(cue, manual),
     celebrate: (what) => tell((s) => s.celebrate(what)),
@@ -79,7 +70,7 @@ export async function createPlatform(parts: CoreParts = CoreModule as CoreParts)
   const off = new AbortController(), on = (t: string, f: (e: Event) => void, target: EventTarget = window) => target.addEventListener(t, f, { capture: true, signal: off.signal });
   for (const t of ["pointerdown", "keydown", "wheel"]) on(t, () => { lastActive = Date.now(); });
 
-  const tabs = createTabs({ claim, onLead: () => parted.onLead(), onLed: () => parted.onLed(), onFollow: () => parted.onFollow(), onSaved: (r) => parted.onSaved(r) }, tabId);
+  const tabs = createTabs({ claim: (...a) => store.claim(...a), onLead: () => parted.onLead(), onLed: () => parted.onLed(), onFollow: () => parted.onFollow(), onSaved: (r) => parted.onSaved(r) }, tabId);
   const keeper = createKeeper({
     core, store, memory, stored, tab: tabId, notes: old, saved: (rev) => tabs.saved(rev),
     lostLead: () => { tabs.stepDown(); if (!document.hidden) void tabs.lead(); },
@@ -89,14 +80,13 @@ export async function createPlatform(parts: CoreParts = CoreModule as CoreParts)
   on("visibilitychange", () => { if (document.hidden) keeper.leaving(); else if (!tabs.leading()) void keeper.refresh().catch(() => {}); }, document);
 
   // ─── What it does ───
-  const isSample = parts.isSample ?? shippedSample;
-  const sync = createSyncControl({ core, keeper, tabs, store, isSample, carryKeys: parts.carryKeys, say: (t, ms) => say(t, undefined, ms) });
+  const sync = createSyncControl({ core, keeper, tabs, store, isSample, say: (t, ms) => say(t, undefined, ms) });
   const device = createDevice({ core, store });
   const updates = createUpdates({ timing: () => core.state.run?.phase === "running", flush: () => keeper.flush() });
   sound = createSound(core);
   clock = createClock({
     core: () => core, sound: () => sound!, leading: () => tabs.leading(), quiet: () => sync.quiet(),
-    say: (t, ms) => say(t, undefined, ms), notify: (t, b) => device.notify(t, b), passCue: (cue) => tell((s) => s.cue(cue)),
+    say: (t, ms) => say(t, undefined, ms), notify: (t, b) => device.notify(t, b), passCue: (cue) => tell((s) => s.cue(cue)), refresh: () => keeper.refresh(),
   });
   parted.onLead = async () => { await keeper.refresh(true); sync.reload(); };
   parted.onLed = () => { clock?.check(); void sync.round(); };
@@ -243,6 +233,3 @@ export async function createPlatform(parts: CoreParts = CoreModule as CoreParts)
     stop() { off.abort(); clock?.stop(); sync.stop(); updates.stop(); device.stop(); sound?.stop(); keeper.close(); tabs.close(); },
   };
 }
-/** The shipped app's first pages (web/app.js SAMPLE_PLAN, SAMPLE_PROJECT), word for word. */
-const shippedSample = (d: Doc) => (d.name === "Today" && d.text === "Work on proposal - 20\n  start from last quarter's outline\nbreak (call mom) - 5\nCreate a new pitch - 30\nbreak (lunch) - 40\n\n? finish\n")
-  || (d.name === "Launch" && d.text === "Competitive research - 3\n  pricing pages, app store reviews\nOne page pitch - 2\nMVP scoping - 4\nBuild - 5\nMarketing and planning - 3\n\n? left\n");

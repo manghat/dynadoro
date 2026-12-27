@@ -10,7 +10,15 @@ import type { Tabs } from "@/state/tabs";
 type Json = Record<string, unknown>;
 /** These belong to one machine or one window, so they don't follow you (web/app.js LOCAL_SETTINGS). */
 const LOCAL = new Set(["pal", "popStyle", "barStyle", "barTitle", "autoUpdate", "sideHidden", "zoom"]);
-const SETTLE_MS = 900, EVERY_MS = 4000, HIDDEN_TURNS = 8;
+const SETTLE_MS = 900, HOT_MS = 60_000, LOOK_MS = 4000;
+/** How long to leave between checks. Edits, focus and coming back online don't wait for it. Each check costs the server
+ * something and nearly all find nothing, so it only looks often when something is likely to be there. */
+export function syncEvery(o: { sinceChange: number; visible: boolean; sharedPage: boolean; running: boolean; remainingMs: number; rings: boolean }): number {
+  if (o.sinceChange < HOT_MS) return 4000;
+  if (o.visible && o.sharedPage) return 4000; // writing together
+  if (o.running && o.remainingMs < 45_000 && o.rings) return 4000; // about to ring: a pause elsewhere has to get here first
+  return o.visible || o.running ? 30_000 : 120_000;
+}
 const copy = <T,>(v: T): T => (v === undefined ? v : (JSON.parse(JSON.stringify(v)) as T));
 
 export interface SyncView {
@@ -24,8 +32,6 @@ export interface SyncParts {
   core: Core; keeper: Keeper; tabs: Tabs; store: Store;
   say(text: string, ms?: number): void;
   isSample(d: Doc): boolean;
-  /** Text arrived over a live link: progress and folds follow reworded lines. */
-  carryKeys?(state: AppState, d: Doc, before: string, after: string): void;
   fetch?: typeof fetch; origin?: string;
 }
 export interface SyncControl {
@@ -78,8 +84,9 @@ export function createSyncControl(o: SyncParts): SyncControl {
     applyPage(id, p) {
       core.replace((s) => {
         const d = s.docs.find((x) => x.id === id); if (!d) return;
-        o.carryKeys?.(s, d, d.text, p.text as string);
-        d.text = p.text as string; d.name = p.name as string;
+        // As an edit, so progress, folds and linked checks follow lines that were reworded.
+        core.dispatch({ do: "text", docId: id, text: p.text as string });
+        d.name = p.name as string;
       }, "sync");
     },
     addPage(p) {
@@ -114,10 +121,10 @@ export function createSyncControl(o: SyncParts): SyncControl {
 
   /** One thing at a time: rounds, signing in, sharing. */
   const queue = <T,>(fn: () => Promise<T>): Promise<T> => { const p = chain.then(fn, fn); chain = p.catch(() => {}); return p; };
-  let waitingRound = false;
+  let waitingRound = false, checkedAt = 0, changedAt = 0;
   function round(): Promise<void> {
     if (!tabs.leading() || !client.active() || waitingRound) return Promise.resolve();
-    waitingRound = true;
+    waitingRound = true; checkedAt = Date.now();
     return queue(async () => {
       waitingRound = false; running = true;
       try {
@@ -136,7 +143,7 @@ export function createSyncControl(o: SyncParts): SyncControl {
 
   // A person moved the timer here: this device rings from now on, and its timer is the newest.
   keeper.onRun(() => { if (tabs.leading()) client.touchedRun(); else void tabs.lead().then(() => client.touchedRun(), () => {}); });
-  const unsubscribe = core.subscribe((why) => { if (why !== "sync") soon(); });
+  const unsubscribe = core.subscribe((why) => { changedAt = Date.now(); if (why !== "sync") soon(); });
 
   const off = new AbortController(), on = (t: string, f: () => void, target: EventTarget = window) => target.addEventListener(t, f, { capture: true, signal: off.signal });
   return {
@@ -150,8 +157,13 @@ export function createSyncControl(o: SyncParts): SyncControl {
       on("compositionstart", () => { composing = true; }, document);
       on("compositionend", () => { composing = false; }, document);
       on("online", () => void round()); on("focus", () => void round());
-      let n = 0;
-      every = setInterval(() => { if (!document.hidden || ++n % HIDDEN_TURNS === 0) void round(); }, EVERY_MS);
+      every = setInterval(() => {
+        const s = core.state, now = Date.now(), wait = syncEvery({
+          sinceChange: now - changedAt, visible: !document.hidden, sharedPage: !!client.linked(s.current), running: s.run?.phase === "running",
+          remainingMs: core.clock()?.remainingMs ?? Infinity, rings: !!client.account() && !client.quiet(),
+        });
+        if (now - checkedAt >= wait - 500) void round(); // some slack, so a turn that comes early isn't put off to the next
+      }, LOOK_MS);
       void round();
       void check();
     },

@@ -1,11 +1,9 @@
 // A write that landed while its answer was lost, against the real server.
-import { afterAll, beforeAll, expect, test } from "vitest";
+import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { createWire, Sync, type SyncHost } from "../src/index";
 import { startServer, type TestServer } from "./server";
 
 let server: TestServer;
-beforeAll(async () => { server = await startServer(); });
-afterAll(() => server.close());
 
 type Page = { kind: string; name: string; text: string };
 function device(pages: Record<string, Page>, wired = true) {
@@ -31,6 +29,10 @@ async function signIn(c: ReturnType<ReturnType<typeof device>["start"]>["client"
 }
 const text = (t: string): Page => ({ kind: "plan", name: "Today", text: t });
 
+describe.each([["files", false], ["redis", true]] as const)("on %s", (_name, redis) => {
+beforeAll(async () => { server = await startServer({ redis }); });
+afterAll(() => server.close());
+
 for (const wired of [false, true]) test(`account: an edit after a lost answer ${wired ? "is one line" : "(the shipped client alone: twice)"}`, async () => {
   server.who.sub = `lost-${wired}`;
   const a = device({ p: text("Write - 20") }, wired), first = a.start(); await signIn(first.client);
@@ -55,4 +57,5 @@ test("a noted write someone else has built on, or that never landed, changes not
   await bc.round(); b.docs.p!.text += "\nfrom b"; await bc.round();
   const again = a.start(); await again.round();
   expect(a.docs.p!.text).toBe("one\ntwo\nfrom b"); expect(a.disk.sent).toBeNull();
+});
 });

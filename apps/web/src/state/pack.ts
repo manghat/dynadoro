@@ -47,14 +47,18 @@ export function mergePacks(base: Pack | null, mine: Pack, theirs: Pack): Pack {
   const v = Merge.mergeVault(B && part(B, b), part(M, m), part(T, t));
   for (const [id, doc] of Object.entries(v.pages as Json)) pages[id] = JSON.stringify(doc);
   const run = v.run as { v: unknown; at: number };
+  const order = [...new Set([...M.order, ...T.order, ...Object.keys(pages)])].filter((id) => pages[id]);
+  // Each side deleted what the other had left: one empty page, never none (a state with no pages reads as a first visit).
+  if (!order.length) { const d = emptyPage(); pages[d.id] = JSON.stringify(d); order.push(d.id); }
   const state = {
     ...Merge.mergeMap(B?.state, M.state, T.state),
     settings: v.settings, wins: v.wins, pomoStreak: v.pomoStreak, run: run.v,
-    current: M.state.current, // each tab stays on its own page
+    // Each tab stays on its own page, while there is one.
+    current: [M.state.current, T.state.current].find((id) => pages[id as string]) ?? order[0],
   };
-  const order = [...new Set([...M.order, ...T.order, ...Object.keys(pages)])].filter((id) => pages[id]);
   return { pages, rest: JSON.stringify({ state, order, runAt: run.at } satisfies Rest) };
 }
+const emptyPage = (): Doc => ({ id: Math.random().toString(36).slice(2, 10), kind: "plan", name: "Today", text: "", progress: {}, took: {}, folded: {}, zoom: null, created: Date.now(), file: null, meta: [] });
 function keepPlace(theirs: Pack, mine: Pack): Pack {
   const T = restOf(theirs), at = restOf(mine).state.current as string;
   if (T.state.current === at || !theirs.pages[at]) return theirs;
