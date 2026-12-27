@@ -53,12 +53,23 @@ export function createShell(platform: Platform, Ledger: ComponentType<LedgerProp
   let keepScroll = false, landing: { docId: string; line: number; col?: number; glow?: boolean; caret?: boolean; ask?: boolean } | null = null;
   try { for (const [k, y] of JSON.parse(sessionStorage.getItem("shell.scroll") ?? "[]")) left.set(k, { y }); } catch { /* a fresh start is fine */ }
   addEventListener("pagehide", () => { left.set(now.key, { ...left.get(now.key), y: scrollY }); try { sessionStorage.setItem("shell.scroll", JSON.stringify([...left].slice(-50).map(([k, v]) => [k, v.y]))); } catch { /* full */ } });
-  function leave() { if (now.key) left.set(now.key, { y: scrollY, mark: ledger.current?.mark(), focused: ledger.current?.hasFocus() }); }
+  function leave() { letGo(); if (now.key) left.set(now.key, { y: scrollY, mark: ledger.current?.mark(), focused: ledger.current?.hasFocus() }); }
   function arrive() {
     const s = stateOf(router.latestLocation.state), index = s.__TSR_index ?? 0;
     if (s.key !== now.key && index > now.index) for (const i of names.keys()) if (i > index) names.delete(i);
     now = { key: s.key ?? "", index }; names.set(index, place());
     ui.set({ places: ui.get().places + 1 });
+  }
+  /** The editor guesses how tall the lines it hasn't drawn are, and moves the page when it finds out. Hold on until it's
+   *  still (a few frames), unless you scroll or go somewhere first. */
+  let holding = 0;
+  const letGo = () => { cancelAnimationFrame(holding); holding = 0; };
+  for (const e of ["wheel", "touchstart", "pointerdown", "keydown"]) addEventListener(e, letGo, { passive: true, capture: true });
+  function scrollBack(y: number) {
+    letGo(); scrollTo(0, y); if (!y) return;
+    let still = 0, frames = 0;
+    const look = () => { if (Math.abs(scrollY - y) > 1) { scrollTo(0, y); still = 0; } else still++; holding = still < 6 && ++frames < 40 ? requestAnimationFrame(look) : 0; };
+    holding = requestAnimationFrame(look);
   }
   /** Called once a place is on screen: put the scroll and caret back, or land where a link asked. */
   function settle() {
@@ -66,10 +77,10 @@ export function createShell(platform: Platform, Ledger: ComponentType<LedgerProp
     // The place on screen now, which the router knows before `arrive` hears of it.
     const was = left.get(stateOf(router.latestLocation.state).key ?? ""), p = place(), to = landing; landing = null;
     if (to && p.k === "page" && p.id === to.docId) return requestAnimationFrame(() => to.ask && ledger.current?.focusAsk?.() ? undefined : (to.caret === false ? ledger.current?.reveal(to.line, { glow: to.glow }) : ledger.current?.focusLine(to.line, { col: to.col, glow: to.glow })));
-    scrollTo(0, was?.y ?? 0);
+    scrollBack(was?.y ?? 0);
     // Somewhere that isn't a page: a screen reader starts at its heading.
     if (p.k !== "page" && (document.activeElement === document.body || !document.activeElement)) { const h = document.querySelector<HTMLElement>("main h1"); if (h) { h.tabIndex = -1; h.style.outline = "none"; h.focus({ preventScroll: true }); } }
-    if (was?.focused && was.mark != null) requestAnimationFrame(() => { ledger.current?.restore(was.mark); scrollTo(0, was.y); });
+    if (was?.focused && was.mark != null) requestAnimationFrame(() => { ledger.current?.restore(was.mark); scrollBack(was.y); });
   }
   const go = (to: string, o: { params?: object; search?: object; replace?: boolean; keep?: boolean } = {}) => {
     if (o.keep) keepScroll = true;

@@ -1,9 +1,9 @@
 # 22 · Web shell: report
 
-Everything around the page is built and works, on the real core, timer included, with a stand-in editor and platform.
+Everything around the page is built and works, on the real core, timer and editor, with a stand-in platform.
 
 ## To merge it
-- **Swap the stand-ins** in `apps/web/src/main.tsx`: import `Ledger` from `src/editor` and `createPlatform` from `src/platform`, then delete `src/shell/standin/` (its `tokens.css` is a copy of the editor's colours).
+- **Swap the last stand-in** in `apps/web/src/main.tsx`: import `createPlatform` from `src/platform`, then delete `src/shell/standin/`. The browser tests read and change pages through the stand-in (`sessionStorage.standin`, `window.standin`), so they need another way in then.
 - **`bun.lock`** is the lead's to update in `web-next`: I removed four dependencies from `packages/ui`.
 - `FIRST_PAGE` is in `src/shell/first-page.ts`. The platform writes it on a first visit.
 
@@ -21,6 +21,8 @@ Everything around the page is built and works, on the real core, timer included,
 - **Addresses use the hash** (`#/p/…`). Line names, tags and searches are people's words; in a path or query a reload would send them to the server. The lead agreed.
 - **Browser-reserved keys have a second key**, and the one that works is the one shown: ⌘J running line, ⇧⌘D plan for, ⌥⌘N new plan, ⌥⇧⌘N new project, ⌃1 to ⌃9 pages.
 - **The zoomed heading is the line,** as shipped: writing in it renames the line and you stay on it. An empty name isn't written. It shows the line as written, tag and number included, without the shipped app's colours.
+- **Back closes what's open** over the page (sheets, the palette, the shortcuts) before it goes anywhere. The share, page and view menus aren't covered. On Android browsers without `CloseWatcher`, opening something at the very first place adds one spare step to the history.
+- **A page deleted on another device** makes way for another, with a note. **A zoom from another device** is followed without adding a step to the history.
 - **⌘T** goes to the question first, then the running line, as PRODUCT.md says.
 - **⌘K** opens the palette unless words are selected or the caret is in a link; then the editor uses it.
 - **Menus and sheets load just after first paint.** Pressed earlier, a menu opens when it arrives.
@@ -34,14 +36,16 @@ Everything around the page is built and works, on the real core, timer included,
 - Contrast of every text colour on 8 backgrounds, both themes: lowest 4.56.
 - Screenshots at 390, 820 and 1440 wide, in dark and light, though not every surface in both.
 - The mini timer opens, shows the run and pauses it, in headless Chromium.
-- First load is about 164 KB of gzipped JS **without the editor, sync or the real timer** (measured before the timer went in). The 250 KB budget will be tight once CodeMirror is in.
+- **First load is 285 KB of gzipped JS, 35 KB over the 250 KB budget,** without the platform. The biggest parts, each gzipped alone: React DOM 64, CodeMirror's view 50, core 38, the router 18, CodeMirror's state 15, `cn` 11. Nothing has been cut.
 
 ## Not tested
-- The real editor and platform with this shell. Three things in `ports.ts` wait for the editor to use them: `onGoTo` ("today 9:00" opens that exact line), `onUp` (↑ on the first row goes into the zoomed heading) and `focusAsk` (⌘T puts the keys on the answers). Until `focusAsk` is there, ⌘T goes to the question's line and lights it.
+- The real platform with this shell.
+- `onGoTo`, `onUp` and `focusAsk` in `ports.ts`, which the editor doesn't use yet. Until it has `focusAsk`, ⌘T goes to the question's line and lights it.
+- Android's own Back button. The tests use the browser's Back and a pretend `CloseWatcher`.
 - A real phone: safe areas, the keyboard pushing the search field up, buzzes, how sheets feel.
 - A screen reader. Reduce Motion anywhere but the pages sheet.
 - Firefox and Windows. The mini timer's look at its real size.
-- The Import button, the offers, and scroll and caret with the real editor (the test uses the stand-in).
+- The Import button, and the offers.
 
 ## Open questions
 1. If the budget is missed: `cn` (class merging) is 10 KB gzipped, and could go with some rewriting here.

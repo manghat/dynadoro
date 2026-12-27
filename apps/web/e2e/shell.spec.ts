@@ -9,6 +9,9 @@ async function toLaunch(page: Page) {
   await page.getByRole("button", { name: /^Launch/ }).first().click();
   await expect(title(page)).toHaveValue("Launch");
 }
+/** The page's own Start (each line has one too), and the run in the thumb bar. */
+const start = (page: Page) => page.locator("button[title='Starts from the line the caret is on'], nav[aria-label='Timer and pages'] button").filter({ hasText: /^Start/ });
+const thumbRun = (page: Page) => page.locator("nav[aria-label='Timer and pages'] button[aria-haspopup]");
 test.beforeEach(async ({ page }) => {
   const errors: string[] = []; page.on("pageerror", (e) => errors.push(e.message));
   await page.goto("./"); await expect(title(page)).toHaveValue("Today");
@@ -17,7 +20,7 @@ test.beforeEach(async ({ page }) => {
 test.afterEach(async ({ page }) => { expect((page as Page & { errors: string[] }).errors).toEqual([]); });
 
 test("a first visit is one Start away from running", async ({ page }) => {
-  await page.getByRole("button", { name: /^Start/ }).click();
+  await start(page).click();
   await expect(page.getByText(/^0[12]:\d\d$/).first()).toBeVisible();
   await expect(page.getByRole("dialog")).toHaveCount(0);
 });
@@ -92,7 +95,7 @@ test("nothing scrolls sideways, and nothing is too small to touch", async ({ pag
     // Where a finger lands, not what's drawn: a small switch can have a bigger area around it.
     const small = await page.evaluate(() => {
       const mine = (e: Element, x: number, y: number) => { const at = document.elementFromPoint(x, y); return !!at && (e === at || e.contains(at)); };
-      return [...document.querySelectorAll("button:enabled, a, [role=switch]")].filter((e) => !e.closest("[inert]") && (e as HTMLElement).offsetParent).flatMap((e) => {
+      return [...document.querySelectorAll("button:enabled, a, [role=switch]")].filter((e) => !e.closest("[inert], .lg") /* the page's own are as tall as its lines, and tested with it */ && (e as HTMLElement).offsetParent).flatMap((e) => {
         e.scrollIntoView({ block: "center" }); const r = e.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2;
         const reach = (d: 1 | -1) => { let n = 0; while (n < 22 && mine(e, x, y + d * (n + 1))) n++; return n; }, h = reach(1) + reach(-1);
         return h < 42 ? [{ name: e.getAttribute("aria-label") ?? e.textContent, h }] : [];
@@ -103,8 +106,8 @@ test("nothing scrolls sideways, and nothing is too small to touch", async ({ pag
 });
 test("the run sheet flicks away", async ({ page, browserName }) => {
   test.skip(!isPhone(page) || browserName !== "chromium", "real touches need Chromium's own protocol");
-  await page.getByRole("button", { name: /^Start/ }).click();
-  await page.getByRole("button", { name: /Read this page/ }).click();
+  await start(page).click();
+  await thumbRun(page).click();
   const sheet = page.getByRole("dialog"); await expect(sheet).toBeVisible(); await page.waitForTimeout(400);
   const box = (await sheet.boundingBox())!, x = box.x + box.width / 2, cdp = await page.context().newCDPSession(page);
   const touch = (type: string, y?: number) => cdp.send("Input.dispatchTouchEvent", { type: type as "touchStart", touchPoints: y == null ? [] : [{ x, y }] });
@@ -135,7 +138,7 @@ test("a menu pressed before its code is here still opens", async ({ page }) => {
 test("ending asks once, then ends", async ({ page }) => {
   test.skip(isPhone(page));
   const mod = process.platform === "darwin" ? "Meta" : "Control", clock = page.getByText(/^\d\d:\d\d$/).first();
-  await page.getByRole("button", { name: /^Start/ }).click(); await expect(clock).toBeVisible();
+  await start(page).click(); await expect(clock).toBeVisible();
   await page.keyboard.press(`${mod}+Alt+p`); await expect(page.getByText("Press again to end the timer")).toBeVisible(); await expect(clock).toBeVisible();
   await page.getByRole("button", { name: "Go ahead" }).click(); await expect(clock).toBeHidden();
 });
@@ -143,14 +146,21 @@ test("ending asks once, then ends", async ({ page }) => {
 test("scroll and caret come back", async ({ page }) => {
   const box = page.getByRole("textbox", { name: "Page", exact: true });
   await box.fill(Array.from({ length: 80 }, (_, i) => `Step ${i} - 10`).join("\n"));
-  await box.evaluate((e: HTMLTextAreaElement) => { e.focus(); e.setSelectionRange(700, 700); scrollTo(0, 900); });
-  await page.waitForTimeout(150); const y = await page.evaluate(() => scrollY); expect(y).toBeGreaterThan(500);
+  await page.waitForTimeout(300); /* the editor follows the caret to the end first */ await page.evaluate(() => scrollTo(0, document.documentElement.scrollHeight * .4)); await page.getByText("Step 40 - 10").click(); await page.keyboard.press("End");
+  const caret = () => page.evaluate(() => { const g = getSelection()!, l = g.anchorNode?.parentElement?.closest(".cm-line"), r = document.createRange(); if (!l || !document.activeElement?.contains(l)) return ""; r.selectNodeContents(l); r.setEnd(g.anchorNode!, g.anchorOffset); return `${l.textContent} at ${r.toString().length}`; });
+  await expect.poll(caret).toBe("Step 40 - 10 at 12");
+  await page.waitForTimeout(150); const y = await page.evaluate(() => scrollY); expect(y).toBeGreaterThan(300);
   await page.evaluate(() => { location.hash = "#/settings"; });
   await expect(page.getByRole("heading", { name: "Settings", exact: true })).toBeVisible();
   expect(await page.evaluate(() => scrollY)).toBeLessThan(5);
   await page.goBack(); await expect(title(page)).toHaveValue("Today");
   await expect.poll(() => page.evaluate(() => scrollY)).toBe(y);
-  await expect.poll(() => box.evaluate((e: HTMLTextAreaElement) => (document.activeElement === e ? e.selectionStart : -1))).toBe(700);
+  await expect.poll(caret).toBe("Step 40 - 10 at 12");
+  await page.waitForTimeout(400); expect(await page.evaluate(() => scrollY)).toBe(y); // and it stays there
+  // A page you were only reading, too; and a new place starts at its top.
+  await page.evaluate(() => (document.activeElement as HTMLElement).blur()); await page.evaluate(() => scrollTo(0, 900)); await page.waitForTimeout(300);
+  await toLaunch(page); expect(await page.evaluate(() => scrollY)).toBe(0);
+  await page.goBack(); await expect(title(page)).toHaveValue("Today"); await page.waitForTimeout(500); expect(Math.abs(await page.evaluate(() => scrollY) - 900)).toBeLessThanOrEqual(1);
 });
 
 test("a dropped text file becomes a page, and a picture is turned down", async ({ page }) => {
@@ -169,9 +179,9 @@ test("with Reduce Motion, nothing moves for long", async ({ page }) => {
 
 test("the timer's question follows you to another page, and can be answered there", async ({ page }) => {
   await page.clock.install(); await page.reload(); await expect(title(page)).toHaveValue("Today");
-  await page.getByRole("button", { name: /^Start/ }).click(); await page.clock.runFor(1000); await page.clock.fastForward(121_000); await page.clock.runFor(1000);
+  await start(page).click(); await page.clock.runFor(1000); await page.clock.fastForward(121_000); await page.clock.runFor(1000);
   await toLaunch(page); await page.clock.runFor(500);
-  if (isPhone(page)) await page.getByRole("button", { name: /Read this page/ }).click();
+  if (isPhone(page)) await thumbRun(page).click();
   const ask = isPhone(page) ? page.getByRole("region", { name: "Is it done?" }) : page.getByRole("group", { name: /^Read this page/ });
   await expect(ask).toContainText("Read this page"); await page.clock.runFor(500);
   await ask.getByRole("button", { name: "\u2713 done" }).click(); await expect(ask).toHaveCount(0);
@@ -210,7 +220,7 @@ test("Back closes what's open over the page, and stays there", async ({ page }) 
     ["Keyboard shortcuts", async () => { await page.keyboard.press("ControlOrMeta+k"); await page.getByRole("combobox").fill("keyboard"); await page.keyboard.press("Enter"); }],
     ...(phone ? [["Pages", () => page.getByRole("button", { name: "Pages", exact: true }).click()], ["Launch", () => page.getByRole("button", { name: "This page" }).click()]] as [string, () => Promise<unknown>][] : []),
   ];
-  if (phone) { await page.getByRole("button", { name: /^Start/ }).click(); open.push(["Timer", () => page.locator("nav[aria-label='Timer and pages'] button[aria-haspopup]").click()]); }
+  if (phone) { await start(page).click(); open.push(["Timer", () => thumbRun(page).click()]); }
   for (const [name, show] of open) {
     await show(); const over = page.getByRole("dialog", { name }); await expect(over).toBeVisible();
     await page.goBack(); await expect(over).toHaveCount(0); await expect(title(page)).toHaveValue("Launch"); expect(hash(page)).toBe(at);
@@ -236,7 +246,7 @@ test("Back at the first place closes a sheet on Android, with CloseWatcher and w
 });
 test("a timer that ends takes its sheet with it", async ({ page }) => {
   test.skip(!isPhone(page), "the sheet is a phone's");
-  await page.getByRole("button", { name: /^Start/ }).click(); await page.locator("nav[aria-label='Timer and pages'] button[aria-haspopup]").click();
+  await start(page).click(); await thumbRun(page).click();
   await expect(page.getByRole("dialog", { name: "Timer" })).toBeVisible(); await synced(page, "s.run = null"); await expect(page.getByRole("dialog")).toHaveCount(0);
   await page.keyboard.press("ControlOrMeta+f"); await expect(page.getByRole("textbox", { name: "Find on this page" })).toBeVisible(); // keys answer again
 });
