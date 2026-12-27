@@ -6450,7 +6450,7 @@ Marketing and planning - 3
     [homeEd, popEd].forEach((ed) => { if (ed && ed.docId === d.id && before !== d.text) ed.remap = (f) => DynaMerge.followLine(before, d.text, f); });
   }
   function showSynced() {
-    applying = true;
+    applying = true; hotUntil = Date.now() + HOT;
     try {
       settleDocs(); outsideEdits++; lastRun = runFingerprint();
       save(); applyType(); applyTagTints(); syncNative(); renderAll(); renderPickers();
@@ -6498,9 +6498,22 @@ Marketing and planning - 3
     fetch: (url, o) => fetch(url, o),
   });
   const syncQuiet = () => Sync.quiet();
+  // How long to leave between checks (docs/SYNC.md, "How often it checks"). Edits, focus and coming back online don't
+  // wait for this. Every check costs the server money, and nearly all of them find nothing.
+  const HOT = 6e4;
+  let hotUntil = 0, checkedAt = 0;
+  function syncEvery() {
+    const r = S.run, running = !!r && r.phase === 'running', d = curDoc();
+    if (Date.now() < hotUntil) return 4e3; // something just changed, here or elsewhere
+    if (!document.hidden && d && Sync.linked(d.id)) return 4e3; // writing together
+    // About to ring: a pause or finish on another device has to get here first.
+    if (running && remainingMs() < 45e3 && Sync.account() && !syncQuiet()) return 4e3;
+    return !document.hidden || running ? 3e4 : 12e4;
+  }
   // One round at a time across tabs too, each starting from what the last one saved.
   function runSync() {
     if (!PRIMARY || !Sync.active()) return Promise.resolve();
+    checkedAt = Date.now();
     if (!navigator.locks) return Sync.sync();
     return navigator.locks.request('dynadoro-sync', () => { Sync.reload(); return Sync.sync(); });
   }
@@ -6510,7 +6523,7 @@ Marketing and planning - 3
     if (applying || !PRIMARY) return;
     const sig = runFingerprint();
     if (lastRun !== null && sig !== lastRun && (fromPanel || Date.now() - lastInput < 2500)) Sync.touchedRun();
-    lastRun = sig;
+    lastRun = sig; hotUntil = Date.now() + HOT;
     if (Sync.active()) { clearTimeout(syncT); syncT = setTimeout(runSync, 900); }
   }
 
@@ -6639,8 +6652,8 @@ Marketing and planning - 3
     document.addEventListener('compositionstart', () => { composing = true; }, true);
     document.addEventListener('compositionend', () => { composing = false; }, true);
     bindSync();
-    let n = 0;
-    if (PRIMARY) setInterval(() => { if (!document.hidden || ++n % 8 === 0) runSync(); if (settingsOn) renderSync(); }, 4000);
+    // Half a second of slack, so a tick that comes a little early isn't put off to the next one.
+    if (PRIMARY) setInterval(() => { if (Date.now() - checkedAt >= syncEvery() - 500) runSync(); if (settingsOn) renderSync(); }, 4000);
     addEventListener('online', runSync); addEventListener('focus', runSync);
     runSync();
     // In a browser, the server that sent the page says whether it can sync; a plain static host can't.

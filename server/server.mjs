@@ -93,14 +93,27 @@ export async function createApp(options = {}) {
   const blob = (b, max) => { if (typeof b.data !== 'string' || !/^[\w-]{20,}$/.test(b.data)) throw fail(400, 'no data'); if (b.data.length > max) throw fail(413, 'too big'); return b.data; };
   const bearer = (req) => (/^Bearer ([\w-]+)$/.exec(req.headers.authorization || '') || [])[1] || '';
 
-  async function session(req) {
+  async function signedIn(req) {
     const token = bearer(req), key = token && sha(token);
     const s = key && (await store.get('sessions', key));
     if (!s || Date.now() - s.seen > SESSION_IDLE) throw fail(401, 'signed out');
     if (Date.now() - s.seen > DAY) await store.put('sessions', key, { ...s, seen: Date.now() }, SESSION_IDLE);
+    return { s, key };
+  }
+  async function session(req, known) {
+    const { s, key } = known || (await signedIn(req));
     const account = await store.get('accounts', s.account);
     if (!account) throw fail(401, 'signed out');
     return { account, key };
+  }
+
+  // Nearly every request is a device asking "anything since version v?" and the answer is no. Where the store can
+  // look without reading the whole blob, answer from that. Anything else (new, missing, due its daily touch) takes
+  // the full path.
+  async function unchanged(kind, key, url) {
+    const v = +url.searchParams.get('v');
+    const p = v > 0 && store.peek ? await store.peek(kind, key) : null;
+    return !!p && p.version === v && (kind !== 'rooms' || Date.now() - p.used <= DAY);
   }
 
   // Compare-and-swap on a versioned blob: the write lands only if it was made against the current version.
@@ -127,6 +140,7 @@ export async function createApp(options = {}) {
     }
     const r = /^\/api\/rooms\/([\w-]{10,40})$/.exec(path);
     if (r) {
+      if (m === 'GET' && (await unchanged('rooms', r[1], url))) return { out: { version: +url.searchParams.get('v') } };
       const room = await store.get('rooms', r[1]);
       if (!room || Date.now() - room.used > ROOM_IDLE) throw fail(404, 'gone');
       if (m === 'GET') {
@@ -143,7 +157,10 @@ export async function createApp(options = {}) {
 
     // ─── Accounts ───
     if (path === '/api/vault') {
-      const { account } = await session(req);
+      const known = await signedIn(req);
+      // Deleting an account deletes its vault first, so a vault that's there answers for the account too.
+      if (m === 'GET' && (await unchanged('vaults', known.s.account, url))) return { out: { version: +url.searchParams.get('v') } };
+      const { account } = await session(req, known);
       if (m === 'GET') {
         const v = await store.get('vaults', account.id);
         if (!v) return { out: { version: 0 } };

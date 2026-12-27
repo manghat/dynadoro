@@ -1,0 +1,39 @@
+// Random pages, the same ones for the same seed. A failing test prints its seed.
+import type { Doc, Kind } from "../src/types";
+
+export type Rand = ReturnType<typeof rng>;
+export function rng(seed: number) {
+  let a = seed >>> 0;
+  const next = () => { a = (a + 0x6d2b79f5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+  const int = (n: number) => Math.floor(next() * n);
+  return { next, int, chance: (p: number) => next() < p, pick: <T>(xs: readonly T[]): T => xs[int(xs.length)]! };
+}
+
+const WORDS = ["Copy", "Build", "auth", "Email Sam", "Launch", "Pricing", "Hero", "deploy", "read chapter 5", "Write (draft)", "**Bold** plan", "a _b_ c", "`code - 2`", "~~old~~ new", "UI/UX", "Ünïcode 🍅", "see www.example.com", "<b>x</b> & y"];
+const RESTS = ["break", "lunch", "coffee", "walk", "Long break"];
+const TAILS = ["", "", "", " - 1", " - 2", " - 5", " - 20", " - 45", " - 15m", " - 1h", " - 1.5h", " - 2p", " - 3p", " - 1p", ": 30", " 25m", " - 0", " - 2🍅", " – 10", " - 1h 30m"];
+const LINKS = ["[[Launch]]", "[[Launch › Copy]]", "[[Today]]", "[[Nope]]", "[doc](https://x.co/a_b)", "https://x.co/?a=1", "[[Copy]]"];
+const QUESTIONS = ["? finish", "? left", "? focus", "? breaks", "? next", "? total", "? done", "? days", "? wins", "?", "? now", "? hm"];
+const ODD = ["# later", "## Heading **b**", "// quiet", "#idea", "---", "> quote _x_", "1. first - 2", "* star - 1", "- dash - 2", "[x] done - 1", "```", "```js", "x()```", "~~~", "```one line```", "-", "✓", "- [ ] box - 1", "- [x] box - 1"];
+
+function line(r: Rand, asked: boolean) {
+  const x = r.next();
+  if (x < 0.07) return "";
+  if (x < 0.16) return asked ? r.pick(QUESTIONS) : "";
+  if (x < 0.25) return r.pick(ODD);
+  const words = r.chance(0.12) ? r.pick(RESTS) : r.chance(0.14) ? `${r.pick(LINKS)}${r.chance(0.3) ? " more" : ""}` : r.pick(WORDS);
+  return `${r.chance(0.2) ? "✓ " : ""}${words}${r.chance(0.15) ? r.pick([" #deep", " #work/clients", " #x"]) : ""}${r.pick(TAILS)}`;
+}
+export function pageText(r: Rand, max = 14, asked = true): string {
+  const out: string[] = []; let depth = 0;
+  for (let i = 1 + r.int(max); i > 0; i--) {
+    depth = Math.max(0, Math.min(5, depth + r.pick([-2, -1, -1, 0, 0, 0, 1, 1])));
+    if (!out.length) depth = 0;
+    const t = line(r, asked);
+    out.push(t && (r.chance(0.04) ? "\t".repeat(depth) : " ".repeat(depth * 2 + (r.chance(0.04) ? 1 : 0))) + t);
+  }
+  return out.join("\n");
+}
+export function page(r: Rand, id: string, kind: Kind = r.pick(["plan", "project"]), name = id, max = 14): Doc {
+  return { id, kind, name, text: pageText(r, max), progress: {}, took: {}, folded: {}, zoom: null, created: 0, updated: 0, file: null, meta: [] };
+}
