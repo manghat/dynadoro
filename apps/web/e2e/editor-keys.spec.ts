@@ -56,7 +56,14 @@ check("Enter above a hidden done line goes after it", "project", "A - 1|\n✓ B 
 check("Enter on a parent whose steps are all hidden makes a step", "project", "Launch - 3|\n  ✓ Copy - 1\nOther - 1", ["Enter", "type:n"], "Launch - 3\n  ✓ Copy - 1\n  n|\nOther - 1", hide);
 check("a done first line in a zoom stays put when you type", "project", "Launch\n  ✓ a - 1\n  b| - 1\nAfter - 1", ["type:x"], "Launch\n  ✓ a - 1\n  bx| - 1\nAfter - 1", { ...hide, doc: { zoom: "launch" }, also: shows(1) });
 check("a page where everything is done shows everything", "project", "✓ A - 1|\n✓ B - 1", [], "✓ A - 1|\n✓ B - 1", { ...hide, also: shows(2) });
-check("a line just checked off stays a moment, then goes", "project", "A - 1\nB| - 1\nC - 1", ["Mod-Shift-Enter"], "A - 1\n✓ B| - 1\nC - 1", { ...hide, also: async () => { await shows(3)(); await page.waitForTimeout(200); await shows(3)(); await shows(2)(); } });
+// On a clock of the test's own: the line stays 1.8 s, and a slow machine could take longer than that to look.
+test("a line just checked off stays a moment, then goes", async () => {
+  await page.clock.install(); await setup(page, "project", "A - 1\nB| - 1\nC - 1", hide); await shows(3)();
+  await page.clock.pauseAt(Date.now() + 60_000);
+  await press(page, "Mod-Shift-Enter"); await page.clock.runFor(1500); await see(page, "A - 1\n✓ B| - 1\nC - 1"); await shows(3)();
+  await page.clock.runFor(3000); await shows(2)();
+  await page.clock.resume();
+});
 const clip = (type: "copy" | "cut" | "paste", put?: string) => page.evaluate(([type, put]) => { const dt = new DataTransfer(); if (put != null) dt.setData("text/plain", put); document.activeElement!.dispatchEvent(new ClipboardEvent(type, { clipboardData: dt, bubbles: true, cancelable: true })); return dt.getData("text/plain"); }, [type, put] as const);
 test("copy gives the page's own indentation", async () => { await setup(page, "project", "^A\n  b\n    c|"); expect(await clip("copy")).toBe("A\n  b\n    c"); });
 test("copy leaves out what's hidden", async () => { await setup(page, "project", "^A\n  b\nC|", { doc: { folded: { a: true } } }); expect(await clip("copy")).toBe("A\nC"); });
