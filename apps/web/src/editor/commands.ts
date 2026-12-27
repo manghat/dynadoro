@@ -35,7 +35,7 @@ export function indent(c: Controller, dir: 1 | -1, dropDash = false): boolean {
   }
   if (dropDash) { const x = state.doc.lineAt(state.selection.main.head), m = /\s*[-–—:]\s*$/.exec(x.text); if (m) changes.push({ from: x.from + m.index, to: x.to }); }
   if (!changes.length) return true;
-  view.dispatch({ changes, annotations: [structural.of(true), ...own("input.indent")], scrollIntoView: true });
+  const set = state.changes(changes); view.dispatch({ changes: set, selection: state.selection.map(set, 1), annotations: [structural.of(true), ...own("input.indent")], scrollIntoView: true });
   // Indenting under a folded line opens it, so the line doesn't vanish.
   if (dir > 0) for (const f of tops) { const now = c.core.lines(c.doc), p = now[f]?.parent ?? -1; if (p >= 0 && doc.folded[now[p].key]) c.run({ do: "fold", docId: doc.id, key: now[p].key, on: false }); }
   return true;
@@ -73,9 +73,9 @@ function enter(c: Controller): boolean {
     const box = BOX_RE.exec(body), li = /^([-*+•])\s+\S/.exec(body.replace(CHECK_RE, "")), num = /^(\d+)([.)])\s+\S/.exec(body);
     if (box) next += body.slice(0, box[0].indexOf("[")) + "[ ] "; else if (li) next += li[1] + " "; else if (num) next += `${+num[1] + 1}${num[2]} `;
   }
-  // A split before a space starts the new line on the word.
-  const last = state.doc.lineAt(s.to); let to = s.to; while (to < last.to && /[ \t]/.test(state.sliceDoc(to, to + 1))) to++;
-  view.dispatch({ changes: { from: s.from, to, insert: "\n" + next }, selection: { anchor: s.from + 1 + next.length }, scrollIntoView: true, annotations: own("input") });
+  // A split before a space starts the new line on the word. With only spaces left, there's nothing to split.
+  const last = state.doc.lineAt(s.to), bare = s.empty && !state.sliceDoc(s.to, last.to).trim(), from = bare ? last.to : s.from; let to = bare ? last.to : s.to; while (to < last.to && /[ \t]/.test(state.sliceDoc(to, to + 1))) to++;
+  view.dispatch({ changes: { from, to, insert: "\n" + next }, selection: { anchor: from + 1 + next.length }, scrollIntoView: true, annotations: own("input") });
   return true;
 }
 function backspace(v: EditorView): boolean {

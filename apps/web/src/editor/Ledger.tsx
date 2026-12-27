@@ -7,7 +7,7 @@ import { createPortal } from "react-dom";
 import type { LedgerProps } from "../shell/ports";
 import { Answer, keepCaret, say, Tray } from "./Answers";
 import { calm, Controller, emptyBranch, isTouch, type Props, type Shot, type Spot } from "./controller";
-import { follow, gestures, SWIPE_W, tokenAt, type Swipe } from "./gestures";
+import { follow, gestures, SWIPE_W, type Swipe } from "./gestures";
 import { KeyRow, useKeyboard } from "./KeyRow";
 import { leadOf } from "./text";
 import "./ledger.css";
@@ -34,11 +34,12 @@ export function Ledger({ core, doc, ref, touch = isTouch(), ...rest }: LedgerPro
     page.current.animate([{ opacity: 0, transform: `translateX(${zoomed && (!was || zoomed.startsWith(was)) ? 10 : -10}px)` }, {}], { duration: 220, easing: "cubic-bezier(.2,.8,.2,1)" });
   }, [zoomed]);
   useLayoutEffect(() => { c?.paintClock(); });
-  return <div className={`lg${s?.phone ? " phone" : ""}${s?.touch ? " touch" : ""}${s?.outlined ? " outlined" : ""}${rest.focusMode ? " focusing" : ""}`}>
+  return <div className={`lg${s?.phone ? " phone" : ""}${s?.touch ? " touch" : ""}${s?.outlined ? " outlined" : ""}${rest.focusMode ? " focusing" : ""}${keys ? " writing" : ""}`}>
     <div ref={page} className="lg-page">
       <div className="lg-under" aria-hidden>{s && c && <Bands s={s} />}</div>
+      <div className="lg-lines" aria-hidden>{s && <Guides s={s} />}</div>
       <div ref={host} className="lg-ed" />
-      {c && s && <div className="lg-over"><Gutter c={c} s={s} hover={c.hoverLine} /><Answers c={c} s={s} />{swipe && <SwipeLayer c={c} s={s} w={swipe} close={() => close.current()} />}{!keys && <Suggest c={c} />}<Chip c={c} s={s} /></div>}
+      {c && s && <div className="lg-over"><Gutter c={c} s={s} hover={c.hoverLine} /><Answers c={c} s={s} />{swipe && <SwipeLayer c={c} s={s} w={swipe} close={() => close.current()} />}{!keys && <Suggest c={c} at={s.hang} />}<Chip c={c} s={s} /></div>}
       {c && s?.empty && <button type="button" className="lg-first" onClick={() => c.focus()}>{emptyBranch(doc.kind)}</button>}
     </div>
     {c && s && <Slots c={c} s={s} />}
@@ -62,14 +63,22 @@ function Gutter({ c, s, hover }: { c: Controller; s: Shot; hover: number }) {
   return <div className="lg-gut">{s.spots.map((p) => {
     const l = L[p.line]; if (!l || l.type === "blank") return null;
     if (l.type === "code") return l.fence === "open" ? <Copy key={p.line} c={c} l={l} top={p.top} /> : null;
-    const top = l.parent < 0 || l.parent === s.root, bullet = s.outlined && !(top && (!l.kids || l.type === "q")), shut = !!l.kids && (!!doc.folded[l.key] || !firstKid(s, l));
-    return <Mark key={p.line} c={c} p={p} l={l} bullet={bullet} shut={shut} grip={hover === p.line && !s.touch} guide={l.kids && !shut ? s.bottomOf(lastKid(s, l)) - p.top - p.height : 0} phone={s.phone} />;
+    const bullet = bulleted(s, l), shut = !!l.kids && (!!doc.folded[l.key] || !firstKid(s, l));
+    return <Mark key={p.line} c={c} p={p} l={l} bullet={bullet} shut={shut} grip={hover === p.line && !s.touch} phone={s.phone} />;
   })}</div>;
+}
+const bulleted = (s: Shot, l: Line) => s.outlined && !((l.parent < 0 || l.parent === s.root) && (!l.kids || l.type === "q"));
+/** A thin line down from each open parent, behind the text. */
+function Guides({ s }: { s: Shot }) {
+  return <>{s.spots.map((p) => {
+    const l = s.page.lines[p.line]; if (!l?.kids || l.type === "blank" || l.type === "code" || !bulleted(s, l) || s.page.doc.folded[l.key] || !firstKid(s, l)) return null;
+    const top = p.top + p.height; return <span key={p.line} className="lg-guide" style={{ transform: `translate(${p.x}px, ${top}px)`, height: s.bottomOf(lastKid(s, l)) - top }} />;
+  })}</>;
 }
 const firstKid = (s: Shot, l: Line) => { for (let i = l.line + 1; i <= l.end; i++) if (!s.hidden(i)) return true; return false; };
 const lastKid = (s: Shot, l: Line) => { for (let i = l.end; i > l.line; i--) if (!s.hidden(i)) return i; return l.line; };
-interface MarkProps { c: Controller; p: Spot; l: Line; bullet: boolean; shut: boolean; grip: boolean; guide: number; phone: boolean }
-const Mark = memo(function Mark({ c, p, l, bullet, shut, grip, guide, phone }: MarkProps) {
+interface MarkProps { c: Controller; p: Spot; l: Line; bullet: boolean; shut: boolean; grip: boolean; phone: boolean }
+const Mark = memo(function Mark({ c, p, l, bullet, shut, grip, phone }: MarkProps) {
   if (!bullet && !grip) return null;
   const at = { transform: `translate(${p.x}px, ${p.top}px)` }, fold = () => c.run({ do: "fold", docId: c.docId, key: l.key }), kids = !!l.kids, name = l.title || "this line";
   // A phone has room for one mark: a parent's is its chevron, which folds. Opening a line is a swipe, or in its tray.
@@ -77,9 +86,8 @@ const Mark = memo(function Mark({ c, p, l, bullet, shut, grip, guide, phone }: M
     {bullet && !(phone && kids) && <button type="button" data-grip={p.line} tabIndex={-1} className={`lg-bul${kids ? " par" : ""}${shut ? " shut" : ""}${grip ? " grip" : ""}`} style={at} title="Zoom in  ⌘.  ·  Drag to move" aria-label={`Open ${name}`} onMouseDown={keepCaret} onClick={(e) => { if (e.altKey && kids) fold(); else c.zoom(l.key); }}>{grip ? <GripVertical size={13} /> : <i />}</button>}
     {!bullet && grip && <button type="button" data-grip={p.line} tabIndex={-1} className="lg-bul grip" style={at} title="Drag to move" aria-label={`Move ${name}`} onMouseDown={keepCaret}><GripVertical size={13} /></button>}
     {bullet && kids && <button type="button" data-grip={phone ? p.line : undefined} className={`lg-fold${shut ? " shut" : ""}${grip ? " hov" : ""}`} style={at} title={shut ? "Unfold" : "Fold"} aria-label={`${shut ? "Unfold" : "Fold"} ${name}`} aria-expanded={!shut} onMouseDown={keepCaret} onClick={fold}><ChevronDown size={phone ? 15 : 12} strokeWidth={2.2} /></button>}
-    {bullet && guide > 0 && <span className="lg-guide" style={{ transform: `translate(${p.x}px, ${p.top + p.height}px)`, height: guide }} />}
   </>;
-}, (a, b) => a.p.x === b.p.x && a.p.top === b.p.top && a.p.height === b.p.height && a.p.line === b.p.line && a.l.key === b.l.key && !!a.l.kids === !!b.l.kids && a.bullet === b.bullet && a.shut === b.shut && a.grip === b.grip && a.guide === b.guide && a.phone === b.phone);
+}, (a, b) => a.p.x === b.p.x && a.p.top === b.p.top && a.p.height === b.p.height && a.p.line === b.p.line && a.l.key === b.l.key && !!a.l.kids === !!b.l.kids && a.bullet === b.bullet && a.shut === b.shut && a.grip === b.grip && a.phone === b.phone);
 
 function Copy({ c, l, top }: { c: Controller; l: Line; top: number }) {
   const [did, setDid] = useState(false);
@@ -118,23 +126,17 @@ function SwipeLayer({ c, s, w, close }: { c: Controller; s: Shot; w: Swipe; clos
     </span>}
   </div>;
 }
-/** Where something hangs under the caret, kept inside the page. */
-function under(c: Controller, pos: number, width: number) {
-  const at = c.view.coordsAtPos(pos, 1), box = c.host.getBoundingClientRect(); if (!at) return null;
-  return { left: Math.max(0, Math.min(at.left - box.left, box.width - width)), top: at.bottom - box.top + 5 };
-}
-function Suggest({ c }: { c: Controller }) {
-  const s = c.suggest; if (!s) return null; const at = under(c, s.from, 280); if (!at) return null;
-  return <div className="lg-ac" role="listbox" aria-label="Suggestions" style={at}>{s.items.map((x, i) => <div role="option" aria-selected={i === s.i} key={x.label} className={i === s.i ? "on" : ""} onMouseDown={(e) => { e.preventDefault(); c.pick(i); }}><b style={x.color ? { color: `var(--tc-${x.color})` } : undefined}>{x.label}</b><span>{x.hint}</span></div>)}</div>;
+function Suggest({ c, at }: { c: Controller; at: Shot["hang"] }) {
+  const s = c.suggest; if (!s || !at || at.token) return null;
+  return <div className="lg-ac" role="listbox" aria-label="Suggestions" style={{ left: at.left, top: at.top }}>{s.items.map((x, i) => <div role="option" aria-selected={i === s.i} key={x.label} className={i === s.i ? "on" : ""} onMouseDown={(e) => { e.preventDefault(); c.pick(i); }}><b style={x.color ? { color: `var(--tc-${x.color})` } : undefined}>{x.label}</b><span>{x.hint}</span></div>)}</div>;
 }
 /** The caret inside a link or tag offers to open it: there's no ⌘-click on a phone. */
 function Chip({ c, s }: { c: Controller; s: Shot }) {
-  const sel = c.view.state.selection.main; if (!s.focused || !sel.empty || c.suggest || c.view.composing) return null;
-  const t = tokenAt(c, sel.head); if (!t || sel.head <= t.from || sel.head >= t.to) return null; const at = under(c, t.from, 180); if (!at) return null;
+  const at = s.hang, t = at?.token; if (!at || !t || c.suggest) return null;
   let label = "Open link";
   if (t.kind === "tag") { if (c.props.tag === t.value) return null; label = `Show only #${t.value}`; }
   else if (t.kind === "wiki") { const r = c.core.resolve(t.value, c.doc); if (!r) label = `New page “${t.value.split("›")[0].trim()}”`; else if ("docId" in r) { const d = c.core.doc(r.docId); label = `Open “${(r.line != null && d && c.core.lines(d)[r.line]?.title) || d?.name || t.value}”`; } }
-  return <button type="button" className="lg-chip" style={at} onMouseDown={keepCaret} onClick={() => follow(c, t)}>{label}{!s.touch && <kbd>⌘-click</kbd>}</button>;
+  return <button type="button" className="lg-chip" style={{ left: at.left, top: at.top }} onMouseDown={keepCaret} onClick={() => follow(c, t)}>{label}{!s.touch && <kbd>⌘-click</kbd>}</button>;
 }
 /** A screen reader reads the line as the caret reaches it; its answer follows. */
 function Speak({ c, s }: { c: Controller; s: Shot }) {

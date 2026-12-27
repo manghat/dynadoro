@@ -3,10 +3,10 @@ import { expect, test, type Page } from "@playwright/test";
 import { line, lines, open, press, see, setup, text, type Setup } from "./editor-kit";
 
 test.skip(({ isMobile }) => !!isMobile, "keys belong to a desk");
-let page: Page, errors: string[];
+let page: Page, errors: string[] = [];
 test.beforeAll(async ({ browser }, info) => { page = await browser.newPage({ baseURL: info.project.use.baseURL, viewport: info.project.use.viewport }); errors = await open(page); });
 test.afterEach(() => { expect(errors.splice(0)).toEqual([]); });
-test.afterAll(() => page.close());
+test.afterAll(() => page?.close());
 const check = (name: string, kind: "plan" | "project", before: string, keys: string[], after: string, o: Setup & { also?: () => Promise<void> } = {}) =>
   test(name, async () => { const { also, ...rest } = o; await setup(page, kind, before, rest); await press(page, ...keys); await see(page, after); await also?.(); });
 const shows = (n: number) => async () => { await expect(page.locator(".lg .cm-line:not(.lg-gone)")).toHaveCount(n); };
@@ -56,7 +56,7 @@ check("Enter above a hidden done line goes after it", "project", "A - 1|\n✓ B 
 check("Enter on a parent whose steps are all hidden makes a step", "project", "Launch - 3|\n  ✓ Copy - 1\nOther - 1", ["Enter", "type:n"], "Launch - 3\n  ✓ Copy - 1\n  n|\nOther - 1", hide);
 check("a done first line in a zoom stays put when you type", "project", "Launch\n  ✓ a - 1\n  b| - 1\nAfter - 1", ["type:x"], "Launch\n  ✓ a - 1\n  bx| - 1\nAfter - 1", { ...hide, doc: { zoom: "launch" }, also: shows(1) });
 check("a page where everything is done shows everything", "project", "✓ A - 1|\n✓ B - 1", [], "✓ A - 1|\n✓ B - 1", { ...hide, also: shows(2) });
-check("a line just checked off stays a moment, then goes", "project", "A - 1\nB| - 1\nC - 1", ["Mod-Shift-Enter"], "A - 1\n✓ B| - 1\nC - 1", { ...hide, also: async () => { await shows(3)(); await page.waitForTimeout(1200); await shows(3)(); await shows(2)(); } });
+check("a line just checked off stays a moment, then goes", "project", "A - 1\nB| - 1\nC - 1", ["Mod-Shift-Enter"], "A - 1\n✓ B| - 1\nC - 1", { ...hide, also: async () => { await shows(3)(); await page.waitForTimeout(500); await shows(3)(); await shows(2)(); } });
 const clip = (type: "copy" | "cut" | "paste", put?: string) => page.evaluate(([type, put]) => { const dt = new DataTransfer(); if (put != null) dt.setData("text/plain", put); document.activeElement!.dispatchEvent(new ClipboardEvent(type, { clipboardData: dt, bubbles: true, cancelable: true })); return dt.getData("text/plain"); }, [type, put] as const);
 test("copy gives the page's own indentation", async () => { await setup(page, "project", "^A\n  b\n    c|"); expect(await clip("copy")).toBe("A\n  b\n    c"); });
 test("copy leaves out what's hidden", async () => { await setup(page, "project", "^A\n  b\nC|", { doc: { folded: { a: true } } }); expect(await clip("copy")).toBe("A\nC"); });

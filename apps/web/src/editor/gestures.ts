@@ -83,11 +83,18 @@ export function gestures(c: Controller, page: HTMLElement, onSwipe: (s: Swipe | 
   let mode: "" | "wait" | "scroll" | "swipe" | "lift" | "dial" = "", id = -1, x0 = 0, y0 = 0, line = -1, hold = 0, l: Lift | null = null, d: Dial | null = null, sw: Swipe | null = null, target: Element | null = null;
   const show = (s: Swipe | null) => { sw = s; page.style.setProperty("--sx", `${s?.dx ?? 0}px`); view.dispatch({ effects: setMoving.of(s ? { lines: [s.line, s.line], cls: s.open || !s.dx ? "ln-slide rest" : "ln-slide" } : { lines: null, cls: "" }) }); onSwipe(s); };
   const quiet = (yes: boolean) => document.body.classList.toggle("lg-held", yes);
-  const reset = () => { clearTimeout(hold); mode = ""; id = -1; l = null; d = null; quiet(false); };
+  // A touch keeps going to what it started on, even once CodeMirror has drawn that line again and it's off the page: so
+  // that's what is listened to, for as long as the finger is down.
+  let letGo = () => {};
+  const listen = (el: EventTarget) => {
+    letGo(); const o = { passive: false }; el.addEventListener("touchmove", moved as EventListener, o); el.addEventListener("touchend", ended as EventListener, o); el.addEventListener("touchcancel", stopped);
+    letGo = () => { el.removeEventListener("touchmove", moved as EventListener); el.removeEventListener("touchend", ended as EventListener); el.removeEventListener("touchcancel", stopped); letGo = () => {}; };
+  };
+  const reset = () => { letGo(); clearTimeout(hold); mode = ""; id = -1; l = null; d = null; quiet(false); };
   on(page, "touchstart", (e) => {
     touchedAt = Date.now();
     if (e.touches.length > 1) { clearTimeout(hold); l?.cancel(); d?.cancel(); if (mode === "swipe") show(null); reset(); mode = "scroll"; return; }
-    target = e.target as Element;
+    target = e.target as Element; listen(target);
     if (sw?.open) { if (target.closest(".lg-swipe")) { mode = "scroll"; return; } show(null); }
     const t = e.touches[0]; id = t.identifier; x0 = t.clientX; y0 = t.clientY; line = c.lineAtY(y0); mode = "wait";
     if (line < 0 || target.closest(".lg-slot, .lg-ans button, textarea")) { mode = "scroll"; return; }
@@ -101,7 +108,7 @@ export function gestures(c: Controller, page: HTMLElement, onSwipe: (s: Swipe | 
       l = lift(c, line, x0, y0, true); if (l) { mode = "lift"; quiet(true); buzz(12); }
     }, HOLD);
   }, { passive: true });
-  on(page, "touchmove", (e) => {
+  const moved = (e: TouchEvent) => {
     const t = [...e.changedTouches].find((q) => q.identifier === id); if (!t || !mode || mode === "scroll") return;
     const dx = t.clientX - x0, dy = t.clientY - y0;
     if (mode === "wait") {
@@ -116,8 +123,8 @@ export function gestures(c: Controller, page: HTMLElement, onSwipe: (s: Swipe | 
     const kind = c.page(view.state).lines[line].type, can = dx < 0 || (kind !== "q" && kind !== "comment"), pull = can ? dx : dx * 0.15, past = can && Math.abs(dx) >= PAST;
     if (past && !sw?.past) buzz();
     show({ line, dx: Math.max(-220, Math.min(140, pull)), open: false, past });
-  }, { passive: false });
-  on(page, "touchend", (e) => {
+  };
+  const ended = (e: TouchEvent) => {
     touchedAt = Date.now(); clearTimeout(hold); const was = mode;
     if (was === "wait" && target && pressed(c, target, x0, y0, false)) e.preventDefault();
     else if (was === "lift") { e.preventDefault(); l?.drop(); }
@@ -127,12 +134,12 @@ export function gestures(c: Controller, page: HTMLElement, onSwipe: (s: Swipe | 
       if (s.dx <= -PAST) show({ ...s, open: true, dx: -SWIPE_W }); else { show(null); if (s.past && s.dx > 0) check(c, [s.line]); }
     }
     reset();
-  }, { passive: false });
-  on(page, "touchcancel", () => { l?.cancel(); d?.cancel(); if (mode === "swipe") show(null); reset(); });
+  };
+  const stopped = () => { l?.cancel(); d?.cancel(); if (mode === "swipe") show(null); reset(); };
   on(page, "contextmenu", (e) => { if (mode === "lift" || mode === "dial" || mode === "swipe") e.preventDefault(); });
   on(document, "selectstart" as "select", (e) => { if (mode === "lift" || mode === "dial" || mode === "swipe") e.preventDefault(); });
   const closeSwipe = () => { if (sw?.open) show(null); };
   addEventListener("scroll", closeSwipe, { capture: true, passive: true }); off.push(() => removeEventListener("scroll", closeSwipe, true));
-  return { closeSwipe, stop() { clearTimeout(hold); off.forEach((f) => f()); } };
+  return { closeSwipe, stop() { reset(); off.forEach((f) => f()); } };
 }
 export const SWIPE_W = 204;

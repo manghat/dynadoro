@@ -10,6 +10,7 @@ import { clipboard, keys } from "./commands";
 import { drawnCaret } from "./caret";
 import { lineColours, movingField, redraw, setSlots, slotField, slotId, type Slot } from "./decorate";
 import { external, hiddenAt, hiddenField, hiding, setHidden, structural, shownSpan, textStart } from "./hidden";
+import { tokenAt, type Token } from "./gestures";
 import { columns, diffText, leadOf } from "./text";
 
 export type Props = Omit<LedgerProps, "ref" | "core" | "doc">;
@@ -21,6 +22,8 @@ export interface Shot {
   page: Page; spots: Spot[]; width: number; col: number; phone: boolean; touch: boolean; outlined: boolean; pad: number; root: number | null;
   hidden(line: number): boolean; bottomOf(line: number): number; caret: number; focused: boolean; empty: boolean; blank: boolean;
   slots: Map<string, HTMLElement>; tray: number; flash: Map<number, number>;
+  /** Where the suggestions, or the offer to open the link the caret is in, hang from. */
+  hang: { left: number; top: number; token: Token | null } | null;
 }
 const coarse = typeof matchMedia === "function" ? matchMedia("(pointer: coarse)") : null;
 export const isTouch = () => !!coarse?.matches;
@@ -75,13 +78,13 @@ export class Controller {
     return EditorState.create({
       doc: d.text, selection: { anchor: 0 },
       extensions: [
-        hiding(() => this.touch), slotField(this), movingField, lineColours(this), drawnCaret(this), history({ newGroupDelay: 1500 }), this.attrs.of(this.content()),
+        hiding(() => this.touch), slotField(this), movingField, lineColours(this), drawnCaret(this), history({ newGroupDelay: 1500, minDepth: 500 }), this.attrs.of(this.content()),
         Prec.high(keymap.of(keys(this))), keymap.of([...historyKeymap, ...standardKeymap]), EditorView.lineWrapping, clipboard(this), placeholder(() => this.hint()),
         EditorView.scrollMargins.of(() => { const b = this.bars(); return { top: b.top + 12, bottom: b.bottom + 24 }; }),
         EditorView.domEventHandlers({
           pointerdown: () => { this.placed = true; }, beforeinput: () => { this.placed = true; }, keydown: (e) => { if (!e.metaKey && !e.ctrlKey) this.placed = true; },
           blur: () => { this.suggest = null; setTimeout(() => { if (!this.gone && !this.view.hasFocus) this.project(false); }, 0); },
-          compositionend: () => { setTimeout(() => this.catchUp(), 0); },
+          compositionend: () => { setTimeout(() => { this.catchUp(); this.agree(); }, 0); },
         }),
         EditorState.tabSize.of(2),
       ],
@@ -117,7 +120,7 @@ export class Controller {
     view.update(trs);
     if (mine) {
       this.sig = this.viewSig();
-      if (trs.some((t) => t.isUserEvent("undo") || t.isUserEvent("redo"))) this.project(true);
+      this.agree();
       this.catchUp();
     }
     this.offer(trs);
@@ -208,6 +211,12 @@ export class Controller {
   sync(keep = false) {
     const s = this.viewSig(), moved = s !== this.sig; this.sig = s;
     if (moved) { this.project(false); this.land(); } else if (keep || this.core.state.settings.hideDone) this.project(true); else this.refresh();
+  }
+  /** An edit can put lines under a fold, or out from under one. What shows is always what the core says shows. */
+  private agree() {
+    const d = this.doc, { state } = this.view, h = state.field(hiddenField); if (this.gone || this.view.composing || d.text !== this.text) return;
+    if (!h.ranges.length && !d.zoom && !this.core.state.settings.hideDone && !Object.values(d.folded).some(Boolean)) return;
+    const v = this.core.view(d, this.filter()); for (let i = 0; i < state.doc.lines; i++) if (v.hidden[i] !== !!hiddenAt(h, state.doc.line(i + 1).from)) return this.project(true);
   }
   /** Works out which lines show. `keep`: the caret's own line doesn't go from under it; one that's done waits for a pause in the typing. */
   project(keep: boolean) {
@@ -301,11 +310,17 @@ export class Controller {
         page, spots, col, width: this.host.clientWidth, phone: this.phone, touch: this.touch, pad: h.pad, root: this.root, hidden,
         outlined: L.some((l) => l.kids && l.type !== "code" && !hidden(l.line)), bottomOf: (n) => { const b = box(n); return b.top + b.height; },
         caret: view.hasFocus ? doc.lineAt(state.selection.main.head).number - 1 : -1, focused: view.hasFocus, empty: span.from > span.to, blank: doc.length === 0,
-        slots: new Map(this.slotEls), tray: this.tray, flash: new Map(this.flashes),
+        slots: new Map(this.slotEls), tray: this.tray, flash: new Map(this.flashes), hang: this.hanging(),
       };
     },
     write: (shot: Shot) => { this.shot = shot; this.tell(); this.seen(); },
   };
+  private hanging(): Shot["hang"] {
+    const { state } = this.view, s = state.selection.main; let token: Token | null = null;
+    if (!this.suggest) { if (!this.view.hasFocus || !s.empty || this.view.composing) return null; token = tokenAt(this, s.head); if (!token || s.head <= token.from || s.head >= token.to) return null; }
+    const at = this.view.coordsAtPos(this.suggest ? this.suggest.from : token!.from, 1), box = this.host.getBoundingClientRect(), wide = token ? 180 : 280;
+    return at && { left: Math.max(0, Math.min(at.left - box.left, box.width - wide)), top: at.bottom - box.top + 5, token };
+  }
   slotFor(line: number, kind: Slot["kind"]) { return this.shot?.slots.get(slotId({ line, kind })); }
 
   /** The countdown and the band: read from the core's clock and written straight to the page, four times a second. */
@@ -330,8 +345,11 @@ export class Controller {
   /** The keyboard came up or the bars moved: the line being written on stays in sight. */
   keepInSight() { if (this.view.hasFocus && !this.view.composing) this.view.dispatch({ effects: EditorView.scrollIntoView(this.view.state.selection.main.head) }); }
   hover(line: number) { if (line !== this.hoverLine) { this.hoverLine = line; this.tell(); } }
-  /** What the shell's fixed bars, or the key row, cover at the top and bottom of the window. */
-  private bars() { const cs = getComputedStyle(this.host.parentElement!); return { top: parseFloat(cs.scrollMarginTop) || 0, bottom: this.keyRow || parseFloat(cs.scrollMarginBottom) || 0 }; }
+  /** What's covered at the top and bottom of the window: by the shell's fixed bars, the keyboard, and the key row on it. */
+  private bars() {
+    const cs = getComputedStyle(this.host.parentElement!), vv = window.visualViewport, whole = !vv || vv.scale > 1.01, top = whole ? 0 : vv.offsetTop, foot = whole ? 0 : Math.max(0, innerHeight - vv.offsetTop - vv.height);
+    return { top: Math.max(top, parseFloat(cs.scrollMarginTop) || 0), bottom: this.keyRow ? foot + this.keyRow : Math.max(foot, parseFloat(cs.scrollMarginBottom) || 0) };
+  }
   private seen() { if (!this.viewRaf) this.viewRaf = requestAnimationFrame(() => { this.viewRaf = 0; if (!this.gone) this.props.onView?.(); }); }
   private get nothing() { const s = shownSpan(this.view.state); return s.from > s.to; }
   focus(where: "last" | "end" = "last") {
@@ -359,8 +377,8 @@ export class Controller {
   sees(line: number) {
     const { state } = this.view; if (line < 0 || line >= state.doc.lines) return false;
     const pos = state.doc.line(line + 1).from; if (hiddenAt(state.field(hiddenField), pos)) return false;
-    const b = this.view.lineBlockAt(pos), top = this.view.documentTop + b.top, bars = this.bars(), vv = window.visualViewport;
-    return top + b.height > bars.top + 8 && top < (vv ? vv.height : innerHeight) - bars.bottom - 8;
+    const b = this.view.lineBlockAt(pos), top = this.view.documentTop + b.top, bars = this.bars();
+    return top + b.height > bars.top + 8 && top < innerHeight - bars.bottom - 8;
   }
   /** The line the person put the caret on themselves, or null: a caret we placed doesn't say where they want to start. */
   placedLine() { return this.placed ? this.view.state.doc.lineAt(this.view.state.selection.main.head).number - 1 : null; }

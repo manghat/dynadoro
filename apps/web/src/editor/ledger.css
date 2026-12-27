@@ -8,6 +8,8 @@
 .lg-page { position: relative; container-type: inline-size; touch-action: pan-y pinch-zoom; min-height: calc(var(--lh) * 8); cursor: text; scroll-margin: var(--bar-top, 0px) 0 var(--bar-bottom, 0px); }
 .lg.outlined .lg-page { margin-left: var(--chev); }
 .lg.phone.outlined .lg-page { margin-left: 14px; }
+/* With the keyboard up, the end of the page can still be scrolled clear of it. */
+.lg.writing { padding-bottom: 50vh; }
 @container (max-width: 760px) { .lg-ed, .lg-over { --ans-w: 170px; --gap: 16px; } }
 .lg.phone :is(.lg-ed, .lg-over) { --ans-w: 72px; --gap: 10px; }
 
@@ -96,7 +98,7 @@
 .lg.phone .lg-gut .lg-fold { width: var(--bul); margin-left: calc(var(--bul) * -1); opacity: 1; } .lg.phone .lg-fold.shut { color: var(--text); }
 /* A finger needs more than the mark it aims at, mostly toward the edge, where there's no text to hit by mistake. */
 .lg.touch :is(.lg-bul, .lg-fold)::after { content: ""; position: absolute; inset: 0 0 0 -18px; }
-.lg-guide { width: 1px; margin-left: calc(var(--bul) / -2); background: rgb(var(--rule) / .1); }
+.lg-lines { position: absolute; inset: 0; pointer-events: none; } .lg-guide { position: absolute; left: 0; top: 0; width: 1px; margin-left: calc(var(--bul) / -2); background: rgb(var(--rule) / .1); }
 .lg-copy { left: auto !important; right: 4px; height: var(--lh); padding: 0 9px !important; font: 500 12px/1 var(--sans) !important; color: var(--muted) !important; } .lg-copy:hover { color: var(--text) !important; } .lg-copy.did { color: var(--break-ink) !important; }
 
 /* ─── The answers ─── */
@@ -123,7 +125,7 @@
 /* A finger on a wide screen: the same row, with room to hit things. */
 .lg.touch:not(.phone) .dot i { width: 16px; height: 16px; } .lg.touch:not(.phone) .dot { padding: 10px 4px !important; } .lg.touch:not(.phone) .ans button { position: relative; } .lg.touch:not(.phone) .ans button:not(.dot)::after { content: ""; position: absolute; inset: -9px -4px; }
 /* A phone: the length, and under it when it starts. The rest is a tap away. */
-.phone .ans { height: auto; min-height: var(--lh); width: var(--ans-w); } .phone .s-tap { display: flex; flex-direction: column; align-items: flex-end; justify-content: center; gap: 4px; min-height: var(--lh); width: 100%; font: 500 14px/1 var(--sans) !important; position: relative; } .phone button.s-tap::after { content: ""; position: absolute; inset: -5px -14px -5px -8px; } .phone .s-top, .phone .s-under { display: flex; align-items: center; justify-content: flex-end; gap: 6px; } .phone .s-under { font-size: 11px; } .phone .s-under .a-wait { font-size: 11px; } .phone .a-d { min-width: 0; } .phone .a-live { padding: 6px 9px !important; } .phone .a-bar { width: 40px; height: 3px; } .phone .a-go.small { height: 26px; padding: 0 9px !important; } .phone .s-tap .aq-q { padding: 0 6px; }
+.phone .ans { height: auto; min-height: var(--lh); width: var(--ans-w); } .phone .s-tap { display: flex; flex-direction: column; align-items: flex-end; justify-content: center; gap: 3px; min-height: var(--lh); padding-bottom: 4px !important; box-sizing: border-box; width: 100%; font: 500 14px/1 var(--sans) !important; position: relative; } .phone button.s-tap::after { content: ""; position: absolute; inset: -5px -14px -5px -8px; } .phone .s-top, .phone .s-under { display: flex; align-items: center; justify-content: flex-end; gap: 6px; } .phone .s-under { font-size: 11px; } .phone .s-under .a-wait { font-size: 11px; } .phone .a-d { min-width: 0; } .phone .a-live { padding: 6px 9px !important; } .phone .a-bar { width: 40px; height: 3px; } .phone .a-go.small { height: 26px; padding: 0 9px !important; } .phone .s-tap .aq-q { padding: 0 6px; }
 .lg-slot { cursor: default; } .lg-below { font: 600 14px/1.4 var(--sans); color: var(--focus-ink); padding-bottom: 8px; } .lg-below.a-hint { color: var(--muted); font-weight: 450; font-style: italic; }
 .tray { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 4px 0 8px; } .tray .t-b { display: inline-flex; align-items: center; gap: 6px; height: 44px; min-width: 44px; justify-content: center; padding: 0 12px; border-radius: 12px; font: 600 14px/1 var(--sans); color: var(--text-2); background: rgb(var(--ink) / .07); } .tray .t-b.main { color: var(--on-accent); background: linear-gradient(135deg, var(--focus-a), var(--focus-b)); } .tray .a-dots.big { flex-wrap: wrap; width: 100%; margin-left: -10px; } .tray .big .dot { width: 44px; height: 44px; padding: 0 !important; } .tray .big .dot i { width: 24px; height: 24px; border-width: 2px; }
 
