@@ -19,7 +19,7 @@ The page is built in `apps/web/src/editor` on CodeMirror 6, on the real core, be
 - **A line's length wraps as one.** Dash, number and unit ("- 45 m") stay on the same row. It's drawn that way; the text is unchanged.
 - **On a touch tablet, what a running, held or asking line can do is under it,** in the same tray as on a phone. Beside the line most controls answered to about 26 to 36 by 26px, and they covered the words of a long line. Now each is at least 44px both ways.
 - **On a touch tablet, tapping the count ("0/2") or "done?" opens that tray,** and a second tap closes it. The small dots were the only way to log a pomodoro there. A due line's answers used to be drawn over its count; they're in the tray now.
-- **Play and the count are 44px across but 36px tall on a tablet,** the height of a row. Taller would take taps meant for the next line. The dots in the row are still 24 by 36.
+- **Rows are 44px on a touch tablet,** up from 36, as the owner decided after seeing both. Play and the count are now 44 by 44, and the dots 24 by 44. A page is about a fifth longer. The text and the space inside a wrapped line are the same, and it still follows the line spacing setting, so a tighter setting makes these smaller.
 - **An empty page's example** has a lead-in ("Write your day here, like:"), is in italics and has a thin rule beside it. The ink is unchanged, above 4.5:1 in both themes.
 - **Our own list of text keys** (`basekeys.ts`) in place of CodeMirror's `standardKeymap`. It has the same keys, with our own one-character delete, and leaves out `@codemirror/language`.
 - **Wrapped rows are closer together than lines.** Lines are 36px on a desk, as shipped, but a line's own rows are 26px apart, so a long line reads as one thing. Phone: 38px and 24px.
@@ -69,4 +69,4 @@ Changing the **name** of a plan line while it asks "time's up" drops the questio
 `build: { rollupOptions: { treeshake: { moduleSideEffects: (id) => !/@lezer.common/.test(id) } } }`
 
 ## Open questions
-- **Taller rows on a touch tablet?** Rows 44px apart, up from 36, would make play and the count a full 44 by 44. It changes how the whole page looks, so I haven't.
+None.
