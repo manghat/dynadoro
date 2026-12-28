@@ -79,10 +79,11 @@ export function vercelQueue(env = process.env) {
     if (!res.ok) throw new Error(`queue: ${res.status} ${(await res.text().catch(() => '')).slice(0, 200)}`);
   };
   return {
-    // Whole seconds, rounded down: the ring waits out the rest. The key makes sending the same wake-up twice harmless.
+    // Whole seconds, rounded down: the ring waits out the rest. A ring can be delivered twice, and the key then keeps it
+    // from setting off the next one twice. It costs double, so the first, which nothing repeats, goes without.
     send(msg, req) {
       const delay = Math.max(0, Math.floor((msg.at - Date.now()) / 1000));
-      return call(req, env.VERCEL_REGION || 'iad1', 'POST', '', { 'content-type': 'application/json', 'vqs-delay-seconds': String(delay), 'vqs-retention-seconds': String(delay + 900), 'vqs-idempotency-key': `${msg.gen}.${msg.i}` }, JSON.stringify(msg));
+      return call(req, env.VERCEL_REGION || 'iad1', 'POST', '', { 'content-type': 'application/json', 'vqs-delay-seconds': String(delay), 'vqs-retention-seconds': String(delay + 900), ...(msg.i ? { 'vqs-idempotency-key': `${msg.gen}.${msg.i}` } : {}) }, JSON.stringify(msg));
     },
     done(req) {
       const h = req.headers, region = /^[a-z]{2,5}\d{1,2}$/.test(h['ce-vqsregion'] || '') ? h['ce-vqsregion'] : env.VERCEL_REGION || 'iad1';

@@ -50,7 +50,7 @@ globalThis.fetch = async (url, o = {}) => {
     if (o.method === 'DELETE') { assert.equal(u.pathname, '/api/v3/topic/dynadoro-rings/consumer/group/lease/a%2Fb'); out.done++; return new Response(null, { status: 204 }); }
     assert.equal(u.pathname, '/api/v3/topic/dynadoro-rings');
     const key = o.headers['vqs-idempotency-key'], delay = +o.headers['vqs-delay-seconds']; assert.ok(+o.headers['vqs-retention-seconds'] > delay);
-    if (out.queue.some((m) => m.key === key)) return Response.json({ messageId: 'dup' }, { status: 201 });
+    if (key && out.queue.some((m) => m.key === key)) return Response.json({ messageId: 'dup' }, { status: 201 });
     const m = { key, delay, body: o.body }; out.queue.push(m); setTimeout(() => bring(m), delay * 1000).unref();
     return Response.json({ messageId: key }, { status: 201 });
   }
