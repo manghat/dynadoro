@@ -67,7 +67,7 @@ test("nothing is sent again while the server's list still covers what's coming",
 test("the words are locked, and their length says little", async () => {
   const key = await newKey(), a = await seal(key, { at: 1, title: "a", body: "" }), b = await seal(key, { at: 1, title: "A much longer line than that", body: "with a body" });
   expect(a.length).toBe(b.length); expect(await unseal(key, a)).toEqual({ at: 1, title: "a", body: "" }); await expect(unseal(await newKey(), a)).rejects.toThrow();
-  expect((await seal(key, { at: 1, title: "✓".repeat(120), body: "é".repeat(240) })).length).toBeLessThan(1200); await expect(crypto.subtle.exportKey("raw", key)).rejects.toThrow();
+  const long = await seal(key, { at: 1, title: "क".repeat(120), body: "日".repeat(240) }); expect(long.length).toBeLessThan(1200); expect(await unseal(key, long)).toMatchObject({ title: "क".repeat(120), body: expect.stringMatching(/^日{80,}$/) }); await expect(crypto.subtle.exportKey("raw", key)).rejects.toThrow();
 });
 
 test("Start sends the ends, sealed; pause takes them back; resume and +5 send new ones", async () => {

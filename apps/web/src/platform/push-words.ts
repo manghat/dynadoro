@@ -11,7 +11,7 @@ export interface PushRecord { key: CryptoKey; /** This device's timer, when ther
  *  "changed": it isn't due any more. null: this page can't tell, or couldn't be heard. */
 export type Answer = "rang" | "elsewhere" | "changed" | null;
 
-const MAX = 40, AHEAD = 19 * 36e5, PAD = 256;
+const MAX = 40, AHEAD = 19 * 36e5, PAD = 256, FULL = 3 * PAD;
 /** The server takes 40 ends, up to 20 hours ahead. */
 export function upcoming(line: TimelineEntry[], now: number, quiet = false): End[] {
   const out: End[] = [];
@@ -38,7 +38,10 @@ export const unb64 = (s: string) => Uint8Array.from(atob(s.replace(/-/g, "+").re
 export const newKey = () => crypto.subtle.generateKey({ name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"]) as Promise<CryptoKey>;
 export async function seal(key: CryptoKey, end: End): Promise<string> {
   // Filled up to a round size, so its length doesn't say much about the words.
-  const raw = new TextEncoder().encode(JSON.stringify(end)), body = new Uint8Array(Math.ceil(raw.length / PAD) * PAD).fill(32); body.set(raw);
+  // Counted in bytes: most scripts take two or three a letter, and the server takes only so much.
+  let cut = end, raw = new TextEncoder().encode(JSON.stringify(cut));
+  while (raw.length > FULL && cut.body) { cut = { ...cut, body: Array.from(cut.body).slice(0, -8).join("") }; raw = new TextEncoder().encode(JSON.stringify(cut)); }
+  const body = new Uint8Array(Math.ceil(raw.length / PAD) * PAD).fill(32); body.set(raw);
   const iv = crypto.getRandomValues(new Uint8Array(12)), ct = new Uint8Array(await crypto.subtle.encrypt({ name: "AES-GCM", iv }, key, body));
   const out = new Uint8Array(12 + ct.length); out.set(iv); out.set(ct, 12); return b64(out);
 }
