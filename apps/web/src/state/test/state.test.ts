@@ -249,3 +249,22 @@ test("how often it checks, and when an edit is sent: the shipped app's rules, fi
   const send = (together: boolean, sinceUnsent: number) => sendIn({ together, sinceUnsent });
   expect([send(false, 0), send(false, 3500), send(false, 5000), send(true, 0), send(true, 1400), send(true, 9000)]).toEqual([900, 500, 0, 300, 100, 0]);
 });
+
+test("three tabs, a slow disk, edits at any moment: every line anyone wrote is there once, in every tab", async () => {
+  let seed = 7; const rnd = () => ((seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff), some = (n: number) => Math.floor(rnd() * n);
+  for (let round = 0; round < 8; round++) {
+    const real = await openStore("t", new IDBFactory() as unknown as IDBFactory), late = async <T,>(p: Promise<T>) => { await nap(some(12)); const v = await p; await nap(some(12)); return v; };
+    const slow: Store = { ...real, read: () => late(real.read()), write: async (w) => { await nap(some(12)); return late(real.write(w)); } };
+    const first = await tab(real); first.write("start"); await first.keeper.flush();
+    const tabs = [await tab(slow), await tab(slow), await tab(slow)], wrote = ["start"], going: Promise<unknown>[] = [];
+    for (let i = 0; i < 18; i++) {
+      const t = tabs[some(3)]!, line = `${"qwertyuiopasdfghjk"[i]}${1000 + some(9000)}`, lines = t.text().split("\n");
+      lines.splice(some(lines.length + 1), 0, line); t.write(lines.join("\n")); wrote.push(line);
+      if (rnd() < 0.5) going.push(t.keeper.flush()); if (rnd() < 0.5) going.push(tabs[some(3)]!.keeper.refresh());
+      if (rnd() < 0.6) await nap(some(15));
+    }
+    await Promise.all(going); for (let i = 0; i < 2; i++) for (const t of tabs) { await t.keeper.refresh(); await t.keeper.flush(); }
+    for (const t of tabs) expect(t.text().split("\n").sort(), `round ${round}`).toEqual([...wrote].sort());
+    for (const k of open.splice(0)) k.close();
+  }
+}, 60_000);

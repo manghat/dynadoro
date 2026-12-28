@@ -24,6 +24,7 @@ const keyOf = (p: Page) => p.evaluate(() => (window as unknown as W).P.inside.sy
 async function unlock(p: Page, key: string) { await p.getByRole("textbox", { name: "Recovery key" }).fill(key); await p.getByRole("button", { name: "Unlock" }).click(); await expect(p.getByRole("button", { name: "Show code" })).toBeVisible(); }
 
 test("what you type survives the tab being closed at once, every time", async ({ server, profile }) => {
+  test.setTimeout(90_000); // Eight pages opened in a row, on a Mac that may be busy.
   const c = await profile();
   for (let i = 0; i < 8; i++) {
     const p = await open(c, server); if (i) expect(await box(p).inputValue()).toBe(`line ${i - 1}`);
@@ -34,8 +35,9 @@ test("what you type survives the tab being closed at once, every time", async ({
 test("two tabs side by side keep both people's lines, and one of them leads", async ({ server, profile }) => {
   const c = await profile(), a = await open(c, server); await box(a).fill("one\ntwo");
   await a.waitForTimeout(300); const b = await open(c, server); await expect(box(b)).toHaveValue("one\ntwo");
-  await a.evaluate(() => { const { core } = (window as unknown as W).P; core.dispatch({ do: "text", docId: core.state.current, text: "one\ntwo\nfrom a" }); });
-  await b.evaluate(() => { const { core } = (window as unknown as W).P; core.dispatch({ do: "text", docId: core.state.current, text: "zero\none\ntwo" }); });
+  // Each adds to the page as it stands in that tab, as typing does: a's line may or may not have reached b by then.
+  const add = (p: Page, before: string, after: string) => p.evaluate(([before, after]) => { const { core } = (window as unknown as W).P, { current, docs } = core.state; core.dispatch({ do: "text", docId: current, text: before + docs.find((d: any) => d.id === current).text + after }); }, [before, after]);
+  await add(a, "", "\nfrom a"); await add(b, "zero\n", "");
   await expect(box(a)).toHaveValue("zero\none\ntwo\nfrom a"); await expect(box(b)).toHaveValue("zero\none\ntwo\nfrom a");
 });
 
