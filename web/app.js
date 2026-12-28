@@ -3311,7 +3311,8 @@ Marketing and planning - 3
         if (keepCaret && ed.view && !ed.view.empty) {
           readSel();
           const k = lineOf(s0), f = ed.view.vis[k];
-          at = { f: ed.remap ? ed.remap(f) : f, col: toPageCol(rawLine(ed.view, f), ed.view.base, s0 - lineStart(k)) };
+          at = { f, col: toPageCol(rawLine(ed.view, f), ed.view.base, s0 - lineStart(k)) };
+          if (ed.remap) at = ed.remap(at);
         }
         ed.view = project(d); ed.lastFull = d.text;
         setVal(ed.view.lines.join('\n'));
@@ -6445,15 +6446,19 @@ Marketing and planning - 3
   const runFingerprint = () => (S.run ? JSON.stringify({ ...S.run, toast: null }) : '');
   const syncedSettings = () => Object.fromEntries(Object.entries(S.settings).filter(([k]) => !LOCAL_SETTINGS.has(k)));
   const syncPage = (d) => clone({ kind: d.kind, name: d.name, text: d.text, progress: d.progress, took: d.took || {}, folded: d.folded, zoom: d.zoom || null, meta: d.meta, created: d.created });
-  // A page changed from elsewhere: whoever is typing in it keeps the caret on the same line.
+  // A page changed from elsewhere: whoever is typing in it keeps the caret where it was in that line.
   function followCaret(d, before) {
-    [homeEd, popEd].forEach((ed) => { if (ed && ed.docId === d.id && before !== d.text) ed.remap = (f) => DynaMerge.followLine(before, d.text, f); });
+    [homeEd, popEd].forEach((ed) => { if (ed && ed.docId === d.id && before !== d.text) ed.remap = ({ f, col }) => {
+      const to = DynaMerge.followLine(before, d.text, f);
+      return { f: to, col: DynaMerge.followCol(before.split('\n')[f] || '', d.text.split('\n')[to] || '', col) };
+    }; });
   }
   function showSynced() {
-    applying = true; hotUntil = Date.now() + HOT;
+    applying = true; theirsAt = Date.now();
     try {
       settleDocs(); outsideEdits++; lastRun = runFingerprint();
-      save(); applyType(); applyTagTints(); syncNative(); renderAll(); renderPickers();
+      save(); writeNow(); // on disk at once: sync has already noted that this device has it
+      applyType(); applyTagTints(); syncNative(); renderAll(); renderPickers();
       if (S.run && S.run.kind === 'plan') scheduleRunSync();
     } finally { applying = false; [homeEd, popEd].forEach((ed) => { if (ed) ed.remap = null; }); }
   }
@@ -6500,22 +6505,27 @@ Marketing and planning - 3
   const syncQuiet = () => Sync.quiet();
   // How long to leave between checks (docs/SYNC.md, "How often it checks"). Edits, focus and coming back online don't
   // wait for this. Every check costs the server money, and nearly all of them find nothing.
-  const HOT = 6e4;
-  let hotUntil = 0, checkedAt = 0;
+  let theirsAt = 0, checkedAt = 0, syncing = 0, unsentAt = 0, cameAt = Date.now();
+  // Something arrived from elsewhere in the last `ms`. (Typing here is no reason to look: a send is refused if
+  // anyone else wrote, and that's when we find out.)
+  const heard = (ms) => Date.now() - theirsAt < ms;
+  const writingTogether = () => { const d = curDoc(); return !document.hidden && !!d && !!Sync.linked(d.id); };
   function syncEvery() {
-    const r = S.run, running = !!r && r.phase === 'running', d = curDoc();
-    if (Date.now() < hotUntil) return 4e3; // something just changed, here or elsewhere
-    if (!document.hidden && d && Sync.linked(d.id)) return 4e3; // writing together
+    const r = S.run, running = !!r && r.phase === 'running';
+    if (!document.hidden && heard(2e4)) return 2e3; // someone is at it right now
+    if (writingTogether() || (!document.hidden && heard(6e4))) return 4e3;
     // About to ring: a pause or finish on another device has to get here first.
     if (running && remainingMs() < 45e3 && Sync.account() && !syncQuiet()) return 4e3;
+    // In use: touched, come back to, or sent something in the last few minutes. A window merely left open isn't.
+    if ((!document.hidden && Date.now() - Math.max(lastInput, cameAt, theirsAt) < 3e5) || heard(6e4)) return 1e4;
     return !document.hidden || running ? 3e4 : 12e4;
   }
   // One round at a time across tabs too, each starting from what the last one saved.
   function runSync() {
     if (!PRIMARY || !Sync.active()) return Promise.resolve();
-    checkedAt = Date.now();
-    if (!navigator.locks) return Sync.sync();
-    return navigator.locks.request('dynadoro-sync', () => { Sync.reload(); return Sync.sync(); });
+    checkedAt = Date.now(); unsentAt = 0; clearTimeout(syncT); syncing++;
+    const go = navigator.locks ? navigator.locks.request('dynadoro-sync', () => { Sync.reload(); return Sync.sync(); }) : Sync.sync();
+    return go.finally(() => { syncing--; checkedAt = Date.now(); });
   }
   // Called after every save: note whether a person just changed the timer, then send what's new.
   // Only the main view writes sync state: the menu bar panel's changes arrive here through external().
@@ -6523,8 +6533,12 @@ Marketing and planning - 3
     if (applying || !PRIMARY) return;
     const sig = runFingerprint();
     if (lastRun !== null && sig !== lastRun && (fromPanel || Date.now() - lastInput < 2500)) Sync.touchedRun();
-    lastRun = sig; hotUntil = Date.now() + HOT;
-    if (Sync.active()) { clearTimeout(syncT); syncT = setTimeout(runSync, 900); }
+    lastRun = sig;
+    if (!Sync.active()) return;
+    // Send at a pause in the typing, sooner when someone's likely watching; without a pause, every few seconds.
+    const together = writingTogether() || heard(6e4), now = Date.now();
+    unsentAt = unsentAt || now;
+    clearTimeout(syncT); syncT = setTimeout(runSync, Math.max(0, Math.min(together ? 300 : 900, unsentAt + (together ? 1500 : 4000) - now)));
   }
 
   // One Share button, two plain choices: the same page for both of you, or a copy that goes its own way.
@@ -6652,9 +6666,9 @@ Marketing and planning - 3
     document.addEventListener('compositionstart', () => { composing = true; }, true);
     document.addEventListener('compositionend', () => { composing = false; }, true);
     bindSync();
-    // Half a second of slack, so a tick that comes a little early isn't put off to the next one.
-    if (PRIMARY) setInterval(() => { if (Date.now() - checkedAt >= syncEvery() - 500) runSync(); if (settingsOn) renderSync(); }, 4000);
-    addEventListener('online', runSync); addEventListener('focus', runSync);
+    if (PRIMARY) setInterval(() => { if (!syncing && Date.now() - checkedAt >= syncEvery()) runSync(); }, 500);
+    if (PRIMARY) setInterval(() => { if (settingsOn) renderSync(); }, 4000);
+    addEventListener('online', runSync); addEventListener('focus', () => { cameAt = Date.now(); runSync(); });
     runSync();
     // In a browser, the server that sent the page says whether it can sync; a plain static host can't.
     if (!isNative && /^https?:$/.test(location.protocol)) fetch(`${Sync.server()}/api/config`).then((r) => r.json()).then((c) => { syncAvailable = !!c.dynadoro; renderSync(); }).catch(() => renderSync());
