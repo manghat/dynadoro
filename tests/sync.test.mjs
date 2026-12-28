@@ -625,6 +625,26 @@ test('answers that come late, in any order: nothing is lost or doubled (random e
     } finally { globalThis.fetch = real; }
   }
 });
+for (const others of [false, true]) test(`offline after an answer lost, ${others ? 'someone else writes' : 'nobody else writes'}`, async () => {
+  const a = device({ p: page(START) }), b = device(); const id = await b.sync.join((await a.sync.share('p')).split('#p=')[1]);
+  a.docs.p.text = L('Write - 15', 'Read - 5'); a.lose = 1; await a.sync.sync();
+  a.net = false; for (let i = 0; i < 9; i++) { a.docs.p.text = L(`Write - ${30 + i}`, 'Read - 5'); await a.sync.sync(); } a.net = true;
+  if (others) { await b.sync.sync(); b.docs[id].text += '\nfrom b'; await b.sync.sync(); }
+  for (let i = 0; i < 3; i++) { await a.sync.sync(); await b.sync.sync(); }
+  assert.equal(a.docs.p.text, L('Write - 38', 'Read - 5', ...(others ? ['from b'] : [])));
+});
+test('an ended link leaves no words behind in the saved state', async () => {
+  const a = device({ p: page('x') }); await a.sync.share('p'); a.lose = 1; a.docs.p.text = 'private words'; await a.sync.sync();
+  await a.sync.stop('p'); await a.sync.sync(); const st = JSON.parse(a.saved);
+  assert.deepEqual([st.sent, st.said ?? {}], [{}, {}]);
+});
+test('a deleted account leaves no words behind in the sync state', async () => {
+  ahead += 61e3; Date.now = () => realNow() + ahead; sub = 'delete-words';
+  const a = device({ p: page('x') }); await signIn(a); await a.sync.sync();
+  a.lose = 1; a.docs.p.text = 'private words'; await a.sync.sync(); assert.match(a.saved, /private words/);
+  await a.sync.deleteAccount(); assert.doesNotMatch(a.saved, /private words/); assert.ok(a.docs.p, 'the page stays');
+});
+
 // ─── Ending a link while people write on its page ───
 test('a link ended while the account is behind: a line deleted through the link doesn’t come back', async () => {
   ahead += 3601e3; Date.now = () => realNow() + ahead; sub = 'end-behind';
