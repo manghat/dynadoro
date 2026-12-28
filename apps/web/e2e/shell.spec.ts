@@ -284,6 +284,46 @@ test("opening a live link says the page is shared, while you're on it", async ({
     });
   } finally { await page.goto("about:blank"); await server.close(); }
 });
+/** A link followed in this tab, with the app already running. */
+const follow = (page: Page, hash: string) => page.evaluate((h) => { location.hash = h; }, hash);
+test("a copied page opened while the app is running is one step", async ({ page, baseURL }) => {
+  const server = await startServer({ front: new URL(baseURL!).origin });
+  try {
+    await page.addInitScript(clipboard); await open(page, `${server.url}/app/?test`); await toLaunch(page); await share(page, "Send a copy"); await expect(page.getByText("Link copied.")).toBeVisible();
+    const code = await page.evaluate(() => (window as unknown as { copied: string }).copied.split("#p=")[1]!); expect(code).not.toMatch(/^L/);
+    await synced(page, 's.docs = s.docs.filter((d) => d.name !== "Launch")'); await expect(title(page)).toHaveValue("Today");
+    await follow(page, `#p=${code}`); await expect(title(page)).toHaveValue("Launch"); await expect(page.getByText("“Launch” is in your pages now. It’s your own copy.")).toBeVisible(); expect(await text(page, "Launch")).toBe(LAUNCH);
+    await page.goBack(); await expect(title(page)).toHaveValue("Today"); await page.goForward(); await expect(title(page)).toHaveValue("Launch");
+  } finally { await page.goto("about:blank"); await server.close(); }
+});
+test("coming back from sign-in while the app is running signs you in, and Back leaves Settings", async ({ page, baseURL }) => {
+  const server = await startServer({ front: new URL(baseURL!).origin });
+  try {
+    await open(page, `${server.url}/app/?test`); await toLaunch(page); await follow(page, "#/settings/sync");
+    // Leaving for Google is answered with "nothing here", so this tab stays; the trip is made from outside it.
+    let at = ""; await page.route("**/api/auth/google?*", (r) => { at = r.request().url(); return r.fulfill({ status: 204 }); });
+    await page.getByRole("button", { name: "Sign in with Google" }).click(); await expect.poll(() => at).not.toBe("");
+    for (let i = 0; i < 5 && !at.includes("#auth="); i++) at = (await fetch(at, { redirect: "manual" })).headers.get("location")!;
+    await page.goBack(); await expect(title(page)).toHaveValue("Launch");
+    await follow(page, new URL(at).hash); await expect(page.getByText(server.who.email)).toBeVisible(); await expect.poll(() => hash(page)).toBe("#/settings/sync");
+    await page.goBack(); await expect(title(page)).toHaveValue("Launch"); await page.goForward(); await expect(page.getByText(server.who.email)).toBeVisible();
+  } finally { await page.goto("about:blank"); await server.close(); }
+});
+test("a link that doesn't open leaves you where you were, and Back still gets to the page before", async ({ page, baseURL }) => {
+  const server = await startServer({ front: new URL(baseURL!).origin }), today = async () => { await page.evaluate(() => { const { docs } = (window as unknown as Tested).DynadoroTest.core.state; location.hash = `#/p/${docs.find((d) => d.name === "Today")!.id}`; }); await expect(title(page)).toHaveValue("Today"); };
+  try {
+    await page.addInitScript(clipboard); await open(page, `${server.url}/app/?test`); await toLaunch(page);
+    await share(page, "Edit together"); await page.getByRole("button", { name: "Stop sharing", exact: true }).click(); await expect(page.getByText("No longer shared.")).toBeVisible();
+    const ended = await page.evaluate(() => (window as unknown as { copied: string }).copied.split("#p=")[1]!);
+    await today(); await follow(page, "#/p/launch"); await expect(title(page)).toHaveValue("Launch"); await page.goBack(); await expect(title(page)).toHaveValue("Today"); // Today, Launch, [Today], Launch
+    for (const [code, says] of [["zzz", "That link doesn’t open. It may have been cut short."], [ended, "That live link has ended."]] as const) {
+      await follow(page, `#p=${code}`); await expect(page.getByText(says)).toBeVisible(); await expect(title(page)).toHaveValue("Today"); expect(hash(page)).toMatch(/^#\/p\//);
+    }
+    // Each of those links leaves a step that shows the page you're on, so getting to the one before can take a press more.
+    for (let i = 0; i < 3 && (await title(page).inputValue()) !== "Launch"; i++) { await page.evaluate(() => new Promise<void>((done) => { addEventListener("popstate", () => setTimeout(done, 100), { once: true }); history.back(); })); }
+    await expect(title(page)).toHaveValue("Launch"); await page.goBack(); await expect(title(page)).toHaveValue("Today"); await page.goForward(); await expect(title(page)).toHaveValue("Launch");
+  } finally { await page.goto("about:blank"); await server.close(); }
+});
 test("an offer waits until no note is showing", async ({ page }) => {
   await page.evaluate(() => (window as unknown as Tested).DynadoroTest.status({ offer: { id: "notify", text: "Hear when a block ends", label: "Turn on", run() {}, dismiss() {} } }));
   const offer = page.getByRole("group", { name: "Suggestion" }), note = page.getByText("Only Markdown and text files can become pages"); await expect(offer).toBeVisible();
