@@ -81,7 +81,9 @@ Failures along the way, both in the tests:
 - 104 unit tests in `apps/web` pass, 8 of them for the late loading. `push.test.ts` passed 20 runs of 20. It used to fail about 1 in 12, because an end time read from two looks at the clock can be 1 ms out; it allows 2 ms now, on times only.
 - `push.spec.ts` in the full Chromium: 4 passed. Starting a timer as the app opens and closing it at once passed 10 of 10, on the builds from before and after. That test says the page is hidden, then closes it 150 ms later; a real phone wasn't tried.
 - `platform.spec.ts`, Chromium and WebKit: 18 passed.
-- `platform-app.spec.ts`, Chromium and WebKit: 19 passed, 1 skipped, 4 failed, all in WebKit, on a very busy Mac (load about 130). On a calmer one those four passed 3 times each on both builds. The whole file wasn't run again.
+- `platform-app.spec.ts`, Chromium and WebKit: 19 passed, 1 skipped, 4 failed, all in WebKit, on a very busy Mac (load about 130). On a calmer one those four passed 3 times each on both builds. Only one of the four errors was kept in full: a 30-second timeout.
+
+**With main (2.9.2) merged and the old joining rule gone**, on 8b1fde6: `platform-app.spec.ts` 23 passed, 1 skipped, those four included; `platform.spec.ts` 18; `push.spec.ts` 4; `apps/web` unit tests 106; `packages/sync` 107; `tests/sync.test.mjs` 40 and 4 skipped on files, 44 on the pretend Redis. First load: 277,562 bytes gzipped.
 
 ## Not tested
 - A real iPhone or Android: installing, notifications, the camera, the wake lock, sound from the Home Screen.
