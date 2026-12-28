@@ -7,16 +7,16 @@ const hash = (page: Page) => decodeURIComponent(new URL(page.url()).hash);
 const title = (page: Page) => page.getByRole("textbox", { name: "Page name" });
 /** The platform's own hook (`TestHook`), there with ?test in the address. */
 type Hook = { core: { state: { docs: { id: string; name: string; text: string }[]; current: string }; replace(f: (s: { docs: object[] }) => void, why?: "sync"): void }; flush(): Promise<void>; status(p: object): void };
-declare global { interface Window { DynadoroTest: Hook } }
+type Tested = { DynadoroTest: Hook };
 const LAUNCH = "Competitive research #deep - 3\n  pricing pages, app store reviews\nOne page pitch - 2\nMVP scoping #essential - 4\n  Core flows - 2\n  Cut list - 1\nBuild - 5\nEmail Priya about the logo #work/clients - 15m\n\n? left\n";
 /** A first visit has one page. These tests want a project beside it. */
 async function open(page: Page) {
   await page.goto("./?test"); await expect(title(page)).toHaveValue("Today");
-  await page.evaluate(async (text) => { const t = window.DynadoroTest; t.core.replace((s) => { s.docs.push({ ...s.docs[0], id: "launch", kind: "project", name: "Launch", text }); }); await t.flush(); }, LAUNCH);
+  await page.evaluate(async (text) => { const t = (window as unknown as Tested).DynadoroTest; t.core.replace((s) => { s.docs.push({ ...s.docs[0], id: "launch", kind: "project", name: "Launch", text }); }); await t.flush(); }, LAUNCH);
 }
 /** Once everything is on disk. */
-const reload = async (page: Page, how?: Parameters<Page["reload"]>[0]) => { await page.evaluate(() => window.DynadoroTest.flush()); await page.reload(how); };
-const text = (page: Page, name: string) => page.evaluate((n) => window.DynadoroTest.core.state.docs.find((d) => d.name === n)!.text, name);
+const reload = async (page: Page, how?: Parameters<Page["reload"]>[0]) => { await page.evaluate(() => (window as unknown as Tested).DynadoroTest.flush()); await page.reload(how); };
+const text = (page: Page, name: string) => page.evaluate((n) => (window as unknown as Tested).DynadoroTest.core.state.docs.find((d) => d.name === n)!.text, name);
 /** To the project, the way each size gets there. */
 async function toLaunch(page: Page) {
   if (isPhone(page)) await page.getByRole("button", { name: "Pages", exact: true }).click();
@@ -79,7 +79,7 @@ test("the zoomed heading is the line: writing in it renames the line, and you st
 
 test("whatever is in the address before the #, a line and a search are still found", async ({ page }) => {
   await page.goto("./?test&ref=a%20friend#/search?q=words"); await expect(page.getByText("1 match on 1 page")).toBeVisible();
-  await page.evaluate(() => { location.hash = `#/p/${window.DynadoroTest.core.state.docs[0]!.id}?at=${encodeURIComponent("the one thing that matters")}`; });
+  await page.evaluate(() => { location.hash = `#/p/${(window as unknown as Tested).DynadoroTest.core.state.docs[0]!.id}?at=${encodeURIComponent("the one thing that matters")}`; });
   await expect(page.getByRole("heading", { name: "The one thing that matters" })).toBeVisible(); expect(new URL(page.url()).search).toBe("?test&ref=a%20friend");
 });
 test("nothing you wrote is ever in a request", async ({ page }) => {
@@ -209,10 +209,10 @@ test("the timer's question follows you to another page, and can be answered ther
 });
 
 // ─── Changes from another device, and Back ───
-const synced = (page: Page, change: string) => page.evaluate((c) => { window.DynadoroTest.core.replace(new Function("s", c) as (s: unknown) => void, "sync"); }, change);
+const synced = (page: Page, change: string) => page.evaluate((c) => { (window as unknown as Tested).DynadoroTest.core.replace(new Function("s", c) as (s: unknown) => void, "sync"); }, change);
 
 test("trouble says what it is and what to do, and goes when it's over", async ({ page }) => {
-  const show = (p: object) => page.evaluate((x) => window.DynadoroTest.status(x), p);
+  const show = (p: object) => page.evaluate((x) => (window as unknown as Tested).DynadoroTest.status(x), p);
   for (const [state, says, act] of [
     [{ storage: "full" }, "This browser is out of space", "Export your pages"], [{ storage: "memory" }, "This window doesn’t keep anything", "Export your pages"],
     [{ sync: { state: "error" } }, "Sync isn’t getting through", "Look"], [{ sync: { state: "locked" } }, "This device needs your recovery key", "Enter it"],
@@ -284,7 +284,7 @@ test("a timer that ends takes its sheet with it", async ({ page }) => {
 
 // ─── Before its code is here ───
 const mod = process.platform === "darwin" ? "Meta" : "Control";
-const pageText = (page: Page) => page.evaluate(() => window.DynadoroTest.core.state.docs.map((d) => d.text).join("\n--\n"));
+const pageText = (page: Page) => page.evaluate(() => (window as unknown as Tested).DynadoroTest.core.state.docs.map((d) => d.text).join("\n--\n"));
 /** The page as it is before a chunk arrives: `let go` lets it through, or it never comes. */
 async function without(page: Page, chunk: string, fail = false) {
   let letGo = () => {}; const held = new Promise<void>((r) => { letGo = r; });
@@ -318,7 +318,7 @@ for (const [name, chunk, keys, open] of [["the shortcuts", "keys-dialog", "/", "
   for (const fail of [false, true]) test(`${name}: typing ${fail ? "when it can't be fetched" : "before it's here"} never reaches the page`, { tag: "@held" }, async ({ page }) => {
     test.skip(chunk === "sheets" ? !isPhone(page) : isPhone(page));
     const letGo = await without(page, chunk, fail);
-    if (chunk === "plan-for") { await page.evaluate(() => { location.hash = "#/p/" + window.DynadoroTest.core.state.docs.find((d) => d.name === "Launch")!.id; }); await expect(title(page)).toHaveValue("Launch"); await page.getByText("One page pitch").click(); }
+    if (chunk === "plan-for") { await page.evaluate(() => { location.hash = "#/p/" + (window as unknown as Tested).DynadoroTest.core.state.docs.find((d) => d.name === "Launch")!.id; }); await expect(title(page)).toHaveValue("Launch"); await page.getByText("One page pitch").click(); }
     if (!keys) await page.evaluate(() => (document.activeElement as HTMLElement).blur()); // the key row is over the thumb bar while you write
     const was = await pageText(page), caret = await lineAt(page), press = () => (keys ? page.keyboard.press(`${mod}+${keys}`) : page.getByRole("button", { name: "Pages", exact: true }).click());
     const it = page.getByRole(chunk === "plan-for" ? "menu" : "dialog", { name: open });
