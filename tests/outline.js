@@ -847,6 +847,26 @@
       try { T.onDocText(x.j, '✓ Copy - 4'); eq('checked', x.p.text, '✓ [[Launch › Copy]] - 2p'); T.onDocText(x.j, 'Copy - 4'); eq('unchecked', x.p.text, '[[Launch › Copy]] - 2p'); } finally { unlink(x); }
     });
 
+    // ─── A plan that's running ───
+    check("run · a line that asks keeps its question through a new name, and back", ({ eq, has }) => {
+      const d = doc('plan', 'Write - 20\nBuild - 30'), now = Date.now(); S.docs.push(d);
+      try {
+        S.run = { docId: d.id, kind: 'plan', phase: 'running', items: T.planSnapshot(d), index: 0, curKey: 'build', scope: null, log: [{ key: 'write', mins: 20, planned: 20, breaks: 0 }], ask: { key: 'write', title: 'Write' }, more: 'write', segStart: now, pausedAt: null, extra: 0, startedAt: now };
+        has('asks', row(d, 'Write'), "time's up");
+        T.onDocText(d, 'Writeup - 20\nBuild - 30');
+        eq('ask', S.run.ask, { key: 'writeup', title: 'Writeup' }); eq('log', S.run.log.map((e) => e.key), ['writeup']); eq('more', S.run.more, 'writeup');
+        has('still asks', row(d, 'Writeup'), "time's up");
+        T.onDocText(d, 'Write - 20\nBuild - 30'); eq('back', S.run.ask, { key: 'write', title: 'Write' });
+      } finally { S.run = null; S.docs = S.docs.filter((x) => x !== d); }
+    });
+    check('run · ? now has an answer in won time after the last block', ({ eq }) => {
+      const d = doc('plan', 'A - 20\n✓ B - 10\n? now'), now = Date.now(); S.docs.push(d);
+      try {
+        S.run = { docId: d.id, kind: 'plan', phase: 'running', items: [], index: 0, curKey: null, scope: null, log: [], won: { kind: 'won', title: 'B', key: 'b', ms: 6e5, mins: 10, nth: 1 }, segStart: now, pausedAt: null, extra: 0, startedAt: now };
+        eq('answer', strip((T.ledgerRows(d)[2] || {}).html), 'not running');
+      } finally { S.run = null; S.docs = S.docs.filter((x) => x !== d); }
+    });
+
     done(results);
   });
 

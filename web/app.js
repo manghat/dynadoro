@@ -669,25 +669,46 @@ Marketing and planning - 3
     });
   }
 
+  // Which line of the old text is which line of the new one, by position around the edit.
+  function lineUp(oldText, newText) {
+    const a = oldText.split('\n'), b = newText.split('\n'), pairs = [];
+    let p = 0; while (p < a.length && p < b.length && a[p] === b[p]) p++;
+    let s = 0; while (s < a.length - p && s < b.length - p && a[a.length - 1 - s] === b[b.length - 1 - s]) s++;
+    for (let i = 0; i < p; i++) pairs.push([i, i]);
+    if (a.length === b.length) for (let i = p; i < a.length - s; i++) pairs.push([i, i]);
+    for (let k = 0; k < s; k++) pairs.push([a.length - 1 - k, b.length - 1 - k]);
+    return pairs;
+  }
+  const keysOf = (L) => new Set(L.filter((l) => l.type !== 'blank').map((l) => l.key));
+  // The lines whose key changed, as [old line, new line]. A key that still exists elsewhere is never moved.
+  function rekeyed(A, B, pairs) {
+    const oldKeys = keysOf(A), newKeys = keysOf(B);
+    return pairs.map(([i, j]) => [A[i], B[j]]).filter(([o, n]) => o.type !== 'blank' && n.type !== 'blank' && o.key !== n.key && !newKeys.has(o.key) && !oldKeys.has(n.key));
+  }
+  // What a run remembers about a line it has been on: the time it took, the open "done?", and the ten more minutes it
+  // was given. Without this, renaming a line that's asking drops the question.
+  function carryAsked(r, o, n) {
+    if (r.log && !r.log.some((x) => x.key === n.key)) r.log.forEach((x) => { if (x.key === o.key) x.key = n.key; });
+    if (r.ask && r.ask.key === o.key) { r.ask.key = n.key; if (r.ask.title != null) r.ask.title = n.title; }
+    if (r.more === o.key) r.more = n.key;
+  }
+  // An account's sync hands over whole pages and the run as the other device had them. An older copy of the app renames a
+  // line without telling the question, so put that right while the old text (`was`, by page id) is still known.
+  function carrySynced(was) {
+    const r = S.run, d = r && docById(r.docId); if (!d || was[d.id] == null || was[d.id] === d.text) return;
+    rekeyed(parseLines(was[d.id], d.kind), parseLines(d.text, d.kind), lineUp(was[d.id], d.text)).forEach(([o, n]) => carryAsked(r, o, n));
+  }
   // Keep logged pomodoros, folds, zoom and the running timer attached to lines when they're renamed or re-parented.
   // Lines are matched by position around the edit; a key that still exists elsewhere is never moved.
   // A structural edit that knows where every line went (a move) passes `known` pairs of [old line, new line].
   function carryKeys(doc, oldText, newText, known) {
     if (oldText === newText) return;
     const A = parseLines(oldText, doc.kind), B = parseLines(newText, doc.kind);
-    const a = oldText.split('\n'), b = newText.split('\n'), pairs = known || [];
-    let p = 0; while (!known && p < a.length && p < b.length && a[p] === b[p]) p++;
-    let s = 0; while (!known && s < a.length - p && s < b.length - p && a[a.length - 1 - s] === b[b.length - 1 - s]) s++;
-    for (let i = 0; i < p; i++) pairs.push([i, i]);
-    if (!known && a.length === b.length) for (let i = p; i < a.length - s; i++) pairs.push([i, i]);
-    for (let k = 0; k < s; k++) pairs.push([a.length - 1 - k, b.length - 1 - k]);
+    const pairs = known || lineUp(oldText, newText);
     if (doc.kind === 'plan') mirrorChecks(doc, A, B, pairs); else mirrorStepChecks(doc, A, B, pairs);
-    const keysOf = (L) => new Set(L.filter((l) => l.type !== 'blank').map((l) => l.key));
-    const oldKeys = keysOf(A), newKeys = keysOf(B), r = S.run, mine = r && r.docId === doc.id;
+    const r = S.run, mine = r && r.docId === doc.id;
     doc.folded = doc.folded || {};
-    pairs.forEach(([i, j]) => {
-      const o = A[i], n = B[j];
-      if (o.type === 'blank' || n.type === 'blank' || o.key === n.key || newKeys.has(o.key) || oldKeys.has(n.key)) return;
+    rekeyed(A, B, pairs).forEach(([o, n]) => {
       if (doc.progress[o.key] && !doc.progress[n.key]) { doc.progress[n.key] = doc.progress[o.key]; delete doc.progress[o.key]; }
       if (doc.took && doc.took[o.key] && !doc.took[n.key]) { doc.took[n.key] = doc.took[o.key]; delete doc.took[o.key]; }
       if (doc.folded[o.key]) { doc.folded[n.key] = true; delete doc.folded[o.key]; }
@@ -700,9 +721,10 @@ Marketing and planning - 3
         if (r.subKey === o.key) r.subKey = n.key;
         if (r.scope === o.key) r.scope = n.key;
         if (r.items) r.items.forEach((it) => { if (it.key === o.key) it.key = n.key; });
+        carryAsked(r, o, n);
       }
     });
-    if (doc.zoom && !newKeys.has(doc.zoom)) doc.zoom = null;
+    if (doc.zoom && !keysOf(B).has(doc.zoom)) doc.zoom = null;
   }
 
   // Runnable steps of a plan (in reading order, depth first), as the timer will walk them.
@@ -4492,7 +4514,7 @@ Marketing and planning - 3
       if (/focus|work/.test(q)) return { html: `${fmtDur(focus)} of focus` };
       if (/break|rest/.test(q)) return { html: total - focus ? `${fmtDur(total - focus)} of breaks` : 'no breaks planned', title: pick.some(({ x }) => x.segs) ? 'The break lines, and the breaks between pomodoros.' : '' };
       if (/total|plan|long|length|duration/.test(q)) return { html: `${fmtDur(total)} · ${plural(pick.length, 'block')}` };
-      if (/now|current/.test(q)) return { html: P.live ? esc(P.tasks[P.idx].title) : 'not running' };
+      if (/now|current/.test(q)) return { html: P.live && P.tasks[P.idx] ? esc(P.tasks[P.idx].title) : 'not running' }; // in won time after the last block, nothing is
       if (/next/.test(q)) { const n = pick.find(({ i }) => i > (P.live ? P.idx : -1)); return { html: n ? `${esc(n.x.title)} at ${fmtTime(shownAt(P, n.i))}` : 'nothing after this' }; }
       return { html: hint, cls: 'a-hint' };
     }
@@ -6467,6 +6489,7 @@ Marketing and planning - 3
     order: () => S.docs.map((d) => d.id),
     extras: () => ({ settings: clone(syncedSettings()), wins: clone(S.wins), pomoStreak: S.pomoStreak || 0, run: clone(S.run) }),
     apply(v) {
+      const was = Object.fromEntries(S.docs.map((d) => [d.id, d.text]));
       S.docs.filter((d) => !v.pages[d.id]).forEach((d) => forgetFile(d, true)); // the Mac app puts its file in the Trash
       S.docs = v.order.map((id) => {
         const p = clone(v.pages[id]); let d = docById(id);
@@ -6478,6 +6501,7 @@ Marketing and planning - 3
       if (v.wins) S.wins = clone(v.wins);
       if (v.pomoStreak !== undefined) S.pomoStreak = v.pomoStreak;
       if (v.run) S.run = clone(v.run.v) || null;
+      carrySynced(was);
       showSynced();
     },
     page: (id) => { const d = docById(id); return d ? syncPage(d) : null; },
