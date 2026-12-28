@@ -74,3 +74,17 @@ test("a server that hangs doesn't hold up saving what's written here", async () 
   hang = true; void a.sync.round(); await nap(20); a.core.dispatch({ do: "text", docId: a.core.state.current, text: "Written while it hangs" }); await nap(400);
   expect(JSON.stringify((await a.store.read())!.pack)).toContain("Written while it hangs");
 });
+
+test("paused here, none on the account", async () => {
+  const { a, key } = await account("Theirs - 20"), b = device(); b.start(); b.core.dispatch({ do: "toggle" }); const run = b.core.state.run!;
+  await b.signIn(key); await b.sync.round(); await a.sync.round();
+  for (const d of [a, b]) expect(d.core.state.run).toMatchObject({ docId: run.docId, phase: "paused", segStart: run.segStart });
+  expect(b.sync.quiet()).toBe(false); expect(a.sync.quiet()).toBe(true);
+  a.core.dispatch({ do: "end" }); if (a.core.state.run) a.core.dispatch({ do: "end" }); await a.sync.round(); await b.sync.round(); expect(b.core.state.run).toBeNull();
+});
+test("running here, one on the account ended since", async () => {
+  server = await startServer(); const b = device(); b.start(); const run = b.core.state.run!; await nap(20);
+  const a = device(); a.core.dispatch({ do: "text", docId: a.core.state.current, text: "Theirs - 20" }); a.start(); await nap(5); a.core.dispatch({ do: "end" }); if (a.core.state.run) a.core.dispatch({ do: "end" });
+  const key = await a.signIn(); await b.signIn(key); await b.sync.round(); await a.sync.round();
+  for (const d of [a, b]) expect(d.core.state.run).toMatchObject({ docId: run.docId, phase: "running", segStart: run.segStart });
+});

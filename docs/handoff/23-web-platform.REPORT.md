@@ -22,7 +22,7 @@ Storage, moving in, sync, accounts, installing, offline, sound and notifications
 - **Deploying**: `vercel.json` builds to `site/app`, with security headers and a CSP.
 
 ## Decisions, and why
-- **Joining an account keeps a running timer** (`newerRun` in `sync.ts`). The shipped client takes the account's timer over this device's, even when the account has none, and drops a page the account already has. Here, **only while joining**, the timer touched last stays, a page whose timer runs isn't "untouched", and if the page gives way to the same one from the account, the timer goes on there. In every other round the shipped rules decide, so End or Pause from a device with a slow clock counts.
+- **Joining an account keeps a running timer.** The shipped client does this itself since 2.9.2 (`web/sync/client.js`, docs/SYNC.md), so the web app's own rule (`newerRun` in `sync.ts`) is gone. What stays here: a page whose timer runs isn't "untouched". `join.test.ts` covers joining.
 - **A write waits until its note is on disk** (`packages/sync/src/wire.ts`). The shipped client now notes each write itself (docs/SYNC.md "When an answer is lost"), so my own notes are gone, along with the code that asked the server about them. No released version had saved them, so nothing needs moving over. The wire keeps what the client can't do in a browser:
   - It saves the pages and the client's state before each write leaves. IndexedDB saves a moment later, unlike localStorage. Without this, a tab killed on the way comes back with the same words twice; a test shows it.
   - It gives up after 25 seconds, and counts an answer cut off half way as lost.
@@ -97,5 +97,4 @@ Failures along the way, both in the tests:
 - A closed app rings only where the server has a push key and the browser takes pushes (brief 24).
 
 ## Open questions
-1. Should a hanging server hold up the other addresses in `web/sync/client.js`, or should that be fixed there for every app?
-2. The Mac app shares the joining code, so it probably loses a running timer when it joins an account too. Not tested. Fix it there?
+1. Should a hanging server hold up the other addresses in `web/sync/client.js`, or should that be fixed there for every app? The lead says a fix is wanted, after the web app is finished.

@@ -61,25 +61,12 @@ const uid = () => Math.random().toString(36).slice(2, 10);
 const blank = (kind: unknown): Doc => ({ id: uid(), kind: kind === "project" ? "project" : "plan", name: "", text: "", progress: {}, took: {}, folded: {}, zoom: null, created: Date.now(), file: null, meta: [] });
 
 interface RunMark { v: AppState["run"]; at?: number }
-/** Only for joining an account: the client then takes the account's timer over this device's, even when the account has none. There's
- *  one timer, whoever touched it last, so a newer one going here stays. If its page made way for the same page from the
- *  account, it goes on there. Null: the account's is right. */
-function newerRun(mine: { pages: Record<string, Json>; run?: RunMark }, v: { pages: Record<string, Json>; run?: RunMark }): AppState["run"] {
-  const run = mine.run?.v; if (!run || run.phase === "done" || !v.run || Merge.same(run, v.run.v) || (mine.run!.at ?? 0) <= (v.run.at ?? 0)) return null;
-  const was = mine.pages[run.docId], twin = (p: Json) => !!was && p.kind === was.kind && p.name === was.name && p.text === was.text;
-  const docId = v.pages[run.docId] ? run.docId : Object.keys(v.pages).find((id) => twin(v.pages[id]!));
-  return docId ? { ...copy(run), docId } : null;
-}
-
 export function createSyncControl(o: SyncParts): SyncControl {
   const { core, keeper, tabs } = o, origin = o.origin ?? location.origin;
   let composing = false, held = false, timer: ReturnType<typeof setTimeout> | undefined, every: ReturnType<typeof setInterval> | undefined;
   let turns = 0, asking = false, answered = false, askedAt = 0; // asking the server whether it can sync
-  let chain: Promise<unknown> = Promise.resolve(), running = false, trouble = "", available = false, keptRun = false, heardAt = 0, usedAt = Date.now(), unsentAt = 0;
+  let chain: Promise<unknown> = Promise.resolve(), running = false, trouble = "", available = false, heardAt = 0, usedAt = Date.now(), unsentAt = 0;
 
-  // A key and nothing agreed yet. After that a change to the timer is told by what was agreed, never by two devices' clocks:
-  // End on a phone that runs ten seconds slow still ends it here.
-  const joining = () => { try { const st = JSON.parse(keeper.sync.state ?? "{}") as { account?: { key?: string | null } | null; base?: unknown }; return !!st.account?.key && !st.base; } catch { return false; } };
   const host: SyncHost = {
     pages: () => Object.fromEntries(core.state.docs.map((d) => [d.id, syncPage(d)])),
     order: () => core.state.docs.map((d) => d.id),
@@ -87,10 +74,9 @@ export function createSyncControl(o: SyncParts): SyncControl {
       settings: copy(Object.fromEntries(Object.entries(core.state.settings).filter(([k]) => !LOCAL.has(k)))),
       wins: copy(core.state.wins) as unknown as Json, pomoStreak: core.state.pomoStreak || 0, run: copy(core.state.run),
     }),
-    apply(vault, before) {
+    apply(vault) {
       const v = vault as { pages: Record<string, Json>; order: string[]; settings?: Json; wins?: AppState["wins"]; pomoStreak?: number; run?: RunMark };
       heardAt = Date.now();
-      const kept = joining() && newerRun(before as { pages: Record<string, Json>; run?: RunMark }, v);
       core.replace((s) => {
         s.docs = v.order.map((id) => {
           const p = v.pages[id]!, d = s.docs.find((x) => x.id === id);
@@ -100,9 +86,8 @@ export function createSyncControl(o: SyncParts): SyncControl {
         for (const [k, x] of Object.entries(v.settings ?? {})) if (!LOCAL.has(k)) s.settings[k] = copy(x);
         if (v.wins) s.wins = copy(v.wins);
         if (v.pomoStreak !== undefined) s.pomoStreak = v.pomoStreak;
-        if (kept) s.run = kept; else if (v.run) s.run = copy(v.run.v) || null;
+        if (v.run) s.run = copy(v.run.v) || null;
       }, "sync");
-      if (kept) keptRun = true;
     },
     page: (id) => { const d = core.doc(id); return d ? syncPage(d) : null; },
     applyPage(id, p) {
@@ -152,7 +137,6 @@ export function createSyncControl(o: SyncParts): SyncControl {
       try {
         trouble = "";
         await client.sync();
-        ours();
       } catch { trouble = "offline"; }
       finally { running = false; checkedAt = Date.now(); show(); }
     });
@@ -163,11 +147,9 @@ export function createSyncControl(o: SyncParts): SyncControl {
     const now = Date.now(); unsentAt ||= now; clearTimeout(timer);
     timer = setTimeout(() => void round(), sendIn({ together: linkedHere() || now - heardAt < 60_000, sinceUnsent: now - unsentAt }));
   };
-  /** Joining kept this device's timer, but the client thinks the account's won. Say it's ours, and send it. */
-  const ours = () => { if (keptRun) { keptRun = false; client.touchedRun(); soon(); } };
   const act: SyncControl["act"] = async (fn) => {
     await tabs.lead();
-    return queue(async () => { try { return await fn(client); } finally { ours(); show(); await keeper.flush().catch(() => {}); } });
+    return queue(async () => { try { return await fn(client); } finally { show(); await keeper.flush().catch(() => {}); } });
   };
 
   // A person moved the timer here: this device rings from now on, and its timer is the newest.
