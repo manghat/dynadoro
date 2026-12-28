@@ -2,7 +2,6 @@
 // lines of text. It's told which lines are on screen; it says what the text must become, hidden lines and all.
 import { expect, test } from "@playwright/test";
 import { open, press, select, setup } from "./editor-kit";
-test.skip(({ isMobile }) => !!isMobile, "keys belong to a desk");
 
 interface At { text: string; caret: number }
 const lead = (s: string) => /^ */.exec(s)![0].length;
@@ -29,9 +28,10 @@ function model(op: string, { text, caret }: At, hidden: boolean[]): At {
   return at(n, col + by, L.map((l, i) => (i < n || i > end(n) || !l.trim() ? l : by > 0 ? "  " + l : l.slice(-by))));
 }
 const START = "Launch\n  Copy - 2\n    hero\n    about\n  Build\n    api - 3\nResearch - 1\n  notes\n  more notes\nReply - 1\n\nLast";
-for (const seed of [1, 2, 3]) test(`the page always says what a plain model says (${seed})`, async ({ page }) => {
-  test.setTimeout(90_000); await page.setViewportSize({ width: 1200, height: 3000 }); const errors = await open(page); let s = seed * 7919; const r = () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 2 ** 32; };
-  await setup(page, "project", START + "|"); const did: string[] = [];
+// Narrow, a line has room under it for what it can do, and the timer keeps that open under one of them.
+for (const [seed, width] of [[1, 1200], [2, 1200], [3, 1200], [4, 390], [5, 390]] as const) test(`the page always says what a plain model says (${seed}${width < 700 ? ", narrow, with a line running" : ""})`, async ({ page, isMobile }) => {
+  test.skip(!!isMobile && width > 700, "a phone is narrow"); test.setTimeout(120_000); await page.setViewportSize({ width, height: 3000 }); const errors = await open(page); let s = seed * 7919; const r = () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 2 ** 32; };
+  await setup(page, "project", START + "|"); if (width < 700) { await page.evaluate(() => window.api.core.dispatch({ do: "start", docId: "d0", line: 1 })); await expect(page.locator(".tray")).toHaveCount(1); } const did: string[] = [];
   const now = () => page.evaluate(() => { const c = window.api.core, d = c.doc("d0")!; return { text: d.text, caret: (window.api.ledger.mark() as { head: number }).head, hidden: d.text.split("\n").map((_, i) => !window.api.ledger.sees(i)), core: c.view(d).hidden }; });
   const ops = ["type:x", "type:q", "type:w z", "Enter", "Enter", "Backspace", "Backspace", "Delete", "Alt-Tab", "Shift-Tab"];
   for (let i = 0; i < 160; i++) {
@@ -42,7 +42,7 @@ for (const seed of [1, 2, 3]) test(`the page always says what a plain model says
     }
     if (r() < 0.12) { did.push("fold"); await page.evaluate((x) => { const c = window.api.core, d = c.doc("d0")!, k = c.lines(d).filter((l) => l.kids); if (k.length) c.dispatch({ do: "fold", docId: "d0", key: k[Math.floor(x * k.length)].key }); }, r()); }
     was = await now(); const op = ops[Math.floor(r() * ops.length)], want = model(op, was, was.hidden); did.push(op);
-    await press(page, op); const got = await now();
+    await press(page, op); if (isMobile) await page.waitForTimeout(90); /* phones handle some keys a moment later */ const got = await now();
     expect({ text: got.text, caret: got.caret }, `after ${did.slice(-4).join(", ")} on ${JSON.stringify(was)}`).toEqual(want);
     // What's on screen is what the core says shows, except that the line you're on never goes from under you.
     const L = got.text.split("\n"); let on = 0, c = got.caret; while (c > L[on].length) c -= L[on++].length + 1; expect(got.hidden.map((h, n) => (n === on ? false : h)), did.slice(-4).join(", ")).toEqual(got.core.map((h, n) => (n === on ? false : h)));
