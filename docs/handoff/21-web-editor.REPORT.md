@@ -16,6 +16,8 @@ The page is built in `apps/web/src/editor` on CodeMirror 6, on the real core, be
 - No "run an editor command" on the handle: agreed with web-shell that nothing needs it.
 
 ## Decisions
+- **A line's length wraps as one.** Dash, number and unit ("- 45 m") stay on the same row. It's drawn that way; the text is unchanged.
+- **On a touch tablet, what a running, held or asking line can do is under it,** in the same tray as on a phone. Beside the line most controls answered to about 26 to 36 by 26px, and they covered the words of a long line. Now each is at least 44px both ways.
 - **An empty page's example** has a lead-in ("Write your day here, like:"), is in italics and has a thin rule beside it. The ink is unchanged, above 4.5:1 in both themes.
 - **Our own list of text keys** (`basekeys.ts`) in place of CodeMirror's `standardKeymap`. It has the same keys, with our own one-character delete, and leaves out `@codemirror/language`.
 - **Wrapped rows are closer together than lines.** Lines are 36px on a desk, as shipped, but a line's own rows are 26px apart, so a long line reads as one thing. Phone: 38px and 24px.
@@ -35,6 +37,8 @@ The page is built in `apps/web/src/editor` on CodeMirror 6, on the real core, be
 - **Editing across a hidden line** (`editor-hidden.spec.ts`): typing, pasting, Backspace, Enter and composing over a selection across a line hidden by hide done, and the first four across one left out by a search. The page is watched throughout, and the line never shows.
 - **The seams** (`editor-seams.spec.ts`): all three on the test page, plus the heading and the question in the real shell on a desk. Also the text keys (words, emoji, the Mac's Control keys) and the example's contrast.
 - **Typing with a line's controls open** (`editor-tray.spec.ts`), all five.
+- **Lengths that wrap** (`editor-wrap.spec.ts`, 390px, all five): bare numbers, typed units, sums and done lines, in plans and projects, plus the caret, typing, clicking and dragging the number.
+- **A finger on a tablet** (`editor-tablet.spec.ts`, Chromium only): hit areas measured, and the controls clear of the words.
 - **Screen reader:** names and the spoken answer are checked in the page, not with a real screen reader.
 - **Unit tests** for `text.ts` and `hidden.ts` (11), including 20,000 random edits around hidden lines. `bun run test`, `check-types` and `lint` pass.
 

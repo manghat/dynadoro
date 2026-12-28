@@ -89,9 +89,10 @@ export function say(row: Row | undefined, clock?: string): string {
 
 interface AnsProps { c: Controller; row: Row; sig: string; line: number; title: string; top: number; at: string; phone: boolean; open: boolean }
 const same = (a: AnsProps, b: AnsProps) => a.sig === b.sig && a.line === b.line && a.title === b.title && a.top === b.top && a.at === b.at && a.phone === b.phone && a.open === b.open;
+/** With a finger, what a line the timer is on can do goes under it (`Tray`), at a size you can hit. */
 export const Answer = memo(function Answer({ c, row, line, title, top, at, phone, open }: AnsProps) {
   return <div className={`ans ${row.cls} ${at}`} style={{ transform: `translateY(${top}px)` }} role="group" aria-label={`${title}: ${say(row)}`} data-line={line}>
-    {phone ? <Small c={c} row={row} line={line} open={open} /> : row.parts.map((p, i) => <Part key={i} c={c} p={p} line={line} />)}
+    {phone ? <Small c={c} row={row} line={line} open={open} /> : row.parts.map((p, i) => !c.touch || !row.band || p.k === "text" || p.k === "clock" || p.k === "bar" ? <Part key={i} c={c} p={p} line={line} /> : p.k === "ask" && <span key={i} className="aq"><span className="aq-q">{p.label}</span></span>)}
   </div>;
 }, same);
 

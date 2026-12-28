@@ -111,7 +111,7 @@ export class Controller {
   }
   set(props: Props) {
     const was = this.props; this.props = props;
-    if (was.touch !== props.touch) this.view.dispatch({ effects: this.attrs.reconfigure(this.content()) });
+    if (was.touch !== props.touch) { this.view.dispatch({ effects: this.attrs.reconfigure(this.content()) }); this.placeSlots(); }
     if (was.search?.q !== props.search?.q || was.tag !== props.tag) this.sync(); else if (was.search?.current !== props.search?.current || was.focusMode !== props.focusMode) this.refresh();
   }
 
@@ -282,10 +282,10 @@ export class Controller {
   wide(row: Row) { return this.phone && row.parts.some((p) => p.k === "ask" || (p.k === "text" && p.tone === "wait")); }
   private placeSlots() {
     const { rows } = this.page(this.view.state), h = this.view.state.field(hiddenField), doc = this.view.state.doc, out: Slot[] = [];
-    if (this.phone) rows.forEach((row, line) => {
+    if (this.phone || this.touch) rows.forEach((row, line) => {
       if (!row || line >= doc.lines || hiddenAt(h, doc.line(line + 1).from)) return;
       if (this.below(line, row)) out.push({ line, kind: "answer" });
-      else if (line === this.tray || !!row.band) out.push({ line, kind: "tray" });
+      else if ((this.phone && line === this.tray) || !!row.band) out.push({ line, kind: "tray" });
     });
     if (out.length === this.slots.length && out.every((s, i) => s.line === this.slots[i].line && s.kind === this.slots[i].kind)) return;
     this.slots = out; this.view.dispatch({ effects: setSlots.of(out) });

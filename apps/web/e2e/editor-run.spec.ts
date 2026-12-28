@@ -7,7 +7,7 @@ async function begin(page: Page, at = 0, o: Setup = {}, body = PLAN, kind: "plan
 const pass = (page: Page, s: number) => page.evaluate((s) => window.api.pass(s), s);
 const run = (page: Page) => page.evaluate(() => { const r = window.api.core.run(); return r && { title: r.title, line: r.line, held: r.held, won: r.won, phase: r.phase, left: Math.round(r.remainingMs / 1000) }; });
 const answers = (page: Page, n: number) => page.locator(`.ans[data-line="${n}"]`);
-/** A button of a line: beside it on a desk, in the tray under it on a phone. */
+/** A button of a line: beside it on a desk, in the tray under it with a finger. */
 const button = (page: Page, n: number, name: string | RegExp, phone: boolean) => (phone ? page.locator(".tray") : answers(page, n)).getByRole("button", { name });
 const bandOn = async (page: Page, n: number) => expect.poll(async () => { const b = await page.locator(".band").first().boundingBox(), l = await line(page, n).boundingBox(); return b && l ? Math.abs(b.y - l.y) < 3 : false; }).toBe(true);
 
@@ -25,23 +25,23 @@ test("writing on the running line, and above it, keeps the timer on it", async (
 test("a new length on the running line changes what's left", async ({ page }) => {
   await begin(page, 1); await select(page, PLAN.indexOf("30") + 2); await page.keyboard.press("Backspace"); await page.keyboard.press("Backspace"); await page.keyboard.type("45"); await expect.poll(async () => { const l = (await run(page))!.left; return l > 2680 && l <= 2700; }).toBe(true); expect((await run(page))!.line).toBe(1); await bandOn(page, 1);
 });
-test("checking the running line off wins the time that's left, and it can be spent", async ({ page, isMobile }) => {
+test("checking the running line off wins the time that's left, and it can be spent", async ({ page, isMobile, hasTouch }) => {
   await begin(page, 0, { settings: { earlyFinish: "won" } }); await pass(page, 600); await select(page, 3); await (isMobile ? page.locator(".kr").getByRole("button", { name: "Check off" }).tap() : press(page, "Mod-Shift-Enter"));
   await expect.poll(() => shown(page)).toBe("✓ Wri|te - 20\nBuild - 30\nEmail - 10\n? finish"); await expect.poll(async () => (await run(page))!.won).toBe(true); await bandOn(page, 1); await expect(page.locator(".band")).toHaveClass(/\bb\b/); await expect(answers(page, 0)).toContainText("10m early"); await expect(answers(page, 1)).toContainText("won");
-  const go = isMobile ? page.locator(".tray .t-b.main") : answers(page, 1).locator(".a-go"); await go.click(); await expect.poll(async () => { const r = (await run(page))!; return [r.won, r.title, r.phase]; }).toEqual([false, "Build", "running"]); expect(await text(page)).toBe("✓ Write - 20\nBuild - 30\nEmail - 10\n? finish");
+  const go = hasTouch ? page.locator(".tray .t-b.main") : answers(page, 1).locator(".a-go"); await go.click(); await expect.poll(async () => { const r = (await run(page))!; return [r.won, r.title, r.phase]; }).toEqual([false, "Build", "running"]); expect(await text(page)).toBe("✓ Write - 20\nBuild - 30\nEmail - 10\n? finish");
 });
 test("undoing the check takes the ✓ away and leaves the timer working", async ({ page, isMobile }) => {
   test.skip(!!isMobile, "keys belong to a desk"); await begin(page, 0); await pass(page, 600); await select(page, 3); await press(page, "Mod-Shift-Enter"); await expect.poll(() => text(page)).toContain("✓ Write"); await press(page, "Mod-z"); await expect.poll(() => shown(page)).toBe("Wri|te - 20\nBuild - 30\nEmail - 10\n? finish"); await page.waitForTimeout(1500); expect(await run(page)).not.toBeNull(); await expect(page.locator(".band")).toHaveCount(1);
 });
-for (const [how, name] of [["done", /done/], ["more", "+10 min"], ["later", "later"]] as const) test(`time's up: "${how}" answers it`, async ({ page, isMobile }) => {
+for (const [how, name] of [["done", /done/], ["more", "+10 min"], ["later", "later"]] as const) test(`time's up: "${how}" answers it`, async ({ page, isMobile, hasTouch }) => {
   await begin(page, 0, { settings: { startNext: "ask" } }); await pass(page, 1201); await expect(page.locator(".band")).toHaveCount(2); await expect(answers(page, 0)).toContainText("time's up"); expect(await run(page)).toMatchObject({ held: true, title: "Build" });
-  const b = button(page, 0, name, !!isMobile); await expect(b).toBeVisible(); if (isMobile) { const s = (await b.boundingBox())!; expect(Math.min(s.width, s.height)).toBeGreaterThanOrEqual(44); await b.tap(); } else await b.click();
+  const b = button(page, 0, name, !!hasTouch); await expect(b).toBeVisible(); if (isMobile) { const s = (await b.boundingBox())!; expect(Math.min(s.width, s.height)).toBeGreaterThanOrEqual(44); await b.tap(); } else await b.click();
   await expect(answers(page, 0)).not.toContainText("time's up"); expect(await page.evaluate(() => window.api.ledger.hasFocus())).toBe(false);
   if (how === "done") expect(await text(page)).toBe("✓ " + PLAN); if (how === "more") await expect.poll(async () => (await run(page))!.title).toBe("Write"); if (how === "later") { expect(await text(page)).toBe(PLAN); await expect(answers(page, 0)).toContainText("done?"); }
 });
-test("a held block waits, and Start starts it", async ({ page, isMobile }) => {
+test("a held block waits, and Start starts it", async ({ page, hasTouch }) => {
   await begin(page, 0, { settings: { startNext: "ask" } }); await pass(page, 1201); await expect(answers(page, 1)).toContainText("ready when you are"); await bandOn(page, 0); await pass(page, 120); await expect(answers(page, 1)).toContainText("waiting since");
-  await button(page, 1, /^Start$/, !!isMobile).click(); await expect.poll(async () => { const r = (await run(page))!; return [r.held, r.title, r.phase]; }).toEqual([false, "Build", "running"]); await expect(page.locator(".band i")).toHaveCount(1);
+  await button(page, 1, /^Start$/, !!hasTouch).click(); await expect.poll(async () => { const r = (await run(page))!; return [r.held, r.title, r.phase]; }).toEqual([false, "Build", "running"]); await expect(page.locator(".band i")).toHaveCount(1);
 });
 test("a new number on a line that's asking keeps the question", async ({ page }) => {
   await begin(page, 0, { settings: { startNext: "ask" } }); await pass(page, 1201); await select(page, 10); await page.keyboard.press("Backspace"); await page.keyboard.type("5"); await expect.poll(() => text(page)).toMatch(/^Write - 25/); await page.waitForTimeout(1600); await expect(answers(page, 0)).toContainText("time's up");
@@ -49,11 +49,11 @@ test("a new number on a line that's asking keeps the question", async ({ page })
 test("a new name on a line that's asking keeps the question", async ({ page }) => {
   await begin(page, 0, { settings: { startNext: "ask" } }); await pass(page, 1201); await select(page, 5); await page.keyboard.type("up"); await expect.poll(() => text(page)).toMatch(/^Writeup - 20/); await page.waitForTimeout(1600); await expect(answers(page, 0)).toContainText("time's up"); expect(await run(page)).toMatchObject({ held: true, title: "Build" });
 });
-test("pausing from the line stops the countdown", async ({ page, isMobile }) => {
-  await begin(page); if (!isMobile) await line(page, 0).hover(); await button(page, 0, "Pause", !!isMobile).click(); await expect.poll(async () => (await run(page))!.phase).toBe("paused"); await expect(page.locator(".band")).toHaveClass(/paused/); const t = await page.locator("[data-clock]").textContent(); await page.waitForTimeout(1300); expect(await page.locator("[data-clock]").textContent()).toBe(t); await button(page, 0, "Resume", !!isMobile).click(); await expect.poll(async () => (await run(page))!.phase).toBe("running");
+test("pausing from the line stops the countdown", async ({ page, hasTouch }) => {
+  await begin(page); if (!hasTouch) await line(page, 0).hover(); await button(page, 0, "Pause", !!hasTouch).click(); await expect.poll(async () => (await run(page))!.phase).toBe("paused"); await expect(page.locator(".band")).toHaveClass(/paused/); const t = await page.locator("[data-clock]").textContent(); await page.waitForTimeout(1300); expect(await page.locator("[data-clock]").textContent()).toBe(t); await button(page, 0, "Resume", !!hasTouch).click(); await expect.poll(async () => (await run(page))!.phase).toBe("running");
 });
-test("a project step counts its pomodoro and asks at its last", async ({ page, isMobile }) => {
-  await begin(page, 0, {}, "Copy - 1\nBuild - 2", "project"); await pass(page, 1501); await expect(answers(page, 0)).toContainText("done?"); await button(page, 0, "✓ done", !!isMobile).click(); await expect.poll(() => text(page)).toBe("✓ Copy - 1\nBuild - 2");
+test("a project step counts its pomodoro and asks at its last", async ({ page, hasTouch }) => {
+  await begin(page, 0, {}, "Copy - 1\nBuild - 2", "project"); await pass(page, 1501); await expect(answers(page, 0)).toContainText("done?"); await button(page, 0, "✓ done", !!hasTouch).click(); await expect.poll(() => text(page)).toBe("✓ Copy - 1\nBuild - 2");
 });
 test("an answer in words never runs into a long line's own", async ({ page, isMobile }) => {
   test.skip(!isMobile, "a desk has room"); const long = "Write the copy for the launch page and then read it"; await begin(page, 0, { settings: { startNext: "ask" } }, `${long} - 20\n${long} twice - 30`); await pass(page, 1201);
