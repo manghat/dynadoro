@@ -176,6 +176,57 @@
       const out = rows.length < 2 ? 'did not wrap' : lefts.length !== 1 ? 'rows start at ' + lefts.join(', ') : '';
       ed.ta.style.width = ''; return out;
     } });
+    // ─── An edit that arrives while something is selected ───
+    // In the main window and in the menu bar panel. "[" and "]" are the selection ("[|": made backwards); "|" alone is a caret.
+    const read = (s) => { const at = (ch) => s.slice(0, s.indexOf(ch)).replace(/[[\]|]/g, '').length, sel = s.includes('['); return { text: s.replace(/[[\]|]/g, ''), a: at(sel ? '[' : '|'), b: at(sel ? ']' : '|'), back: s.includes('[|') }; };
+    const ARRIVE = [
+      ['above', 'One - 5\nTwo [words] here', 'New\nOne - 5\nTwo words here', 'New\nOne - 5\nTwo [words] here'],
+      ['below', 'One [five]\nTwo', 'One five\nTwo\nThree', 'One [five]\nTwo\nThree'],
+      ['inside, on the line', 'Call [Sam tomorrow] - 5', 'Call Sam early tomorrow - 5', 'Call [Sam early tomorrow] - 5'],
+      ['inside, a line between', 'O[ne\nTw]o', 'One\nNew\nTwo', 'O[ne\nNew\nTw]o'],
+      ['on the same line, before', 'Call [Sam]', '✓ Call Sam', '✓ Call [Sam]'],
+      ['right before it', '[Call Sam]\nTwo', '✓ Call Sam\nTwo', '✓ [Call Sam]\nTwo'],
+      ['right after it', 'Call [Sam]\nTwo', 'Call Sam - 25\nTwo', 'Call [Sam] - 25\nTwo'],
+      ['above, selected backwards', 'One\nTwo [|words] here', 'New\nOne\nTwo words here', 'New\nOne\nTwo [|words] here'],
+      ['the whole page selected, a line added at the end', '[One\nTwo]', 'One\nTwo\nTheirs', '[One\nTwo]\nTheirs'],
+      ['its line deleted: a caret, and no other words selected', 'One\n[Two words]\nBuy milk', 'One\nBuy milk', 'One\n|Buy milk'],
+      ['a plain caret, a line above', 'One\nTw|o', 'New\nOne\nTwo', 'New\nOne\nTw|o', 'device'],
+    ];
+    async function arrivals(W, where) {
+      const T = W.TempoTest, tick = () => new Promise((r) => W.setTimeout(r, 60)); let n = 0;
+      const page = (id) => T.state().docs.find((d) => d.id === id);
+      const open = async (from) => {
+        const id = `arr-${where}-${n++}`;
+        T.state().docs.push({ id, kind: 'project', name: id, text: from.text, progress: {}, folded: {}, zoom: null, created: 0, updated: 0, file: null, meta: [] });
+        T.select(id); await tick();
+        const ed = T.editors.find((e) => e.docId === id); W.focus(); ed.ta.focus(); ed.select(...(from.back ? [from.b, from.a] : [from.a, from.b])); await tick();
+        return { id, ed };
+      };
+      const arrive = (way, id, text) => { if (way === 'device') return T.arrive(id, text); W.Tempo.flush(); /* what this window hasn't saved yet would win */ const s = JSON.parse(JSON.stringify(T.state())); s.docs.find((d) => d.id === id).text = text; W.Tempo.external(s); };
+      for (const way of ['device', 'window']) {
+        for (const [name, before, to, after, only] of ARRIVE) {
+          if (only && only !== way) continue;
+          const want = read(after), { id, ed } = await open(read(before)), fails = [];
+          arrive(way, id, to); await tick();
+          const m = ed.model(), got = JSON.stringify([m.value, m.start, m.end, m.back]), wish = JSON.stringify([want.text, want.a, want.b, want.back]);
+          if (got !== wish) fails.push(`got ${got}, want ${wish}`);
+          else if (want.a !== want.b) {
+            const shown = String(W.getSelection()).replace(/\n+/g, '\n'); if (shown !== want.text.slice(want.a, want.b)) fails.push(`the page shows ${JSON.stringify(shown)} selected`);
+            ed.ta.dispatchEvent(new W.InputEvent('beforeinput', { inputType: 'insertText', data: 'X', bubbles: true, cancelable: true })); await tick();
+            const typed = want.text.slice(0, want.a) + 'X' + want.text.slice(want.b); if (page(id).text !== typed) fails.push(`typing over it gave ${JSON.stringify(page(id).text)}`);
+          }
+          results.push({ name: `${where}, from another ${way}: ${name}`, ok: !fails.length, detail: fails.join('\n') });
+        }
+        const { id, ed } = await open(read('One\nTwo [words]')), look = () => JSON.stringify([ed.ta.textContent, String(W.getSelection())]), was = look();
+        ed.ta.dispatchEvent(new W.CompositionEvent('compositionstart', { bubbles: true })); arrive(way, id, 'New\nOne\nTwo words'); await tick();
+        results.push({ name: `${where}, from another ${way}: nothing on the page moves while a word is being composed`, ok: look() === was, detail: look() === was ? '' : `${was} became ${look()}` });
+        ed.ta.dispatchEvent(new W.CompositionEvent('compositionend', { bubbles: true })); await tick();
+      }
+    }
+    await arrivals(W, 'Window');
+    const pop = document.createElement('iframe'); pop.src = '../web/?view=pop&test'; pop.style.width = '360px';
+    const up = new Promise((r) => pop.addEventListener('load', r)); document.body.append(pop); await up; await new Promise((r) => setTimeout(r, 400));
+    await arrivals(pop.contentWindow, 'Panel');
     done(results);
   });
   function done(res) {
