@@ -2,12 +2,11 @@ import { createRouter, RouterProvider } from "@tanstack/react-router";
 import { createRoot } from "react-dom/client";
 import "@dynadoro/ui/globals.css";
 import { Ledger } from "./editor";
+import { createPlatform } from "./platform";
 import { routeTree } from "./routeTree.gen";
 import { keepLook } from "./shell/look";
 import { createShell, ShellContext } from "./shell/shell";
 import { markSize } from "./shell/size";
-// A stand-in until src/platform is merged: swap it then.
-import { createPlatform } from "./shell/standin/platform";
 
 async function open() {
   // A page sent as a link, or coming back from signing in. Out of the address first, so a reload doesn't do it twice.
