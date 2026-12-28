@@ -13,7 +13,7 @@ const out = new URL("./shots/", import.meta.url).pathname, tmp = mkdtempSync(joi
 const PAGES = [
   { kind: "plan", name: "Today", text: `✓ Plan the day - 10
 ✓ Reply to Sam - 15
-Write the proposal - 45 #deep
+Write the proposal #deep - 45
   reuse last quarter’s outline
   one page, no more
 break (walk) - 10
@@ -22,7 +22,7 @@ Newsletter
   [[Newsletter › First issue › Write it]] - 1p
   Send a draft to Priya - 5
 lunch - 40
-Groceries - 20 #quick
+Groceries #quick - 20
 
 ? finish
 ? focus
@@ -35,12 +35,12 @@ Groceries - 20 #quick
 Sign-up page - 3
   Words - 1
   Build it - 2
-Talk to three readers - 3 #waiting
+Talk to three readers #waiting - 3
 Pick a sending day - 15m
 
 ? left
 `, progress: { "first issue › pick a subject": 1, "first issue › write it": 1, "talk to three readers #waiting": 2 } },
-  { kind: "plan", name: "Tomorrow", text: "Edit the newsletter - 45 #deep\nCall the bank - 10 #quick\n" },
+  { kind: "plan", name: "Tomorrow", text: "Edit the newsletter #deep - 45\nCall the bank #quick - 10\n" },
   { kind: "project", name: "Garden", text: "Clear the beds - 4\nPlant garlic - 2\n", progress: { "clear the beds": 3 } },
 ];
 const browser = await chromium.launch();
@@ -58,6 +58,8 @@ async function open(theme, size) {
     core.dispatch({ do: "select", docId: "d0" }); core.dispatch({ do: "start", docId: "d0", line: 2 });
   }, [PAGES, theme]);
   await page.clock.runFor(17 * 60_000 + 26_000); await page.waitForTimeout(500);
+  const line = await page.evaluate(() => window.DynadoroTest.core.run());
+  if (line?.title !== "Write the proposal" || line.phase !== "running") throw new Error(`The proposal should be running, not ${JSON.stringify(line)}`);
   return page;
 }
 async function snap(page, name, widths) {

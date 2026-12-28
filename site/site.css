@@ -77,9 +77,9 @@ h1 { font: 600 clamp(29px, 5.35vw, 62px)/1.18 var(--mono); letter-spacing: -.045
 .pg-sum { min-height: 1.5em; color: var(--muted); font-size: 15px; font-variant-numeric: tabular-nums; }
 .pg-go { flex: none; min-height: 46px; } .pg-go.quiet { color: var(--text); background: rgb(var(--ink) / .09); }
 .pg > footer { display: flex; justify-content: space-between; align-items: baseline; gap: 8px 32px; margin-top: 16px; font-size: 14.5px; line-height: 1.5; color: var(--muted); }
-.pg-keep { flex: none; padding-block: 10px; color: var(--text); }
+.pg-keep { flex: none; padding-block: 11px; color: var(--text); }
 .lg { --fs: 17px; --row: 26px; --gap: 5px; --ans: 300px; position: relative; display: grid; }
-.split .lg { --ans: 178px; --fs: 16px; }
+.split .lg { --ans: 178px; --fs: 16px; } .split .ans:has(.a-ask) :is(.a-dots, .a-ask > span:first-child) { display: none; }
 .lg-ink, .lg textarea { grid-area: 1 / 1; margin: 0 var(--ans) 0 0; padding: 0; border: 0; font: 400 var(--fs)/calc(var(--row) + 2 * var(--gap)) var(--mono); font-variant-ligatures: none; letter-spacing: 0; white-space: pre-wrap; overflow-wrap: anywhere; tab-size: 2; }
 .lg-ink { display: none; } .on .lg-ink { display: block; }
 .lg textarea { display: block; width: calc(100% - var(--ans)); resize: none; overflow: hidden; outline: none; color: var(--text); background: none; border-radius: 0; caret-color: var(--focus-ink); }
@@ -109,6 +109,8 @@ h1 { font: 600 clamp(29px, 5.35vw, 62px)/1.18 var(--mono); letter-spacing: -.045
 .a-btn:hover { background: rgb(var(--ink) / .18); } .a-btn.main:hover { background: var(--focus-a); }
 .a-go { display: inline-flex; align-items: center; gap: 5px; height: 28px; padding: 0 11px; border-radius: 10px; font-weight: 600; color: var(--on-accent); background: var(--focus-b); } .a-go.b { background: var(--break-a); }
 .a-word { height: 26px; padding: 0 8px; border-radius: 9px; font-weight: 600; color: var(--text-2); background: rgb(var(--ink) / .09); } .a-word.main { color: var(--break-ink); } .a-ask > span:first-child { margin-right: 4px; color: var(--over); font-weight: 600; }
+/* As in the app: a line's play button shows when you reach for it, or when it's the next thing to do. */
+.a-btn.play { opacity: 0; } .ans:is(:hover, .next) .play, .play:focus-visible { opacity: 1; }
 .a-gap { color: var(--muted); text-decoration: underline dashed; text-underline-offset: 4px; }
 .a-bar { width: 44px; height: 4px; border-radius: 4px; overflow: hidden; background: rgb(var(--rule) / .14); } .a-bar i { display: block; height: 100%; background: var(--focus-b); transform-origin: 0 50%; }
 .a-dots { display: flex; } .dot { display: block; padding: 4px 2.5px; } .ans .dot::after { inset: -9px 0; } i.dot, .dot i { display: block; width: 13px; height: 13px; border-radius: 50%; border: 1.5px solid rgb(var(--rule) / .4); } .dot.on i { border-color: transparent; background: linear-gradient(135deg, var(--focus-a), var(--focus-b)); } .dot.over i { border-color: transparent; background: var(--over); } .dot.cur i { border-color: var(--focus-ink); } button.dot:hover i { border-color: var(--focus-b); }
@@ -158,7 +160,7 @@ h1 { font: 600 clamp(29px, 5.35vw, 62px)/1.18 var(--mono); letter-spacing: -.045
 /* A phone: the page is about the phone. */
 @media (max-width: 640px) {
   .wide-only { display: none; } .phone-only { display: inline-flex; }
-  .top nav { gap: 0; } .top nav a:not(.btn) { display: none; }
+  .top nav { gap: 0; } .top .btn { color: var(--text); background: rgb(var(--ink) / .08); } .brand { padding-block: 12px; } h1 { text-wrap: balance; } .top nav a:not(.btn) { display: none; }
   .hero { padding-block: 28px 40px; } .line { margin-inline: -.35em; padding-inline: .35em; }
   .lede { font-size: 18px; }
   .go .btn { flex: 1 1 100%; }
@@ -169,7 +171,8 @@ h1 { font: 600 clamp(29px, 5.35vw, 62px)/1.18 var(--mono); letter-spacing: -.045
   /* iOS zooms into a field under 16px, so the answers give way, not the words. */
   .lg-ans { width: calc(var(--ans) - 8px); } .ans { gap: 6px; font-size: 14px; }
   .ans > .a-time:not(:only-child), .a-wait, .a-bar, .a-ctl > :not(.main), .a-ask > :not(.main):not(:first-child) { display: none; }
-  .a-dur { min-width: 0; } .a-question { max-width: 74vw; overflow: hidden; text-overflow: ellipsis; } .dot { padding-inline: 1.5px; }
+  .a-dur { min-width: 0; } .a-ask > span:first-child, .ans:has(.a-ask) .a-dots { display: none; }
+  .a-question { max-width: 60vw; white-space: normal; text-align: right; line-height: 1.2; } .dot { padding-inline: 1.5px; }
   .pg > footer { flex-direction: column; }
   .desk { margin-top: 28px; padding-bottom: 0; } .desk-wide { display: block; overflow: hidden; } .desk-wide img { width: 100%; border-radius: 10px; }
   .facts { grid-template-columns: 1fr; }
@@ -178,5 +181,5 @@ h1 { font: 600 clamp(29px, 5.35vw, 62px)/1.18 var(--mono); letter-spacing: -.045
   .limits, .install-mac { margin-inline: calc(8px - var(--pad)); }
 }
 @media (max-width: 400px) { .sounds, .keys { grid-template-columns: 1fr; } }
-@media (hover: none) and (pointer: coarse) { .keys-sec { display: none; } }
+@media (hover: none) and (pointer: coarse) { .keys-sec, .ans:not(.next) .play { display: none; } }
 @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } .line > i { transition: none; } }
