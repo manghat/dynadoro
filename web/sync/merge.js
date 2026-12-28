@@ -35,7 +35,10 @@
     while (p < n && x[p] === y[p]) p++;
     while (q < n - p && x[x.length - 1 - q] === y[y.length - 1 - q]) q++;
     const r = (p + q) / Math.max(x.length, y.length);
-    return r >= 0.5 ? r : 0;
+    if (r >= 0.5) return r;
+    // One is the start of the other: the same line, still being typed ("Ema", "Email bob").
+    const [short, long] = x.length < y.length ? [x, y] : [y, x];
+    return long.startsWith(short) && (short.length > 2 || /[^\p{L}\p{N}]/u.test(long[short.length])) ? 0.5 : 0;
   }
 
   // Pairs of [index in a, index in b] for lines that are the same line, in order (a weighted LCS).
@@ -62,14 +65,45 @@
     return pairs;
   }
 
+  // Two versions of a line's words, both changed. If the changes are in different places they join; if one is the
+  // other with more typed, the longer one; otherwise null (they don't fit together).
+  function mergeWords(base, mine, theirs) {
+    if (mine === theirs || theirs === base) return mine;
+    if (mine === base) return theirs;
+    const words = (s) => s.match(/\s+|\S+/g) || [], b = words(base);
+    const hunk = (o) => {
+      let s = 0, e = 0;
+      while (s < b.length && s < o.length && b[s] === o[s]) s++;
+      while (e < b.length - s && e < o.length - s && b[b.length - 1 - e] === o[o.length - 1 - e]) e++;
+      return { s, e: b.length - e, put: o.slice(s, o.length - e) };
+    };
+    const m = hunk(words(mine)), t = hunk(words(theirs));
+    const [x, y] = m.s < t.s || (m.s === t.s && m.e <= t.e) ? [m, t] : [t, m];
+    if (x.e <= y.s && !(x.s === y.s && x.e === y.e)) return [...b.slice(0, x.s), ...x.put, ...b.slice(x.e, y.s), ...y.put, ...b.slice(y.e)].join('');
+    if (theirs.startsWith(mine)) return theirs;
+    if (mine.startsWith(theirs)) return mine;
+    return null;
+  }
+  // The estimate at the end of a line (also one still being typed: "Write -") is a part of its own.
+  const ESTIMATE = /^([\s\S]*?)(\s*[-–—:|=@]\s*[\d.]+\s*[a-z🍅]*\s*|\s+[-–—|=@]\s*)$/i;
+  const cut = (s) => { const m = ESTIMATE.exec(s); return m ? [m[1], m[2]] : [s, '']; };
+  function mergeBody(base, mine, theirs) {
+    const b = cut(base), m = cut(mine), t = cut(theirs), name = mergeWords(b[0], m[0], t[0]);
+    if (name === null) return null;
+    if (m[1] === t[1] || t[1] === b[1]) return name + m[1];
+    if (m[1] === b[1]) return name + t[1];
+    if (t[1].startsWith(m[1])) return name + t[1];
+    return m[1].startsWith(t[1]) ? name + m[1] : null;
+  }
+
   // Both sides changed one line. Returns the lines to keep: one if the changes fit together, both if not.
   function mergeLine(base, mine, theirs) {
     if (mine === theirs) return [mine];
     if (mine === base) return [theirs];
     if (theirs === base) return [mine];
     const b = parts(base), m = parts(mine), t = parts(theirs);
-    if (m.body !== b.body && t.body !== b.body && m.body !== t.body) return [mine, theirs];
-    return [pick(b.indent, m.indent, t.indent) + pick(b.mark, m.mark, t.mark) + pick(b.body, m.body, t.body)];
+    const body = mergeBody(b.body, m.body, t.body);
+    return body === null ? [mine, theirs] : [pick(b.indent, m.indent, t.indent) + pick(b.mark, m.mark, t.mark) + body];
   }
 
   // Where each base line went on one side, and what was added before it.
@@ -86,7 +120,12 @@
   }
 
   // Lines both sides added in the same place: once each, however many times they arrived.
+  // One side having the other's lines with more typed after them is the same writing, seen at two moments.
   function union(m, t) {
+    if (!m.length || !t.length) return m.concat(t);
+    const x = m.join('\n'), y = t.join('\n');
+    if (y.startsWith(x)) return t;
+    if (x.startsWith(y)) return m;
     const left = new Map();
     for (const x of m) left.set(x, (left.get(x) || 0) + 1);
     return m.concat(t.filter((x) => { const n = left.get(x); if (n) { left.set(x, n - 1); return false; } return true; }));
@@ -121,6 +160,16 @@
     }
     const max = to.split('\n').length - 1;
     return Math.max(0, Math.min(max, before ? before[1] + (i - before[0]) : i));
+  }
+
+  // Where column `i` of a line is after the line became `to`.
+  function followCol(from, to, i) {
+    const n = Math.min(from.length, to.length);
+    let p = 0, q = 0;
+    while (p < n && from[p] === to[p]) p++;
+    while (q < n - p && from[from.length - 1 - q] === to[to.length - 1 - q]) q++;
+    if (i <= p) return i;
+    return i >= from.length - q ? to.length - (from.length - i) : Math.min(i, to.length - q);
   }
 
   // ─── Keyed values: per key, one side's change wins; both changed → `both(mine, theirs)` (default: mine) ───
@@ -176,7 +225,9 @@
     const b = base || {};
     const pages = mergePages(b.pages, mine.pages, theirs.pages);
     const order = [];
-    for (const id of [...(mine.order || []), ...(theirs.order || []), ...Object.keys(pages)]) if (pages[id] && !order.includes(id)) order.push(id);
+    // Only a side that moved something goes first, or two devices would each keep putting their own order back.
+    const first = same(mine.order, b.order) ? [theirs.order, mine.order] : [mine.order, theirs.order];
+    for (const id of [...(first[0] || []), ...(first[1] || []), ...Object.keys(pages)]) if (pages[id] && !order.includes(id)) order.push(id);
     const out = { pages, order };
     if (mine.settings || theirs.settings) out.settings = mergeMap(b.settings, mine.settings, theirs.settings);
     if (mine.links || theirs.links) out.links = mergeMap(b.links, mine.links, theirs.links);
@@ -194,7 +245,7 @@
     return out;
   }
 
-  const api = { stable, same, align, mergeLine, mergeText, followLine, mergeMap, mergePage, mergeVault };
+  const api = { stable, same, align, mergeLine, mergeText, followLine, followCol, mergeMap, mergePage, mergeVault };
   if (typeof module === 'object' && module.exports) module.exports = api;
   else root.DynaMerge = api;
 })(typeof self !== 'undefined' ? self : globalThis);
