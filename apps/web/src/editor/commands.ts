@@ -1,11 +1,12 @@
 // The keys, as in docs/OUTLINE.md "Interactions". Each works on the page's text; moves, checks and folds go through the
 // core, which carries logged pomodoros and a running timer along with the line.
-import { deleteCharBackward, deleteLineBoundaryBackward, isolateHistory, redo, undo } from "@codemirror/commands";
+import { deleteLineBoundaryBackward, isolateHistory, redo, undo } from "@codemirror/commands";
 import { EditorSelection, Transaction, type ChangeSpec, type EditorState } from "@codemirror/state";
 import { EditorView, type KeyBinding } from "@codemirror/view";
 import type { Kind, Line } from "@dynadoro/core";
+import { deleteChar } from "./basekeys";
 import type { Controller } from "./controller";
-import { hiddenAt, hiddenField, neighbour, structural, textStart } from "./hidden";
+import { hiddenAt, hiddenField, neighbour, shownSpan, structural, textStart } from "./hidden";
 import { BOX_RE, CHECK_RE, columns, dedent, defaultUnit, leadOf, stepNumber } from "./text";
 
 export type EditorCommand = "indent" | "outdent" | "up" | "down" | "check" | "more" | "less" | "dash" | "question" | "tag" | "zoomIn" | "zoomOut" | "fold"
@@ -186,15 +187,21 @@ export function runCommand(c: Controller, name: EditorCommand): boolean {
   }
 }
 
+/** Up from the first row goes to the heading, when there's one above (a zoomed line's). */
+function above(c: Controller): boolean {
+  const { view } = c, { state } = view, s = state.selection.main, first = shownSpan(state).from; if (!c.props.onUp || !s.empty || state.doc.lineAt(s.head).from !== state.doc.lineAt(first).from) return false;
+  if (view.moveToLineBoundary(s, false).head > textStart(state.doc.lineAt(first))) return false;
+  c.props.onUp(); return true;
+}
 export function keys(c: Controller): KeyBinding[] {
   const ask = (k: "up" | "down" | "pick" | "close") => c.suggestKey(k);
   return [
-    { key: "ArrowUp", run: () => ask("up") }, { key: "ArrowDown", run: () => ask("down") },
+    { key: "ArrowUp", run: () => ask("up") || above(c) }, { key: "ArrowDown", run: () => ask("down") },
     { key: "Enter", run: () => ask("pick") || enter(c), shift: () => enter(c) },
     { key: "Escape", run: () => ask("close") },
     { key: "Tab", run: () => ask("pick") || tab(c), shift: () => indent(c, -1), preventDefault: true },
     { key: "Alt-Tab", run: () => indent(c, 1) },
-    { key: "Backspace", run: backspace }, { key: "Shift-Backspace", run: (v) => backspace(v) || deleteCharBackward(v) }, { key: "Delete", run: del },
+    { key: "Backspace", run: backspace }, { key: "Shift-Backspace", run: (v) => backspace(v) || deleteChar(v, false) }, { key: "Delete", run: del },
     { mac: "Cmd-Backspace", run: (v) => backspace(v) || cutToStart(v) },
     { key: "Home", run: (v) => boundary(v, false, false), shift: (v) => boundary(v, false, true), preventDefault: true },
     { key: "End", run: (v) => boundary(v, true, false), shift: (v) => boundary(v, true, true), preventDefault: true },

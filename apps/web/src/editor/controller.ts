@@ -1,11 +1,12 @@
 // Holds one page's CodeMirror view and keeps it and the core saying the same thing. The view's document is the page's
 // text; everything drawn beside it (answers, bullets, bands) is read from `shot`, which is rebuilt after each layout.
-import { history, historyKeymap, isolateHistory, standardKeymap } from "@codemirror/commands";
+import { history, historyKeymap, isolateHistory } from "@codemirror/commands";
 import { Compartment, EditorSelection, EditorState, Prec, Transaction } from "@codemirror/state";
 import { BlockType, EditorView, keymap, placeholder } from "@codemirror/view";
 import type { ActionPart, Command, CommandResult, Core, Doc, Line, Row } from "@dynadoro/core";
 import { Merge } from "@dynadoro/sync";
 import type { CaretMark, LedgerProps } from "../shell/ports";
+import { baseKeys } from "./basekeys";
 import { clipboard, keys } from "./commands";
 import { drawnCaret } from "./caret";
 import { lineColours, movingField, redraw, keepBreak, setSlots, slotField, slotId, type Slot } from "./decorate";
@@ -79,7 +80,7 @@ export class Controller {
       doc: d.text, selection: { anchor: 0 },
       extensions: [
         hiding(() => this.touch), slots, keepBreak(slots), movingField, lineColours(this), drawnCaret(this), history({ newGroupDelay: 1500, minDepth: 500 }), this.attrs.of(this.content()),
-        Prec.high(keymap.of(keys(this))), keymap.of([...historyKeymap, ...standardKeymap]), EditorView.lineWrapping, clipboard(this), placeholder(() => this.hint()),
+        Prec.high(keymap.of(keys(this))), keymap.of([...historyKeymap, ...baseKeys]), EditorView.lineWrapping, clipboard(this), placeholder(() => this.hint()),
         EditorView.scrollMargins.of(() => { const b = this.bars(); return { top: b.top + 12, bottom: b.bottom + 24 }; }),
         EditorView.domEventHandlers({
           pointerdown: () => { this.placed = true; }, beforeinput: () => { this.placed = true; }, keydown: (e) => { if (!e.metaKey && !e.ctrlKey) this.placed = true; },
@@ -92,6 +93,7 @@ export class Controller {
   }
   private get gone() { return !this.view.dom.isConnected; }
   private hint() { const el = document.createElement("span"); el.className = "lg-ph";
+    const intro = document.createElement("span"); intro.className = "lg-eg"; intro.textContent = this.doc.kind === "plan" ? "Write your day here, like:" : "Write what needs doing, like:"; el.append(intro);
     for (const l of LINES[this.doc.kind][0].split("\n")) { const row = document.createElement("span"); row.style.setProperty("--n", String(columns(leadOf(l)))); row.textContent = l.trim(); el.append(row); }
     return el;
   }
@@ -202,6 +204,7 @@ export class Controller {
 
   /** "today 9:00" on a project step goes to its line in that plan, the way a link to it would. */
   goTo(p: { docId: string; line: number }) {
+    if (this.props.onGoTo) return this.props.onGoTo(p.docId, p.line);
     const d = this.core.doc(p.docId), l = d && this.core.lines(d)[p.line]; if (d) this.props.onOpenLink([d.name, ...(l ? [...l.path, l.title] : [])].join(" › "));
   }
 
@@ -327,6 +330,22 @@ export class Controller {
     const at = this.view.coordsAtPos(this.suggest ? this.suggest.from : token!.from, 1), box = this.host.getBoundingClientRect(), wide = token ? 180 : 280;
     return at && { left: Math.max(0, Math.min(at.left - box.left, box.width - wide)), top: at.bottom - box.top + 5, token };
   }
+  /** ⌘T: the line the timer asks about, with its answers focused. They may not be drawn yet, so `reachAsk` runs after each drawing. */
+  focusAsk(): boolean {
+    const a = this.core.ask(); if (!a || a.docId !== this.docId || !this.bring(a.line)) return false;
+    if (!this.sees(a.line)) this.view.dispatch({ effects: EditorView.scrollIntoView(this.view.state.doc.line(a.line + 1).from, { y: "center" }) });
+    this.wantAsk = Date.now() + 1000; this.measure(); this.reachAsk(); return true;
+  }
+  private wantAsk = 0;
+  reachAsk() {
+    if (!this.wantAsk) return; const a = this.core.ask(); if (!a || a.docId !== this.docId || Date.now() > this.wantAsk) { this.wantAsk = 0; return; }
+    const b = this.host.closest(".lg")?.querySelector<HTMLElement>(`[data-ask="${a.line}"] .ask-b`); if (!b) return;
+    this.wantAsk = 0; b.focus({ preventScroll: true });
+    // On a phone the answers are under the line, which can put them behind the bar.
+    if (b.getBoundingClientRect().bottom > innerHeight - this.bars().bottom) b.scrollIntoView({ block: "center" });
+  }
+  /** Answered from the keyboard: the caret goes back to the line first, so it's where you are when the line changes. */
+  answer(cmd: Command, line: number) { this.focusLine(line); this.run(cmd); }
   slotFor(line: number, kind: Slot["kind"]) { return this.shot?.slots.get(slotId({ line, kind })); }
 
   /** The countdown and the band: read from the core's clock and written straight to the page, four times a second. */
