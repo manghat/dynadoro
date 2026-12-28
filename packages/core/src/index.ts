@@ -82,10 +82,12 @@ export function coreOf(c: Assembled): Core {
     tick: () => c.together(() => { c.tick(); if (c.settled()) c.commit("tick"); }),
     replace: (change, why = "sync") => c.together(() => {
       c.arrive(() => {
+        const before = new Map(c.S.docs.map((d) => [d.id, d.text]));
         change(c.S);
         // Every page gone is a decision made elsewhere, not a first visit: one blank plan, and the settings stay.
         if (!c.S.docs.length) c.S.docs.push(blankDoc(c, "plan", "Today", ""));
         c.S = migrateFrom(c.S, c); c.S.docs.forEach((d) => tidyKeys(c.S, d));
+        c.carrySynced(before);
       });
       c.commit(why);
     }),

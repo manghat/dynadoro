@@ -35,6 +35,19 @@ Reviewed the lead's `replace()`, "local"/"tick" and `ask()` changes, and added s
 - Text dispatched inside `replace()` (a live link) was treated as typed here: checking off the running line acted at once, and the timer change could be reported as "local". It now waits like any synced edit and is a "tick".
 - `ask()` appears exactly when the shipped app's question does, about the same line.
 
+## A new name on a line that's asking
+The shipped app drops the question when an asking line is renamed: the run's `log` and `ask` keep the line's old key. Core now moves them, in the same fields and shape. **Intended differences**, all on a line whose key changes (its name, its parent's name, or its place in the outline) while a run remembers it:
+- `run.log` entries follow the line, so it keeps its time and its "time's up" or "done?", also after "later". If the log already has the new name, its entries stay put.
+- `run.ask` (key and title) follows it.
+- `run.more` follows it, so ten more minutes stay extra time and aren't logged as planned twice.
+- After an account sync, `replace()` does the same for the run's page by comparing its old and new text. That also repairs a run from a shipped Mac that renamed the line, when the page and the run arrive together. If that Mac's run arrives later, by itself, the question is still lost.
+
+A shipped Mac that receives the renamed page and run shows the question on the line (tested through its own sync entry point). The Mac still drops it when the renaming is done there.
+
+The random runs now rename lines too. The copy of the shipped app they compare with has these same moves patched in (`carryAsked` in `test/oracle.ts`), so anything else that differs still fails: 4,000 seeds passed.
+
+Seen while reading, not changed: `run.from` (a plan started part way down) and `run.won.next` (a project's next step in won time) also keep old names after a rename, as in the shipped app.
+
 ## Not tested against the shipped app
 - The search and tag filters in `view()`, `find()`, what `suggest()` inserts, and `summary()` beyond the outline cases.
 - Colours inside code blocks, and lines with marks inside (brackets), where the shipped spans can overlap.

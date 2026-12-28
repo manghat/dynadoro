@@ -24,7 +24,33 @@ export interface Oracle {
   close(): void;
 }
 
-export function loadOracle(state: unknown = null, now = Date.UTC(2026, 11, 1, 9, 0, 0)): Oracle {
+// The one place the port means to differ (docs/handoff/20-web-core.REPORT.md, "A new name on a line that's asking"):
+// the run's log, open question and "ten more minutes" follow a renamed line. With `carryAsked` the copy we run does so
+// too, so the random runs still compare everything else, and what follows from it, with the shipped app.
+const CARRY = `function __carry(r, o, n) {
+    const log = r.log || [];
+    if (!log.some((e) => e.key === n.key)) for (const e of log) if (e.key === o.key) e.key = n.key;
+    if (r.ask && r.ask.key === o.key) { r.ask.key = n.key; if (r.ask.title != null) r.ask.title = n.title; }
+    if (r.more === o.key) r.more = n.key;
+  }
+  function __carrySynced(was) {
+    const r = S.run, d = r && docById(r.docId); if (!d || was[d.id] == null || was[d.id] === d.text) return;
+    const a = was[d.id].split('\\n'), b = d.text.split('\\n'), A = parseLines(was[d.id], d.kind), B = parseLines(d.text, d.kind), by = b.length - a.length;
+    let top = 0, end = 0; while (top < Math.min(a.length, b.length) && a[top] === b[top]) top++;
+    while (end < Math.min(a.length, b.length) - top && a[a.length - 1 - end] === b[b.length - 1 - end]) end++;
+    const has = (L, k) => L.some((l) => l.type !== 'blank' && l.key === k);
+    const go = (i, j) => { const o = A[i], n = B[j]; if (o.type !== 'blank' && n.type !== 'blank' && o.key !== n.key && !has(B, o.key) && !has(A, n.key)) __carry(r, o, n); };
+    for (let i = 0; i < top; i++) go(i, i);
+    if (!by) for (let i = top; i < a.length - end; i++) go(i, i);
+    for (let i = a.length - 1; i >= a.length - end; i--) go(i, i + by);
+  }
+  `;
+function patch(src: string, at: string, to: string): string {
+  if (src.split(at).length !== 2) throw new Error(`the old app has moved on; see oracle.ts: ${at}`);
+  return src.replace(at, () => to);
+}
+
+export function loadOracle(state: unknown = null, now = Date.UTC(2026, 11, 1, 9, 0, 0), { carryAsked = false } = {}): Oracle {
   const html = read("index.html").replace(/<script[\s\S]*?<\/script>/g, "").replace(/<link[^>]*>/g, "");
   const quiet = new VirtualConsole();
   const errors: unknown[] = [];
@@ -54,9 +80,14 @@ export function loadOracle(state: unknown = null, now = Date.UTC(2026, 11, 1, 9,
   })()`);
   for (const f of ["sync/merge.js", "sync/client.js", "fx.js"]) dom.window.eval(read(f));
   // Sync's way in has no test hook: hand it over from the copy we run, leaving the file alone.
-  const app = read("app.js"), door = "const Sync = DynaSync.createSync({";
-  if (app.split(door).length !== 2) throw new Error("the old app's sync has moved; see oracle.ts");
-  dom.window.eval(app.replace(door, `if (window.TempoTest) window.TempoTest.syncHost = syncHost;\n  ${door}`));
+  const door = "const Sync = DynaSync.createSync({";
+  let app = patch(read("app.js"), door, `if (window.TempoTest) window.TempoTest.syncHost = syncHost;\n  ${door}`);
+  if (carryAsked) {
+    const items = "if (r.items) r.items.forEach((it) => { if (it.key === o.key) it.key = n.key; });", keys = "function carryKeys(doc, oldText, newText, known) {", apply = "apply(v) {", run = "if (v.run) S.run = clone(v.run.v) || null;";
+    app = patch(app, items, `${items} __carry(r, o, n);`); app = patch(app, keys, CARRY + keys);
+    app = patch(app, apply, `${apply} const __was = Object.fromEntries(S.docs.map((d) => [d.id, d.text]));`); app = patch(app, run, `${run} __carrySynced(__was);`);
+  }
+  dom.window.eval(app);
   if (!w.TempoTest) throw new Error(`the old app didn't boot: ${errors.map(String).join("; ")}`);
   return {
     T: w.TempoTest,

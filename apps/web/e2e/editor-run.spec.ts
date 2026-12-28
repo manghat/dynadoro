@@ -46,8 +46,7 @@ test("a held block waits, and Start starts it", async ({ page, isMobile }) => {
 test("a new number on a line that's asking keeps the question", async ({ page }) => {
   await begin(page, 0, { settings: { startNext: "ask" } }); await pass(page, 1201); await select(page, 10); await page.keyboard.press("Backspace"); await page.keyboard.type("5"); await expect.poll(() => text(page)).toMatch(/^Write - 25/); await page.waitForTimeout(1600); await expect(answers(page, 0)).toContainText("time's up");
 });
-// Core drops the question when the line is renamed: the run's log still has the old name. Reported to web-lead.
-test.fixme("a new name on a line that's asking keeps the question", async ({ page }) => {
+test("a new name on a line that's asking keeps the question", async ({ page }) => {
   await begin(page, 0, { settings: { startNext: "ask" } }); await pass(page, 1201); await select(page, 5); await page.keyboard.type("up"); await expect.poll(() => text(page)).toMatch(/^Writeup - 20/); await page.waitForTimeout(1600); await expect(answers(page, 0)).toContainText("time's up"); expect(await run(page)).toMatchObject({ held: true, title: "Build" });
 });
 test("pausing from the line stops the countdown", async ({ page, isMobile }) => {

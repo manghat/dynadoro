@@ -10,7 +10,7 @@ import { loadOracle, type Oracle } from "./oracle";
 const RUNS = Number(process.env.RUNS || 200), FIRST = Number(process.env.SEED || 1), START = Date.UTC(2026, 11, 1, 9, 0, 0);
 let o: Oracle, c: Assembled, core: Core, now = START, cues: string[] = [], whys: string[] = [];
 beforeAll(() => {
-  o = loadOracle(null, START);
+  o = loadOracle(null, START, { carryAsked: true });
   c = assemble(JSON.parse(JSON.stringify(o.T.state())), { now: () => now, cue: (cue) => cues.push(cue === "held" ? "warn" : cue) }); core = coreOf(c); core.subscribe((w) => whys.push(w));
 });
 afterAll(() => o.close());
@@ -58,6 +58,9 @@ function same(what: string) {
   }
 }
 
+/** The line with another name: a letter or a tag more, as someone typing would leave it. */
+const renamed = (r: Rand, l: string) => l.replace(/[a-z]+/i, (w) => w + r.pick(["x", "s", " #deep"]));
+
 /** Moves the clock and lets both apps catch up, as their timers would. */
 function pass(ms: number) { at(now + ms); o.runTimers(1200); o.T.advance(); core.tick(); }
 
@@ -66,7 +69,7 @@ function arrives(r: Rand): string {
   const h = o.T.syncHost, d = r.chance(0.8) && c.run ? c.docById(c.run.docId)! : r.pick(c.S.docs), i = r.int(d.text.split("\n").length), y = r.next();
   let text = d.text;
   if (y < 0.4) text = c.toggleChecks(d.text, d.kind, [i])?.text ?? text;
-  else { const ls = text.split("\n"); if (y < 0.55) ls.splice(i, 1); else if (y < 0.7) ls.splice(i, 0, pageText(r, 1).replaceAll("? now", "? next")); else ls[i] = ls[i]!.replace(/\d+/, String(1 + r.int(40))); text = ls.join("\n"); }
+  else { const ls = text.split("\n"); if (y < 0.55) ls.splice(i, 1); else if (y < 0.7) ls.splice(i, 0, pageText(r, 1).replaceAll("? now", "? next")); else ls[i] = y > 0.93 ? renamed(r, ls[i]!) : ls[i]!.replace(/\d+/, String(1 + r.int(40))); text = ls.join("\n"); }
   if (r.chance(0.4)) {
     core.replace(() => { core.dispatch({ do: "text", docId: d.id, text }); });
     h.applyPage(d.id, { ...h.page(d.id), text });
@@ -110,7 +113,7 @@ function act(r: Rand): string {
     const d = r.chance(0.8) ? c.docById(run.docId)! : r.pick(c.S.docs), was = S.docs.find((y: Doc) => y.id === d.id), ls = d.text.split("\n"), i = r.int(ls.length), y = r.next();
     let name = `edit ${d.id}`;
     if (y < 0.45) { const m = c.toggleChecks(d.text, d.kind, [i]); if (!m) return "nothing"; ls.splice(0, ls.length, ...m.text.split("\n")); name = `check ${d.id} ${i}`; }
-    else if (y < 0.65) ls.splice(i, 1); else if (y < 0.85) ls.splice(i, 0, pageText(r, 1).replaceAll("? now", "? next")); else ls[i] = ls[i]!.replace(/\d+/, String(1 + r.int(40)));
+    else if (y < 0.65) ls.splice(i, 1); else if (y < 0.85) ls.splice(i, 0, pageText(r, 1).replaceAll("? now", "? next")); else ls[i] = y > 0.93 ? renamed(r, ls[i]!) : ls[i]!.replace(/\d+/, String(1 + r.int(40)));
     c.onDocText(d, ls.join("\n")); o.T.onDocText(was, ls.join("\n"));
     return name;
   }
