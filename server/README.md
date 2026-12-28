@@ -44,6 +44,11 @@ When a block ends and the app is closed, the server sends the ring through the b
 1. Set `PUSH_KEY` for Production. Use another one for Preview, or none.
 2. Queues is reached with the project's own OIDC token, so there's no other key. If the log says `no Vercel identity token`, turn OIDC on for the project.
 3. Deploy. `vercel.json` connects `api/ring.mjs` to the queue. Only the queue can call that function.
+4. In the same deploy, say so on our site. In `site/privacy.html`, after "Signing in and sync", add a section called "Ringing when the app is closed", and change the date at the top:
+
+   > If you allow notifications in the web app, it tells our server when your next blocks end, so your phone can ring with the app closed. This works without an account. We can see those times and the address your browser gives us to reach it, and we delete both within a day. The words in the notification are encrypted on your device with a key we never receive. They reach you through your browser maker's push service (Google, Apple, Mozilla or Microsoft). You can turn this off in Settings, This device.
+
+   In `site/index.html`, look again at "Keep Dynadoro on screen while a block runs" and "Without them, what you write in the browser stays there".
 
 **What it costs**, at the prices listed in December 2026 (Queues from $0.60 per million operations, Upstash $0.20 per 100,000 commands):
 
