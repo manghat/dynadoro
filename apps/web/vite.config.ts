@@ -8,6 +8,8 @@ import { VitePWA } from "vite-plugin-pwa";
 // replaces registered one, and it's how people who visited before get the new version.
 export default defineConfig({
   base: "/app/",
+  // Nothing uses @lezer/common, but it doesn't say it's free of side effects, so it would ship anyway (7 KB gzipped).
+  build: { rolldownOptions: { treeshake: { moduleSideEffects: (id) => !/@lezer.common/.test(id) } } },
   server: { port: +(process.env.PORT ?? 3001), proxy: { "/api": process.env.API ?? "http://localhost:4400" }, fs: { allow: ["../.."] } },
   resolve: { tsconfigPaths: true },
   plugins: [
