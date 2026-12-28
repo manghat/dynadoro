@@ -21,9 +21,25 @@ test("Pause, the question's answers and Start work from there", async ({ page })
   expect(await page.evaluate(() => window.api.ledger.focusAsk!())).toBe(true); await expect(page.locator(".tray :focus")).toContainText("done"); await page.locator(".tray").getByRole("button", { name: /done/ }).tap(); await expect.poll(() => text(page)).toBe("✓ " + BODY);
   await page.locator(".tray").getByRole("button", { name: /^Start/ }).tap(); await expect.poll(() => page.evaluate(() => window.api.core.run()!.title)).toBe("Build");
 });
-test("a line that's due but not being asked about has answers a finger can hit", async ({ page }) => {
-  await open(page); await setup(page, "project", "Copy - 1\nBuild - 2", { doc: { progress: { copy: 1 } } }); await expect(page.locator(".aq-b").first()).toBeVisible(); await page.waitForTimeout(300);
-  const all = await hits(page, ".aq-b"); expect(all.length).toBeGreaterThan(0); expect(all.filter((b) => b.w < 44 || b.h < 44)).toEqual([]);
+const ROWS = `${LONG} - 3\nBuild - 2\nMany - 8\nOver - 2\nReply - 15m\nDone - 2`, start0 = async (page: Page) => { const errors = await open(page); await setup(page, "project", ROWS.replace("Done", "✓ Done"), { doc: { progress: { build: 1, over: 3, done: 1 } } }); await page.waitForTimeout(300); return errors; };
+test("play and the count are 44 across and a whole row down, and no two things share a spot", async ({ page }) => {
+  await start0(page); expect((await hits(page, ".a-play, .a-more")).filter((b) => b.w < 44 || b.h < 36)).toEqual([]); expect(await page.locator(".a-more").count()).toBe(5); expect((await hits(page, ".dot")).filter((b) => b.w < 24 || b.h < 36)).toEqual([]);
+  const bad = await page.evaluate(() => { const out: string[] = [], area = (e: Element) => { const r = e.getBoundingClientRect(), a = getComputedStyle(e, "::after"), n = (v: string) => (a.content === "none" ? 0 : parseFloat(v)); return { l: r.left + n(a.left), r: r.right - n(a.right), t: r.top + n(a.top), b: r.bottom - n(a.bottom) }; };
+    const all = [...document.querySelectorAll(".ans :is(.dot, .a-play, .a-more)")].map((e) => ({ is: `${e.closest(".ans")!.getAttribute("data-line")} ${e.className}`, ...area(e) })), hit = (a: typeof all[0], b: { l: number; r: number; t: number; b: number }) => Math.min(a.r, b.r) - Math.max(a.l, b.l) > 0.5 && Math.min(a.b, b.b) - Math.max(a.t, b.t) > 0.5;
+    all.forEach((a, i) => all.slice(i + 1).forEach((b) => { if (hit(a, b)) out.push(`${a.is} / ${b.is}`); }));
+    document.querySelectorAll(".cm-line").forEach((l) => { const r = document.createRange(); r.selectNodeContents(l); for (const q of r.getClientRects()) for (const a of all) if (hit(a, { l: q.left, r: q.right, t: q.top, b: q.bottom })) out.push(`${a.is} over words`); }); return out; });
+  expect(bad).toEqual([]); if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/tablet-rows.png`, clip: { x: 0, y: 80, width: 820, height: 320 } });
+});
+test("a tap on the count opens what the line can do, dots and all, and a second closes it", async ({ page }) => {
+  const errors = await start0(page), more = page.locator('.ans[data-line="1"] .a-more'), tray = page.locator(".tray"); await expect(more).toHaveAttribute("aria-expanded", "false"); await expect(more).toHaveAccessibleName(/1\/2.*What this line can do/);
+  await more.tap(); await expect(tray).toHaveCount(1); await expect(more).toHaveAttribute("aria-expanded", "true"); await page.waitForTimeout(200); expect((await hits(page, ".tray button")).filter((b) => b.w < 44 || b.h < 44)).toEqual([]);
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/tablet-open.png`, clip: { x: 0, y: 80, width: 820, height: 320 } });
+  const done = () => page.evaluate(() => window.api.core.doc("d0")!.progress.build ?? 0); await tray.locator(".dot").nth(0).tap(); await expect.poll(done).toBe(0); await tray.locator(".dot").nth(0).tap(); await expect.poll(done).toBe(1);
+  await more.tap(); await expect(tray).toHaveCount(0); await more.focus(); await page.keyboard.press("Enter"); await expect(tray).toHaveCount(1); await expect(more).toBeFocused(); await page.keyboard.press("Space"); await expect(tray).toHaveCount(0); expect(errors).toEqual([]);
+});
+test("a line that's due but not being asked about answers from the same place", async ({ page }) => {
+  await start0(page); await page.locator('.ans[data-line="3"] .aq-q').tap(); await page.waitForTimeout(200); expect((await hits(page, ".tray button")).filter((b) => b.w < 44 || b.h < 44)).toEqual([]);
+  await page.locator(".tray").getByRole("button", { name: "✓ done" }).tap(); await expect.poll(() => text(page)).toContain("✓ Over - 2");
 });
 test("writing at the end of the running line leaves the next one alone", async ({ page }) => {
   await start(page); const end = BODY.indexOf("\n"); await select(page, end); await page.keyboard.type("m"); await expect.poll(() => shown(page)).toBe(BODY.slice(0, end) + "m|" + BODY.slice(end)); await expect(line(page, 1)).toContainText("Build");

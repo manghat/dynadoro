@@ -89,16 +89,26 @@ export function say(row: Row | undefined, clock?: string): string {
 
 interface AnsProps { c: Controller; row: Row; sig: string; line: number; title: string; top: number; at: string; phone: boolean; open: boolean }
 const same = (a: AnsProps, b: AnsProps) => a.sig === b.sig && a.line === b.line && a.title === b.title && a.top === b.top && a.at === b.at && a.phone === b.phone && a.open === b.open;
-/** With a finger, what a line the timer is on can do goes under it (`Tray`), at a size you can hit. */
 export const Answer = memo(function Answer({ c, row, line, title, top, at, phone, open }: AnsProps) {
   return <div className={`ans ${row.cls} ${at}`} style={{ transform: `translateY(${top}px)` }} role="group" aria-label={`${title}: ${say(row)}`} data-line={line}>
-    {phone ? <Small c={c} row={row} line={line} open={open} /> : row.parts.map((p, i) => !c.touch || !row.band || p.k === "text" || p.k === "clock" || p.k === "bar" ? <Part key={i} c={c} p={p} line={line} /> : p.k === "ask" && <span key={i} className="aq"><span className="aq-q">{p.label}</span></span>)}
+    {phone ? <Small c={c} row={row} line={line} open={open} /> : c.touch ? <Wide c={c} row={row} line={line} open={open} /> : row.parts.map((p, i) => <Part key={i} c={c} p={p} line={line} />)}
   </div>;
 }, same);
 
 const extras = (row: Row) => row.parts.some((p) => p.k === "action" || p.k === "ask" || (p.k === "dots" && p.key != null) || p.k === "controls" || p.k === "goto");
+interface Taps { c: Controller; row: Row; line: number; open: boolean }
+/** The part of an answer that opens what the line can do, under it. */
+const Opens = ({ c, row, line, open, cls, children }: Taps & { cls: string; children: ReactNode }) => <button type="button" className={cls} aria-expanded={open} aria-label={`${say(row, c.core.clock()?.text)}. What this line can do`} onMouseDown={keepCaret} onClick={() => c.toggleTray(line)}>{children}</button>;
+/** A finger on a wide screen: the count (and its "done?") opens the tray. A line the timer is on has it open already. */
+function Wide(t: Taps) {
+  const { c, row, line } = t, ps = row.parts, draw = (p: RowPart, i: number) => p.k === "ask" ? <span key={i} className="aq"><span className="aq-q">{p.label}</span></span> : <Part key={i} c={c} p={p} line={line} />;
+  if (row.band) return ps.map((p, i) => (p.k === "text" || p.k === "clock" || p.k === "bar" || p.k === "ask") && draw(p, i));
+  if (!ps.some((p) => p.k === "ask" || (p.k === "dots" && p.key != null))) return ps.map(draw);
+  let n = ps.length; while (n && (ps[n - 1]!.k === "text" || ps[n - 1]!.k === "ask")) n--;
+  return <>{ps.slice(0, n).map(draw)}<Opens {...t} cls="a-more">{ps.slice(n).map(draw)}</Opens></>;
+}
 /** On a phone the answer is the length, with the start time under it. A tap opens what the line can do. */
-function Small({ c, row, line, open }: { c: Controller; row: Row; line: number; open: boolean }) {
+function Small({ c, row, line, open }: Taps) {
   const top: ReactNode[] = [], under: ReactNode[] = [];
   row.parts.forEach((p, i) => {
     if (p.k === "text") (p.tone === "time" || p.tone === "over" || p.tone === "early" || p.tone === "wait" || p.tone === "muted" ? under : top).push(<Part key={i} c={c} p={p} line={line} />);
@@ -109,7 +119,7 @@ function Small({ c, row, line, open }: { c: Controller; row: Row; line: number; 
     else if (p.k === "action" && p.primary && !row.band) top.push(<span key={i} className={`a-go small${p.rest ? " b" : ""}`}><Icon of="play" size={10} /></span>);
   });
   const body = <><span className="s-top">{top}</span>{under.length > 0 && <span className="s-under">{under}</span>}</>;
-  return extras(row) ? <button type="button" className="s-tap" aria-expanded={open} aria-label={`${say(row, c.core.clock()?.text)}. What this line can do`} onMouseDown={keepCaret} onClick={() => c.toggleTray(line)}>{body}</button> : <span className="s-tap">{body}</span>;
+  return extras(row) ? <Opens c={c} row={row} line={line} open={open} cls="s-tap">{body}</Opens> : <span className="s-tap">{body}</span>;
 }
 /** What a line can do, opened under it: its dots at a size you can hit, and its buttons. One is the obvious next thing and
  *  has its name; the rest are their marks, so a running line's all fit on one row. */
