@@ -19,6 +19,15 @@ local nextVersion = string.format('%d', tonumber(version) + 1)
 local record = '{"data":"' .. ARGV[1] .. '","version":' .. nextVersion .. ',' .. owner .. '"used":' .. ARGV[3] .. '}'
 if ARGV[4] == '0' then redis.call('SET', KEYS[1], record) else redis.call('SET', KEYS[1], record, 'PX', ARGV[4]) end
 return {'ok', nextVersion}`;
+// Writes only the 13 digits of `used` and the expiry, in one step, so it can't put back older words.
+const TOUCH = `
+local tail = redis.call('GETRANGE', KEYS[1], -200, -1)
+if tail == '' then return 'gone' end
+local digits = string.match(tail, '"version":%d+,"used":(%d+)}$') or string.match(tail, '"version":%d+,"owner":"[%w_-]*","used":(%d+)}$')
+if not digits or #digits ~= #ARGV[1] then return 'odd' end
+redis.call('SETRANGE', KEYS[1], redis.call('STRLEN', KEYS[1]) - 1 - #digits, ARGV[1])
+redis.call('PEXPIRE', KEYS[1], ARGV[2])
+return 'ok'`;
 
 export function redisStore(url, token, prefix = 'dyna') {
   async function cmd(...args) {
@@ -52,6 +61,8 @@ export function redisStore(url, token, prefix = 'dyna') {
       const r = await cmd('EVAL', SWAP, 1, at(kind, key), data, version, Date.now(), ttl || 0, create ? 1 : 0);
       return r[0] === 'gone' ? null : r[0] === 'odd' ? undefined : { ok: r[0] === 'ok', version: +r[1] };
     },
+    // Note that a link was used just now. False if the record's shape is unknown (use the lock, as `swap` does then).
+    async touch(kind, key, ttl) { return (await cmd('EVAL', TOUCH, 1, at(kind, key), Date.now(), ttl)) !== 'odd'; },
     // Many function instances run at once, so the lock lives in Redis. It expires, in case one dies holding it.
     async lock(key, fn) {
       const name = `${prefix}:lock:${key}`, mine = randomBytes(12).toString('hex');

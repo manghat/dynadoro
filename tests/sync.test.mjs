@@ -80,6 +80,10 @@ function fakeRedis() {
     // The scripts in server/redis.mjs, in JavaScript (tests can't run Lua): swap a record, or release a lock.
     EVAL: (script, _n, k, mine, version, used, ttl, create) => {
       if (!script.includes('GETRANGE')) return release(k, mine);
+      if (script.includes('SETRANGE')) { // touch: ARGV are the time and the expiry
+        const x = live(k); if (!x) return 'gone';
+        x.v = JSON.stringify({ ...JSON.parse(x.v), used: +mine }); x.until = Date.now() + version; return 'ok';
+      }
       const cur = live(k) && JSON.parse(live(k).v);
       if (!cur && (create !== 1 || version)) return ['gone'];
       if ((cur ? cur.version : 0) !== version) return ['stale', String(cur ? cur.version : 0)];
@@ -87,14 +91,15 @@ function fakeRedis() {
       return ['ok', String(version + 1)];
     },
   };
-  const log = [];
+  const log = [], hook = { before: null };
   const server = createServer(async (req, res) => {
     let s = ''; for await (const c of req) s += c;
     const [name, ...args] = JSON.parse(s);
     log.push([name, ...args]);
+    if (hook.before) await hook.before(name, args);
     res.end(JSON.stringify({ result: run[name](...args) }));
   });
-  return { server, data, log };
+  return { server, data, log, hook };
 }
 test.before(async () => {
   google = createServer(async (req, res) => {
@@ -424,6 +429,21 @@ test('overlap: state saved by 2.9 carries over, words the account lacks included
   assert.equal(a.docs.p.text, L('one', 'two')); assert.equal(b.docs.p.text, a.docs.p.text);
   const after = await (await ask('/api/vault?v=0', st.account.token)).json();
   assert.equal((await C.open(st.account.key, after.data)).pages.p.text, L('one', 'two'), 'the account has them now');
+});
+test('checks on Redis: noting that an idle link was used never undoes a write', { skip: !onRedis }, async () => {
+  const a = device({ p: page('old words') }); await a.sync.share('p');
+  const link = a.sync.linked('p'), room = `/api/rooms/${link.r}`, key = `dyna-preview:rooms:${link.r}`, words = 'n'.repeat(40);
+  const x = redis.data.get(key); x.v = JSON.stringify({ ...JSON.parse(x.v), used: Date.now() - 2 * 864e5 });
+  // Someone else's write lands at the last moment before the visit is noted.
+  let put = null;
+  redis.hook.before = async (name, args) => {
+    if (put || name.startsWith('GET') || !args.includes(key)) return;
+    put = {}; put = await fetch(base + room, { method: 'PUT', body: JSON.stringify({ data: words, version: 1 }) });
+  };
+  try { await ask(`${room}?v=0`); } finally { redis.hook.before = null; }
+  assert.equal(put?.status, 200);
+  const now = JSON.parse(redis.data.get(key).v);
+  assert.equal(now.version, 2); assert.equal(now.data, words); assert.ok(now.used > Date.now() - 6e4);
 });
 test('writes on Redis: one trip and few commands', { skip: !onRedis }, async () => {
   sub = 'person-9';

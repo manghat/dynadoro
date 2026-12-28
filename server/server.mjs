@@ -153,7 +153,7 @@ export async function createApp(options = {}) {
       const room = await store.get('rooms', r[1]);
       if (!room || Date.now() - room.used > ROOM_IDLE) throw fail(404, 'gone');
       if (m === 'GET') {
-        if (Date.now() - room.used > DAY) await store.lock(`rooms/${r[1]}`, async () => { const c = await store.get('rooms', r[1]); if (c) await store.put('rooms', r[1], { ...c, used: Date.now() }, ROOM_IDLE); });
+        if (Date.now() - room.used > DAY && !(store.touch && (await store.touch('rooms', r[1], ROOM_IDLE)))) await store.lock(`rooms/${r[1]}`, async () => { const c = await store.get('rooms', r[1]); if (c) await store.put('rooms', r[1], { ...c, used: Date.now() }, ROOM_IDLE); });
         return { out: +url.searchParams.get('v') === room.version ? { version: room.version } : { version: room.version, data: room.data } };
       }
       if (m === 'PUT') return write();
