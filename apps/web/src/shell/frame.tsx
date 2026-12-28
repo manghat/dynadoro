@@ -28,9 +28,7 @@ export function Frame({ children }: { children: ReactNode }) {
     const over = (e: DragEvent) => { if (files(e)) e.preventDefault(); };
     const drop = async (e: DragEvent) => {
       if (!files(e)) return; e.preventDefault();
-      const all = [...e.dataTransfer!.files], text = all.filter((f) => /\.(md|markdown|txt)$/i.test(f.name));
-      if (!text.length) return s.say("Only Markdown and text files can become pages");
-      const r = await s.platform.importFiles(text); if (r.docIds[0]) s.openPage(r.docIds[0]);
+      await s.importFiles([...e.dataTransfer!.files]);
     };
     addEventListener("dragover", over); addEventListener("drop", drop);
     return () => { removeEventListener("dragover", over); removeEventListener("drop", drop); };
@@ -83,7 +81,7 @@ function Chip() {
 /** Only when writing is at risk or sync needs something: what's wrong, and what to do about it. */
 function Trouble() {
   const s = useShell(), st = useStatus();
-  const t = st.storage === "full" ? { text: "This browser is out of space, so new writing isn’t being saved.", label: "Export your pages", run: () => void s.platform.exportPages() }
+  const t = st.storage === "full" ? { text: "This browser is out of space or can’t save just now, so new writing isn’t being kept.", label: "Export your pages", run: () => void s.platform.exportPages() }
     : st.storage === "memory" ? { text: "This window doesn’t keep anything: your pages go when it closes.", label: "Export your pages", run: () => void s.platform.exportPages() }
     : st.sync.state === "locked" ? { text: "Not syncing yet. This device needs your recovery key.", label: "Enter it", run: () => s.openSettings("sync") }
     : st.sync.state === "error" && st.online ? { text: st.sync.error ?? "Sync isn’t getting through. Your pages are safe here.", label: "Look", run: () => s.openSettings("sync") } : null;

@@ -187,6 +187,18 @@ test("a dropped text file becomes a page, and a picture is turned down", async (
   const drop = (name: string, text: string) => page.evaluate(([n, t]) => { const d = new DataTransfer(); d.items.add(new File([t!], n!)); dispatchEvent(new DragEvent("drop", { dataTransfer: d, cancelable: true })); }, [name, text]);
   await drop("cat.png", "x"); await expect(page.getByText("Only Markdown and text files can become pages")).toBeVisible();
   await drop("Trip.md", "Pack - 2"); await expect(title(page)).toHaveValue("Trip");
+  // The same from Settings, where the browser's own window lets you pick anything.
+  await page.evaluate(() => { location.hash = "#/settings/pages"; }); const pick = page.locator("input[type=file]"), file = (name: string) => ({ name, mimeType: "", buffer: Buffer.from("Boots - 5") });
+  await expect(page.getByText("Only Markdown and text files can become pages")).toHaveCount(0); await pick.setInputFiles(file("cat.png")); await expect(page.getByText("Only Markdown and text files can become pages")).toBeVisible();
+  await pick.setInputFiles(file("List.md")); await expect(title(page)).toHaveValue("List");
+});
+test("an address into Settings lands on its section, though some rows come late", async ({ page }) => {
+  for (const id of ["sync", "device", "sync", "device", "device"]) {
+    await page.goto("about:blank"); await page.goto(`./?test#/settings/${id}`); await expect(page.locator(`#set-${id}`)).toContainText(id === "sync" ? /Sync (across|isn)/ : "Notifications"); await page.waitForTimeout(400);
+    // At the top, or as near as the page's end lets it.
+    expect(await page.locator(`#set-${id}`).evaluate((e) => e.getBoundingClientRect().top < 200 || innerHeight + scrollY >= document.documentElement.scrollHeight - 4)).toBe(true); await expect(page.locator(`#nav-${id}`)).toHaveAttribute("aria-current", "true");
+  }
+  await page.mouse.move(300, 400); await page.evaluate(() => scrollTo(0, 0)); await page.waitForTimeout(300); expect(await page.evaluate(() => scrollY)).toBe(0); // it doesn't hold on
 });
 
 test("with Reduce Motion, nothing moves for long", async ({ page }) => {

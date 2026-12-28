@@ -1,9 +1,13 @@
 // Stands in for src/platform until it's merged: keeps pages in this tab only. Delete it then.
 import { createCore, type AppState } from "@dynadoro/core";
+import { useEffect, useState, type ComponentType } from "react";
 import { Button } from "@dynadoro/ui/components/button";
 import { Row, SwitchRow } from "@dynadoro/ui/components/settings";
 import type { Platform, PlatformStatus, ShellHost } from "../ports";
 import { FIRST_PAGE } from "../first-page";
+
+/** The platform fetches its Settings rows, so they come after the page. */
+const late = (C: ComponentType) => function Late() { const [here, come] = useState(false); useEffect(() => { const t = setTimeout(() => come(true), 150); return () => clearTimeout(t); }, []); return here ? <C /> : null; };
 
 export async function createPlatform(): Promise<Platform> {
   let host: ShellHost | null = null;
@@ -29,7 +33,7 @@ export async function createPlatform(): Promise<Platform> {
     sendCopy: async () => host?.say("Link copied. The whole page is in it."),
     live: { available: true, shared: () => false, share: async () => host?.say("Live link copied. Anyone with it can edit this page."), stop: async () => {} },
     openLink: async () => ({}),
-    SyncSettings: () => <Row name="Sync across your devices" sub="Optional. Your pages are encrypted before they leave this device."><Button look="primary">Sign in with Google</Button></Row>,
-    DeviceSettings: () => <SwitchRow name="Notifications" sub="When a block ends and you're somewhere else." on={false} onChange={() => {}} />,
+    SyncSettings: late(() => <Row name="Sync across your devices" sub="Optional. Your pages are encrypted before they leave this device."><Button look="primary">Sign in with Google</Button></Row>),
+    DeviceSettings: late(() => <SwitchRow name="Notifications" sub="When a block ends and you're somewhere else." on={false} onChange={() => {}} />),
   };
 }

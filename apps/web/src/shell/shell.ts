@@ -164,6 +164,11 @@ export function createShell(platform: Platform, Ledger: ComponentType<LedgerProp
     openPage(core.state.current, { replace: true });
     say(`${pageName(d)} deleted`, { label: "Undo", run: () => { deleted.delete(docId); const u = core.dispatch({ do: "undelete" }); openPage(u.docId ?? docId); } }, 9000);
   }
+  async function importFiles(all: File[]) {
+    const text = all.filter((f) => /\.(md|markdown|txt)$/i.test(f.name));
+    if (!text.length) return void say("Only Markdown and text files can become pages");
+    const r = await platform.importFiles(text); if (r.docIds[0]) openPage(r.docIds[0]);
+  }
   /** The core asks before it cuts a block short; asking again within a moment goes through. */
   function end() { const r = run({ do: "end" }); if (r.ok) ui.set({ sheet: null }); return r; }
   function openFind() {
@@ -195,7 +200,7 @@ export function createShell(platform: Platform, Ledger: ComponentType<LedgerProp
     place, settle, openPage, closePlace, can, back: () => step(-1), forward: () => step(1),
     openTag: (tag: string) => { ui.set({ sheet: null, palette: false, find: null }); go("/tag/$", { params: { _splat: tag } }); },
     openSearch, openSettings, go,
-    say, hush, run, told, page, start, goToRun, goToAsk, newPage, deletePage, lost, zoomCame, end, openFind, closeFind,
+    say, hush, run, told, page, start, goToRun, goToAsk, newPage, deletePage, importFiles, lost, zoomCame, end, openFind, closeFind,
     set: (settings: Parameters<typeof core.dispatch>[0] extends infer C ? (C extends { do: "set"; settings: infer S } ? S : never) : never) => core.dispatch({ do: "set", settings }),
   };
 }

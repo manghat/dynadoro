@@ -16,15 +16,26 @@ const SOUNDS = [["bowl", "Bowl", "Low and slow"], ["kalimba", "Kalimba", "Bright
 const FIELD = "rounded-sm bg-transparent px-1.5 py-1 outline-none ring-1 ring-inset ring-transparent transition-shadow hover:ring-line focus:ring-focus-b/50";
 
 export function SettingsView({ section }: { section?: SettingsSection }) {
-  const s = useShell(), core = useCore(), set = core.state.settings, { SyncSettings, DeviceSettings } = s.platform, [reading, read] = useState<SettingsSection>(section ?? "timer"), jumped = useRef<string | undefined>(undefined), phone = useSize() === "phone";
+  const s = useShell(), core = useCore(), set = core.state.settings, { SyncSettings, DeviceSettings } = s.platform, [reading, read] = useState<SettingsSection>(section ?? "timer"), jumped = useRef<string | undefined>(undefined), asked = useRef<SettingsSection | null>(null), phone = useSize() === "phone";
   const put = <K extends keyof Settings>(k: K) => (v: Settings[K]) => { s.set({ [k]: v } as Partial<Settings>); };
-  const jump = (id: SettingsSection, smooth = true) => document.getElementById(`set-${id}`)?.scrollIntoView({ behavior: smooth ? "smooth" : "auto", block: "start" });
-  useEffect(() => { if (section && jumped.current !== section) { jumped.current = section; requestAnimationFrame(() => jump(section, false)); } }, [section]);
+  const jump = (id: SettingsSection, smooth = true) => { asked.current = id; document.getElementById(`set-${id}`)?.scrollIntoView({ behavior: smooth ? "smooth" : "auto", block: "start" }); };
+  // Sync's and this device's rows come a moment later: stay at the section while the page grows, until you do something.
   useEffect(() => {
-    const mark = () => { let cur = SECTIONS[0]![0]; for (const [id] of SECTIONS) if ((document.getElementById(`set-${id}`)?.getBoundingClientRect().top ?? 1e9) < 190) cur = id; if (innerHeight + scrollY >= document.documentElement.scrollHeight - 4) cur = "device"; read(cur); };
-    addEventListener("scroll", mark, { passive: true }); return () => removeEventListener("scroll", mark);
+    if (!section || jumped.current === section) return; jumped.current = section;
+    const grown = new ResizeObserver(() => jump(section, false)), acts = ["wheel", "touchstart", "pointerdown", "keydown"];
+    const stop = () => { grown.disconnect(); clearTimeout(t); for (const a of acts) removeEventListener(a, stop, true); }, t = setTimeout(stop, 10_000);
+    grown.observe(document.getElementById(`set-${section}`)!.parentElement!); for (const a of acts) addEventListener(a, stop, { capture: true, passive: true });
+    return stop;
+  }, [section]);
+  useEffect(() => {
+    const mark = () => { let cur = SECTIONS[0]![0]; for (const [id] of SECTIONS) if ((document.getElementById(`set-${id}`)?.getBoundingClientRect().top ?? 1e9) < 190) cur = id; if (innerHeight + scrollY >= document.documentElement.scrollHeight - 4) cur = asked.current ?? "device"; read(cur); };
+    // The last ones can't all reach the top on a tall screen. The one you asked for is the one, until you scroll yourself.
+    const own = () => { asked.current = null; };
+    addEventListener("scroll", mark, { passive: true }); for (const a of ["wheel", "touchmove", "keydown"]) addEventListener(a, own, { passive: true });
+    return () => { removeEventListener("scroll", mark); for (const a of ["wheel", "touchmove", "keydown"]) removeEventListener(a, own); };
   }, []);
-  useEffect(() => { document.getElementById(`nav-${reading}`)?.scrollIntoView({ block: "nearest", inline: "center" }); }, [reading]);
+  // Sideways only, by hand: `scrollIntoView` nudges the page as well.
+  useEffect(() => { const b = document.getElementById(`nav-${reading}`), bar = b?.parentElement; if (!b || !bar) return; const x = b.getBoundingClientRect(), y = bar.getBoundingClientRect(); bar.scrollLeft += x.left + x.width / 2 - y.left - y.width / 2; }, [reading]);
   const early = set.earlyFinish === "roll" ? "roll" : "won";
   return (
     <div className="mx-auto w-full max-w-[720px] px-[clamp(16px,4vw,48px)] pt-3 pb-[calc(var(--bar-bottom)+35vh)] phone:px-4.5">
@@ -136,5 +147,5 @@ function Tags() {
 }
 function ImportButton() {
   const s = useShell(), el = useRef<HTMLInputElement>(null);
-  return <><input ref={el} type="file" accept=".md,.markdown,.txt,text/markdown,text/plain" multiple hidden onChange={async (e) => { const files = [...(e.target.files ?? [])]; e.target.value = ""; if (files.length) { const r = await s.platform.importFiles(files); if (r.docIds[0]) s.openPage(r.docIds[0]); } }} /><Button onClick={() => el.current?.click()}>Import</Button></>;
+  return <><input ref={el} type="file" accept=".md,.markdown,.txt,text/markdown,text/plain" multiple hidden onChange={async (e) => { const files = [...(e.target.files ?? [])]; e.target.value = ""; if (files.length) await s.importFiles(files); }} /><Button onClick={() => el.current?.click()}>Import</Button></>;
 }
