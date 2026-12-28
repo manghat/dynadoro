@@ -2,7 +2,7 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "framework": null,
   "installCommand": "bun install --frozen-lockfile",
-  "buildCommand": "bun run --cwd apps/web build --outDir ../../site/app --emptyOutDir",
+  "buildCommand": "bun run --cwd apps/web build --outDir ../../site/app --emptyOutDir && bun build site/demo.ts --minify --outfile site/demo.js",
   "outputDirectory": "site",
   "cleanUrls": true,
   "functions": {
