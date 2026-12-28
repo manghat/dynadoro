@@ -27,14 +27,15 @@ Storage, moving in, sync, accounts, installing, offline, sound and notifications
 - **Who hears an edit that moves the timer on**: always, if it was made here. If it came from elsewhere, only the device in use.
 - **A block that ended while the tab slept** is told with its real time, not chimed.
 - **A chime the browser blocks is dropped**, so it can't sound late at the next tap.
-- **An update waits** until nobody is looking and nothing is running, or you press Restart.
+- **An update waits** until no tab has been used for a minute and no timer is running, or you press Restart. A hidden tab counts as unused.
 - **An imported `.md` is cleaned** (`cleanPage` in `files.ts`): only the right types, and only numbers and dates every app can write back. Its id isn't used.
 - **`frame-ancestors 'self'`**: our own site may want to show the app, and other sites still can't.
 - **The QR code holds the key and is only shown on screen.** It isn't a web address, so scanning it with a phone's camera sends nothing anywhere.
 
 ## First load
-- With shell, editor and platform together it was **296 KB gzipped** at 2a445b8, 46 over budget. The shell's report has 285 KB without the platform.
-- Since then the Settings rows and the QR code maker load after first paint. **Not measured since**; the breakdown is queued.
+- **295 KB gzipped, 45 over budget**, with the real shell, editor and platform (d7bd492). It was 296 at 2a445b8, before my Settings rows and QR code maker moved out, so that saved little.
+- Rough shares, worked out from unminified sizes, so good for order and not for exact figures: React DOM 90, CodeMirror 74 with its parser, the router 28, our editor 19, the shell 13, `cn` 7.
+- **The platform's share is about 15 KB**: `src/platform` 7, `src/state` 3, the sync client, merge rules and wire about 4 to 5. What's left of mine is needed to open and save pages, keep time and sync, so the 45 KB has to come from somewhere else.
 - Gzipped alone: sync client 4.1 KB, merge rules 2.1, `sync.ts` 2.1, `wire.ts` 0.8.
 - **I'd keep the sync client in first load.** The merge rules have to stay anyway (saving and the editor use them), so waiting saves about 4 KB of the 46. No writing would be at risk, since saving doesn't go through the client. What would be:
   - Signing in, or opening a live link, has to wait for a second download, and fails if that download does.
