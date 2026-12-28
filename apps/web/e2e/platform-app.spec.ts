@@ -14,7 +14,10 @@ const test = base.extend<{ server: TestServer; ctx: BrowserContext }>({
 test.skip(!process.env.E2E_BUILD, "needs the build");
 test.beforeEach(() => { test.skip(!["desktop", "webkit"].includes(test.info().project.name), "nothing here depends on the size of the screen"); });
 
-const box = (p: Page) => p.getByRole("textbox", { name: "Page", exact: true });
+const box = (p: Page) => p.locator(".lg .cm-content");
+/** The page's words as they're kept, whatever the editor shows of them. */
+const words = (p: Page) => expect.poll(() => box(p).locator(".cm-line").evaluateAll((els) => els.map((e) => e.textContent).join("\n")).catch(() => ""), { timeout: 10_000 });
+async function write(p: Page, text: string) { await box(p).click(); await p.keyboard.press("ControlOrMeta+a"); await p.keyboard.insertText(text); await words(p).toBe(text); }
 const errors: string[] = [];
 async function open(c: BrowserContext, s: TestServer, hash = "") {
   const p = await c.newPage(); p.on("pageerror", (e) => errors.push(e.message)); p.on("console", (m) => { if (m.type() === "error" && /Content Security|Refused/.test(m.text())) errors.push(m.text()); });
@@ -24,10 +27,10 @@ test.afterEach(() => { expect(errors.splice(0)).toEqual([]); });
 const ready = (p: Page) => p.evaluate(async () => { const r = await navigator.serviceWorker.ready; return r.active?.state; });
 
 test("with no network at all it opens, takes writing and keeps it", async ({ server, ctx }) => {
-  const p = await open(ctx, server); await ready(p); await box(p).fill("before - 5"); await p.waitForTimeout(400);
-  await ctx.setOffline(true); await p.reload(); await expect(box(p)).toHaveValue("before - 5");
-  await box(p).fill("offline - 5"); await p.waitForTimeout(400); await p.close();
-  const again = await open(ctx, server); await expect(box(again)).toHaveValue("offline - 5");
+  const p = await open(ctx, server); await ready(p); await write(p, "before - 5"); await p.waitForTimeout(400);
+  await ctx.setOffline(true); await p.reload(); await words(p).toBe("before - 5");
+  await write(p, "offline - 5"); await p.waitForTimeout(400); await p.close();
+  const again = await open(ctx, server); await words(again).toBe("offline - 5");
 });
 
 test("someone who had the old app at this address gets this one, with everything in it", async ({ server, ctx }) => {
@@ -35,9 +38,9 @@ test("someone who had the old app at this address gets this one, with everything
   const o = await ctx.newPage(); await o.goto(`${server.url}/app/`); await o.evaluate(() => navigator.serviceWorker.ready);
   await o.locator("#ledger").click(); await o.keyboard.press("ControlOrMeta+a"); await o.keyboard.insertText("Written in the old app - 20"); await o.waitForTimeout(400); await o.reload(); await o.close();
   server.site.old = false;
-  const p = await open(ctx, server); await expect(box(p)).toHaveValue("Written in the old app - 20");
+  const p = await open(ctx, server); await words(p).toBe("Written in the old app - 20");
   await expect.poll(() => p.evaluate(async () => (await caches.keys()).includes("dynadoro-v1"))).toBe(false);
-  await ctx.setOffline(true); await p.reload(); await expect(box(p)).toHaveValue("Written in the old app - 20");
+  await ctx.setOffline(true); await p.reload(); await words(p).toBe("Written in the old app - 20");
   expect(await p.evaluate(() => !!localStorage.getItem("tempo.v2"))).toBe(true);
 });
 
@@ -48,16 +51,16 @@ test("a new version never reloads under someone; it waits until they've gone", a
   server.site.release++; await p.evaluate(async () => { await (await navigator.serviceWorker.ready).update(); });
   await expect.poll(() => p.evaluate(async () => !!(await navigator.serviceWorker.ready).waiting)).toBe(true);
   await p.waitForTimeout(1500); expect(await p.evaluate(() => (window as { same?: boolean }).same)).toBe(true);
-  const text = await box(p).inputValue();
+  const text = await box(p).locator(".cm-line").evaluateAll((els) => els.map((e) => e.textContent).join("\n"));
   await p.evaluate(() => { Object.defineProperty(document, "hidden", { get: () => true, configurable: true }); document.dispatchEvent(new Event("visibilitychange")); });
   await expect.poll(() => p.evaluate(() => (window as { same?: boolean }).same).catch(() => true)).toBeUndefined();
-  await expect(box(p)).toHaveValue(text);
+  await words(p).toBe(text);
 });
 
 test("shared text becomes a page and never reaches the server", async ({ server, ctx }) => {
   const p = await open(ctx, server); await ready(p); await p.reload(); await expect(box(p)).toBeVisible(); server.site.asked.length = 0;
   await p.evaluate(() => { const f = document.createElement("form"); f.method = "post"; f.action = "/app/share"; f.enctype = "multipart/form-data"; for (const [k, v] of [["title", "From Notes"], ["text", "Buy milk - 5\nCall Sam"], ["url", ""]]) { const i = document.createElement("textarea"); i.name = k!; i.value = v!; f.append(i); } document.body.append(f); f.submit(); });
-  await expect(box(p)).toHaveValue("Buy milk - 5\nCall Sam"); expect(new URL(p.url()).search).toBe("");
+  await words(p).toBe("Buy milk - 5\nCall Sam"); expect(new URL(p.url()).search).toBe("");
   expect(server.site.asked.filter((a) => /POST \/app|milk|Notes/.test(a))).toEqual([]);
 });
 
@@ -66,7 +69,7 @@ test("a running timer: reloads carry on, another device shows it, and only the o
   const sounds = `window.rang = []; const s = AudioBufferSourceNode.prototype.start; AudioBufferSourceNode.prototype.start = function (...a) { window.rang.push(Date.now()); return s.apply(this, a); };`;
   const other = await browser.newContext(); await ctx.addInitScript(sounds); await other.addInitScript(sounds);
   const settings = async (p: Page) => { await p.goto(`${server.url}/app/#/settings/sync`); };
-  const a = await open(ctx, server); await box(a).fill("Write - 0.2\nbreak - 5"); await settings(a);
+  const a = await open(ctx, server); await write(a, "Write - 0.2\nbreak - 5"); await settings(a);
   await a.getByRole("button", { name: "Sign in with Google" }).click(); await expect(a.getByText("someone@example.com")).toBeVisible(); const key = await a.locator("code").innerText();
   const b = await open(other, server); await settings(b); await b.getByRole("button", { name: "Sign in with Google" }).click(); await b.getByRole("textbox", { name: "Recovery key" }).fill(key); await b.getByRole("button", { name: "Unlock" }).click(); await expect(b.getByRole("button", { name: "Show code" })).toBeVisible();
   await a.goto(`${server.url}/app/#/start`); await expect.poll(() => run(a)).toMatch(/^00:\d\d · Write$/);
@@ -82,10 +85,10 @@ test("a full disk is said, nothing on the page is lost, and it saves once there'
   test.setTimeout(60_000); // Chromium's own quota override does nothing to IndexedDB here, so the write itself fails.
   await ctx.addInitScript(`const put = IDBObjectStore.prototype.put; IDBObjectStore.prototype.put = function (...a) { if (window.full) throw new DOMException("no room", "QuotaExceededError"); return put.apply(this, a); };`);
   const p = await open(ctx, server), says = p.getByText("This browser is out of space"), full = (on: boolean) => p.evaluate((v) => { (window as { full?: boolean }).full = v; }, on);
-  await box(p).fill("before - 5"); await p.waitForTimeout(400); await full(true);
-  await box(p).fill("before - 5\nafter - 5"); await expect(says).toBeVisible(); await expect(box(p)).toHaveValue("before - 5\nafter - 5");
-  await box(p).fill("before - 5\nafter - 5\nmore - 5"); await full(false); await expect(says).toBeHidden({ timeout: 15_000 });
-  await p.reload(); await expect(box(p)).toHaveValue("before - 5\nafter - 5\nmore - 5");
+  await write(p, "before - 5"); await p.waitForTimeout(400); await full(true);
+  await write(p, "before - 5\nafter - 5"); await expect(says).toBeVisible(); await words(p).toBe("before - 5\nafter - 5");
+  await write(p, "before - 5\nafter - 5\nmore - 5"); await full(false); await expect(says).toBeHidden({ timeout: 15_000 });
+  await p.reload(); await words(p).toBe("before - 5\nafter - 5\nmore - 5");
 });
 
 test("behind another window a block's end is a notification; in focus mode the screen stays on while a block runs in view", async ({ server, ctx }) => {
@@ -93,7 +96,7 @@ test("behind another window a block's end is a notification; in focus mode the s
   await ctx.grantPermissions(["screen-wake-lock"], { origin: server.url });
   // With no window Chromium refuses every notification, so this hears what the app asks it to show.
   await ctx.addInitScript(`Object.defineProperty(Notification, "permission", { get: () => "granted" }); window.told = []; ServiceWorkerRegistration.prototype.showNotification = async (title, o) => { window.told.push([title, o.body, o.silent]); }; window.locks = []; const q = WakeLock.prototype.request; WakeLock.prototype.request = async function (t) { const l = await q.call(this, t); window.locks.push(l); return l; };`);
-  const p = await open(ctx, server); await ready(p); await box(p).fill("Write - 0.3\nEmail - 5");
+  const p = await open(ctx, server); await ready(p); await write(p, "Write - 0.3\nEmail - 5");
   const held = () => p.evaluate(() => (window as unknown as { locks: WakeLockSentinel[] }).locks.filter((l) => !l.released).length);
   expect(await held()).toBe(0); await p.goto(`${server.url}/app/#/start`); await expect.poll(() => run(p)).toMatch(/· Write$/);
   expect(await held()).toBe(0); // only in focus mode, as the setting says
@@ -117,4 +120,14 @@ test("a timer goes back and forth with the shipped app", async ({ server, ctx, b
   await expect.poll(async () => (await theirRun())?.[0], { timeout: 40_000 }).toBe("paused");
   await o.evaluate(() => (window as unknown as T).TempoTest.cmd("toggle"));
   await expect.poll(() => run(n), { timeout: 40_000 }).toMatch(/^19:\d\d · Write$/); await theirs.close();
+});
+
+test("a new number on the running line: the timer follows, here and on the other device", async ({ server, ctx, browser }) => {
+  test.setTimeout(90_000);
+  const a = await open(ctx, server); await write(a, "Write - 20\nEmail - 5"); await a.goto(`${server.url}/app/#/settings/sync`);
+  await a.getByRole("button", { name: "Sign in with Google" }).click(); await expect(a.getByText("someone@example.com")).toBeVisible(); const key = await a.locator("code").innerText();
+  const other = await browser.newContext(), b = await open(other, server); await b.goto(`${server.url}/app/#/settings/sync`); await b.getByRole("button", { name: "Sign in with Google" }).click(); await b.getByRole("textbox", { name: "Recovery key" }).fill(key); await b.getByRole("button", { name: "Unlock" }).click(); await expect(b.getByRole("button", { name: "Show code" })).toBeVisible();
+  await a.goto(`${server.url}/app/#/start`); await expect.poll(() => run(a)).toMatch(/^(20:00|19:\d\d) · Write$/); await expect.poll(() => run(b), { timeout: 40_000 }).toMatch(/^19:\d\d · Write$/);
+  await write(a, "Write - 45\nEmail - 5"); await expect.poll(() => run(a), { timeout: 2500 }).toMatch(/^4[34]:\d\d · Write$/);
+  await expect.poll(() => run(b), { timeout: 40_000 }).toMatch(/^4[34]:\d\d · Write$/); await other.close();
 });
