@@ -13,6 +13,7 @@ import { createDevice, type Device } from "./device";
 import { exportPages, importFiles } from "./files";
 import { firstVisit, isSample } from "./first";
 import { cleanText, copyText, packPage, SHARE_AT, unpackPage } from "./links";
+import { createPusher, type Pusher } from "./push";
 import { createSound, type Sound } from "./sound";
 import { createSyncControl, type SyncControl } from "./sync";
 import { soon } from "./ui/soon";
@@ -20,7 +21,7 @@ import { createUpdates, type Updates } from "./update";
 
 /** The parts, for the platform's own components. */
 export interface Inside {
-  core: Core; sync: SyncControl; device: Device; updates: Updates;
+  core: Core; sync: SyncControl; device: Device; updates: Updates; push: Pusher;
   /** A sign-in that came back to the wrong place: its one-time code, to carry over by hand. */
   stray: LiveValue<string | null>;
   say(text: string, action?: { label: string; run(): void }, ms?: number): void;
@@ -97,8 +98,15 @@ export async function createPlatform(): Promise<Platform & { inside: Inside; sto
     core: () => core, sound: () => sound!, leading: () => tabs.leading(), quiet: () => sync.quiet(),
     say: (t, ms) => say(t, undefined, ms), notify: (t, b) => device.notify(t, b), passCue: (cue) => tell((s) => s.cue(cue)), refresh: () => keeper.refresh(),
   });
+  const push = createPusher({
+    core, store, leading: () => tabs.leading(), quiet: () => sync.quiet(), server: () => sync.client.server(), syncedAt: () => sync.view.get().at,
+    account: () => { const a = sync.client.account(); return a?.key ? { server: a.server, key: a.key } : null; },
+    allowed: () => !memory && device.view.get().notify === "on", tick: () => clock?.check(), audible: () => sound!.audible(),
+  });
+  keeper.onRun(() => push.touched()); // after sync's own, which makes this the device that rings
+  sync.view.subscribe(push.check); device.view.subscribe(push.check);
   parted.onLead = async () => { await keeper.refresh(true); sync.reload(); };
-  parted.onLed = () => { clock?.check(); void sync.round(); };
+  parted.onLed = () => { clock?.check(); void sync.round(); push.check(); };
   parted.onSaved = () => {
     // Someone else wrote. The leader's own sync state is newer than anything stored; a follower reads it all.
     const mine = tabs.leading();
@@ -152,10 +160,11 @@ export async function createPlatform(): Promise<Platform & { inside: Inside; sto
     if (made.docId) open(made.docId);
   }
   function route() {
-    const q = new URLSearchParams(location.search); if (!q.has("shared")) return;
-    q.delete("shared"); // off the address first: a reload doesn't do it again
+    const q = new URLSearchParams(location.search), shared = q.has("shared"), run = q.has("run"); if (!shared && !run) return;
+    q.delete("shared"); q.delete("run"); // off the address first: a reload doesn't do it again
     history.replaceState(history.state, "", location.pathname + (q.size ? `?${q}` : "") + location.hash);
-    void takeShared().catch(() => {});
+    if (shared) void takeShared().catch(() => {});
+    if (run) setTimeout(toRun); // a notification was tapped with the app closed. Once main.tsx has made the router: it can't go anywhere before that
   }
   const toRun = () => tell((s) => s.goToRun());
   on("dynadoro:run", toRun);
@@ -178,7 +187,7 @@ export async function createPlatform(): Promise<Platform & { inside: Inside; sto
 
   // ─── What the shell sees ───
   const inside: Inside = {
-    core, sync, device, updates, stray, say, finishSignIn,
+    core, sync, device, updates, push, stray, say, finishSignIn,
     async signIn() {
       const url = await sync.act((c) => c.signInUrl("web"));
       // The secret that finishes it has to be on disk before this page goes away.
@@ -204,7 +213,7 @@ export async function createPlatform(): Promise<Platform & { inside: Inside; sto
   setTimeout(() => { syncRows.fetch(); deviceRows.fetch(); }, 1500); // ready by the time someone opens Settings
 
   await device.start();
-  sync.start(); clock.start(); updates.start();
+  sync.start(); clock.start(); updates.start(); await push.start();
   if (!document.hidden) void tabs.lead().catch(() => {});
   route();
 
@@ -235,6 +244,6 @@ export async function createPlatform(): Promise<Platform & { inside: Inside; sto
       stop: (docId) => sync.act((c) => c.stop(docId)).then(() => say("No longer shared."), () => say("Couldn’t reach the server, so it’s still shared.")),
     },
     openLink, SyncSettings: syncRows.Rows, DeviceSettings: deviceRows.Rows, inside,
-    stop() { off.abort(); clock?.stop(); sync.stop(); updates.stop(); device.stop(); sound?.stop(); keeper.close(); tabs.close(); },
+    stop() { off.abort(); clock?.stop(); push.stop(); sync.stop(); updates.stop(); device.stop(); sound?.stop(); keeper.close(); tabs.close(); },
   };
 }
