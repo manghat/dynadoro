@@ -166,3 +166,14 @@ test("one offer at a time, each at its moment, and none hides another", async ({
   await no(); await expect(card).toContainText("follow you to your other devices");
   await no(); await expect(card).toHaveCount(0);
 });
+
+test("the push code can't be fetched: everything else works, and it's asked for again", async ({ server, browser }) => {
+  const c = await browser.newContext({ serviceWorkers: "block" }), p = await c.newPage(); let tries = 0, came = 0;
+  await p.route(/\/assets\/push-[^/]*\.js/, (r) => (tries++ ? r.continue() : r.abort())); p.on("response", (r) => { if (/\/assets\/push-/.test(r.url()) && r.ok()) came++; });
+  await p.goto(`${server.url}/app/`); await expect(box(p)).toBeVisible(); await expect.poll(() => tries).toBe(1);
+  await write(p, "Write - 5"); await p.goto(`${server.url}/app/#/start`); await expect.poll(() => run(p)).toMatch(/Write$/);
+  await expect.poll(() => came).toBe(1);
+  // Really running, not just fetched: Settings has it ask the server.
+  await p.goto(`${server.url}/app/#/settings/device`); await expect(p.getByText("Your pages", { exact: true })).toBeVisible(); await expect.poll(() => server.site.asked.filter((a) => a === "GET /api/push").length).toBeGreaterThan(0);
+  await c.close();
+});

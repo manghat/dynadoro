@@ -43,6 +43,10 @@ Storage, moving in, sync, accounts, installing, offline, sound and notifications
 - **Syncing can wait.** The shipped client goes one address at a time, links before the account, so a request that hangs holds up the rest of that round for up to 25 seconds. My notes used to let the other addresses go on after an unanswered write; with them gone, that case waits too. Nothing is lost or doubled (tested), it's only later. The fix looks to be in `web/sync/client.js`, which isn't mine.
 
 ## First load
+- **Now 277,628 bytes gzipped, under the owner's 280 KB limit.** It was 279,178 on a4ca3b6, just before push moved out, measured the same way (index, routes, `p._id` and what they import). The push code is its own file of 2,598 bytes. The figures below are older.
+- **Push comes just after the page** (`src/platform/push-late.ts`): half a second after start, or at once if a timer is started, the page is hidden, Settings asks or the service worker does. What happened meanwhile is passed on. If it can't be fetched it's tried again after 15 seconds, when the connection is back, or when it's next needed.
+- **One change in behaviour:** where notifications are allowed, the app asks the server on opening whether it sends pushes, so the switch should be there before Settings opens. It used to ask at the first Start or in Settings.
+- **Exporting pages stays in first load.** With saving broken and no connection, it may be the only way to rescue someone's writing.
 - **269.6 KB gzipped, 19.6 over budget**, with the platform, measured on bc2a540. The lead measured 257.1 without it, so **the platform adds 12.5**. What's left of mine is needed to open and save pages, keep time and sync.
 - Rough shares, worked out on d7bd492 from unminified sizes, so good for order only: React DOM 90, CodeMirror 74 with its parser, the router 28, our editor 19, the shell 13, `cn` 7.
 - Gzipped alone, on 9949665 (`wire.ts` has shrunk a lot since): sync client 4.1 KB, merge rules 2.1, `sync.ts` 2.1, `wire.ts` 0.8.
@@ -73,6 +77,12 @@ Failures along the way, both in the tests:
 - **"Two tabs side by side"** lost a line on 7745f9e. The test replaced one tab's whole text with a fixed one, which deletes the other tab's line if it has already arrived. In 32 tries, the line was kept all 12 times it hadn't arrived and deleted all 20 times it had. Now each tab adds to the text it holds.
 - **"Survives the tab being closed at once"** ran out of its 30 seconds on a busy Mac. It has 90 now, with the same checks.
 
+**Push loading late**, on top of a4ca3b6:
+- 104 unit tests in `apps/web` pass, 8 of them for the late loading. `push.test.ts` passed 20 runs of 20. It used to fail about 1 in 12, because an end time read from two looks at the clock can be 1 ms out; it allows 2 ms now, on times only.
+- `push.spec.ts` in the full Chromium: 4 passed. Starting a timer as the app opens and closing it at once passed 10 of 10, on the builds from before and after. That test says the page is hidden, then closes it 150 ms later; a real phone wasn't tried.
+- `platform.spec.ts`, Chromium and WebKit: 18 passed.
+- `platform-app.spec.ts`, Chromium and WebKit: 19 passed, 1 skipped, 4 failed, all in WebKit, on a very busy Mac (load about 130). On a calmer one those four passed 3 times each on both builds. The whole file wasn't run again.
+
 ## Not tested
 - A real iPhone or Android: installing, notifications, the camera, the wake lock, sound from the Home Screen.
 - Real Google sign-in, and a real Vercel deploy with these headers.
@@ -84,7 +94,7 @@ Failures along the way, both in the tests:
 
 ## Known limits
 - A page nobody has touched since it loaded may stay silent: browsers block sound until a tap or a key.
-- A closed app can't ring (brief 24).
+- A closed app rings only where the server has a push key and the browser takes pushes (brief 24).
 
 ## Open questions
 1. Should a hanging server hold up the other addresses in `web/sync/client.js`, or should that be fixed there for every app?

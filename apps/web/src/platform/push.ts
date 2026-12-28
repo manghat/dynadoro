@@ -31,6 +31,7 @@ export interface PusherParts {
   /** Notifications are allowed here. */ allowed(): boolean;
   /** Move the timer on if it's time (clock.ts), so an answer is about now. */ tick(): void;
   /** Would a chime be heard? */ audible(): boolean;
+  /** When the page was opened or last came back, if that was before this code arrived. */ opened?: number;
   /** null where there's no service worker (the dev server). */ registration?(): Promise<ServiceWorkerRegistration | null>;
   fetch?: typeof fetch;
 }
@@ -43,16 +44,16 @@ export function createPusher(o: PusherParts): Pusher {
   const able = typeof PushManager !== "undefined" || !!o.registration;
   const view = live<PushView>({ can: able ? "unknown" : "never", on: true });
   const set = (v: Partial<PushView>) => { const n = { ...view.get(), ...v }; if (n.can !== view.get().can || n.on !== view.get().on) view.set(n); };
-  let mine = false, told = false, since = Date.now(), timer: ReturnType<typeof setTimeout> | undefined, due = 0, busy = false, again = false, stopped = false;
-  const keys = new Map<string, string | null>();
+  let mine = false, told = false, since = o.opened ?? Date.now(), timer: ReturnType<typeof setTimeout> | undefined, due = 0, busy = false, again = false, stopped = false;
+  const keys = new Map<string, string | null>(), made = Date.now();
 
   // ─── What's kept ───
   const kept = async () => (await store.get<PushRecord>("push")) ?? null;
   /** Made when it's first needed, so someone who never rings from here has none. */
   async function record(): Promise<PushRecord> {
     const r = await kept(); if (r) return r;
-    const made: PushRecord = { key: await newKey(), id: b64(crypto.getRandomValues(new Uint8Array(24))), on: true, posted: null };
-    await store.set("push", made); return made;
+    const fresh: PushRecord = { key: await newKey(), id: b64(crypto.getRandomValues(new Uint8Array(24))), on: true, posted: null };
+    await store.set("push", fresh); return fresh;
   }
   // ─── The server ───
   async function serverKey(server: string): Promise<string | null> {
@@ -136,7 +137,7 @@ export function createPusher(o: PusherParts): Pusher {
   const off = new AbortController(); let unsubscribe = () => {};
   return {
     view,
-    touched() { mine = true; soon(NOW); },
+    touched() { mine = true; if (document.hidden) void run(); else soon(NOW); },
     check: () => soon(SOON),
     async setOn(on) {
       await store.set("push", { ...(await record()), on }); set({ on }); await run();
@@ -147,7 +148,8 @@ export function createPusher(o: PusherParts): Pusher {
       if (!o.leading()) return null;
       next(); o.tick();
       if (o.quiet()) return "elsewhere";
-      if (!expected.some((x) => Math.abs(x - at) < 1500)) return "changed";
+      // One from before this code was here to see it: it can't tell.
+      if (!expected.some((x) => Math.abs(x - at) < 1500)) return at <= made ? null : "changed";
       const s = core.state.settings;
       return !document.hidden || o.audible() || s.sound === "off" || !s.volume ? "rang" : null;
     },
@@ -159,10 +161,8 @@ export function createPusher(o: PusherParts): Pusher {
         else { since = Date.now(); soon(SOON); }
       }, { signal: off.signal });
       addEventListener("online", () => soon(NOW), { signal: off.signal });
-      navigator.serviceWorker?.addEventListener("message", (e: MessageEvent<{ ends?: unknown } | null>) => {
-        if (typeof e.data?.ends === "number") e.ports[0]?.postMessage(this.answer(e.data.ends));
-      }, { signal: off.signal });
-      soon(SOON);
+      // Hidden already: this came late, and the app may be about to close.
+      if (document.hidden) void run(); else soon(SOON);
     },
     stop() { stopped = true; clearTimeout(timer); off.abort(); unsubscribe(); },
   };
