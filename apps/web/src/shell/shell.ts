@@ -63,6 +63,7 @@ export function createShell(platform: Platform, Ledger: ComponentType<LedgerProp
   let keepScroll = false, landing: { docId: string; line: number; col?: number; glow?: boolean; caret?: boolean; ask?: boolean } | null = null;
   try { for (const [k, y] of JSON.parse(sessionStorage.getItem("shell.scroll") ?? "[]")) left.set(k, { y }); } catch { /* a fresh start is fine */ }
   addEventListener("pagehide", () => { left.set(now.key, { ...left.get(now.key), y: scrollY }); try { sessionStorage.setItem("shell.scroll", JSON.stringify([...left].slice(-50).map(([k, v]) => [k, v.y]))); } catch { /* full */ } });
+  let due: { page: string; until: number; say(): void } | null = null; // a note whose page is still opening
   const onPage = (id: string) => { const p = place(); return p.k === "page" && p.id === id; };
   function leave() { letGo(); if (now.key) left.set(now.key, { y: scrollY, mark: ledger.current?.mark(), focused: ledger.current?.hasFocus() }); }
   function arrive() {
@@ -70,6 +71,7 @@ export function createShell(platform: Platform, Ledger: ComponentType<LedgerProp
     if (s.key !== now.key && index > now.index) for (const i of names.keys()) if (i > index) names.delete(i);
     now = { key: s.key ?? "", index }; names.set(index, place());
     ui.set({ places: ui.get().places + 1, notes: ui.get().notes.filter((n) => !n.page || onPage(n.page)) });
+    if (due && onPage(due.page)) { const d = due; due = null; if (Date.now() < d.until) d.say(); }
   }
   /** The editor guesses how tall the lines it hasn't drawn are, and moves the page when it finds out. Hold on until it's
    *  still (a few frames), unless you scroll or go somewhere first. */
@@ -124,8 +126,11 @@ export function createShell(platform: Platform, Ledger: ComponentType<LedgerProp
   const can = (dir: -1 | 1) => near(dir)?.name ?? null, step = (dir: -1 | 1) => { const to = near(dir); if (to) window.history.go(to.n); };
 
   // ─── Saying things ───
-  function say(text: string, action?: Note["action"], ms = action ? 8000 : 3200, page?: string) {
-    if (page && !onPage(page)) return; // you left while it was being done
+  function say(text: string, action?: Note["action"], ms = action ? 8000 : 3200, page?: string, away?: string) {
+    if (page && !onPage(page)) {
+      if (!away) { due = { page, until: Date.now() + ms, say: () => say(text, action, ms, page) }; return; }
+      text = away; page = undefined; // you left while it was being done
+    }
     const id = ++seq, note = { id, text, action, until: Date.now() + ms, page };
     ui.set({ notes: [...ui.get().notes.filter((n) => n.text !== text).slice(-1), note] });
     setTimeout(() => hush(id), ms);
