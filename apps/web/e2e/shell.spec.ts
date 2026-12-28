@@ -261,7 +261,7 @@ test("leave before a live link is ready, and the note names the page it's for", 
       let letGo = () => {}; const held = new Promise<void>((r) => { letGo = r; });
       await page.route("**/api/**", async (r) => { if (r.request().method() !== "GET") await held; await r.continue(); });
       await share(page, "Edit together"); await page.evaluate(() => { location.hash = "#/settings"; }); await expect(page.getByRole("heading", { name: "Settings", exact: true })).toBeVisible();
-      await page.waitForTimeout(300); await expect(page.getByText("Live link")).toHaveCount(0); letGo();
+      await page.waitForTimeout(300); await expect(page.getByText(/^Live link .*copied/)).toHaveCount(0); letGo();
       await expect(page.getByText(says)).toBeVisible(); await page.getByRole("button", { name: "Stop sharing" }).click(); await expect(page.getByText("No longer shared.")).toBeVisible();
       await page.unrouteAll({ behavior: "wait" }); await page.goBack(); await expect(title(page)).toHaveValue(name); // and it did stop: the next round shares it afresh
     }
@@ -278,7 +278,9 @@ test("opening a live link says the page is shared, while you're on it", async ({
       await expect(title(p)).toHaveValue("Launch"); await expect(note).toBeVisible(); await p.waitForTimeout(500); await expect(note).toBeVisible();
       await expect(p.getByRole("button", { name: "Open in the Mac app" })).toHaveCount(await p.evaluate(() => (/Mac/.test(navigator.platform) && !navigator.maxTouchPoints ? 1 : 0)));
       await p.evaluate(() => { location.hash = "#/settings"; }); await expect(p.getByRole("heading", { name: "Settings", exact: true })).toBeVisible(); await expect(note).toHaveCount(0);
-      await p.goBack(); await expect(title(p)).toHaveValue("Launch"); await expect(note).toHaveCount(0); await c.close();
+      await p.goBack(); await expect(title(p)).toHaveValue("Launch"); await expect(note).toHaveCount(0);
+      if (!cold) { await p.goBack(); await expect(title(p)).toHaveValue("Today"); } // one step, like any link
+      await c.close();
     });
   } finally { await page.goto("about:blank"); await server.close(); }
 });
