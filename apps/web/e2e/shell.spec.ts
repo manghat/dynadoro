@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { startServer } from "../../../packages/sync/test/server";
 
 const isPhone = (page: Page) => (page.viewportSize()?.width ?? 0) < 700;
 // The build's service worker would answer for the chunks these tests hold back.
@@ -10,8 +11,8 @@ type Hook = { core: { state: { docs: { id: string; name: string; text: string }[
 type Tested = { DynadoroTest: Hook };
 const LAUNCH = "Competitive research #deep - 3\n  pricing pages, app store reviews\nOne page pitch - 2\nMVP scoping #essential - 4\n  Core flows - 2\n  Cut list - 1\nBuild - 5\nEmail Priya about the logo #work/clients - 15m\n\n? left\n";
 /** A first visit has one page. These tests want a project beside it. */
-async function open(page: Page) {
-  await page.goto("./?test"); await expect(title(page)).toHaveValue("Today");
+async function open(page: Page, at = "./?test") {
+  await page.goto(at); await expect(title(page)).toHaveValue("Today");
   await page.evaluate(async (text) => { const t = (window as unknown as Tested).DynadoroTest; t.core.replace((s) => { s.docs.push({ ...s.docs[0], id: "launch", kind: "project", name: "Launch", text }); }); await t.flush(); }, LAUNCH);
 }
 /** Once everything is on disk. */
@@ -234,6 +235,71 @@ test("trouble says what it is and what to do, and goes when it's over", async ({
     await show({}); await expect(page.getByText(says)).toHaveCount(0);
   }
   await show({ sync: { state: "locked" } }); await page.getByRole("button", { name: "Enter it" }).click(); await expect.poll(() => hash(page)).toContain("/settings/sync");
+});
+/** A clipboard that takes anything: headless browsers differ on who may write to the real one. */
+const clipboard = () => { const w = window as unknown as { copied: string }; Object.defineProperty(navigator, "clipboard", { value: { write: async (all: ClipboardItem[]) => { for (const x of all) w.copied = await (await x.getType("text/plain")).text(); }, writeText: async () => {} } }); };
+const share = async (page: Page, name: string) => { await page.getByRole("button", { name: isPhone(page) ? "This page" : "Share this page", exact: true }).click(); await page.getByRole(isPhone(page) ? "button" : "menuitem", { name }).click(); };
+test("a note about a page goes when you leave the page", async ({ page, baseURL }) => {
+  const server = await startServer({ front: new URL(baseURL!).origin });
+  try {
+    await page.addInitScript(clipboard);
+    await open(page, `${server.url}/app/?test`); await toLaunch(page);
+    const note = page.getByText("Live link copied. Anyone with it can edit this page.");
+    await share(page, "Edit together"); await expect(note).toBeVisible();
+    // Going into a line is still the same page.
+    await page.evaluate(() => { location.hash += `?at=${encodeURIComponent("mvp scoping #essential")}`; }); await expect(page.getByRole("heading", { name: "MVP scoping" })).toBeVisible(); await expect(note).toBeVisible();
+    await page.evaluate(() => { location.hash = "#/settings"; }); await expect(page.getByRole("heading", { name: "Settings", exact: true })).toBeVisible(); await expect(note).toHaveCount(0);
+    await page.goBack(); await expect(page.getByRole("heading", { name: "MVP scoping" })).toBeVisible(); await expect(note).toHaveCount(0);
+  } finally { await page.goto("about:blank"); await server.close(); }
+});
+test("leave before a live link is ready, and the note names the page it's for", async ({ page, baseURL }) => {
+  const server = await startServer({ front: new URL(baseURL!).origin });
+  try {
+    await page.addInitScript(clipboard); await open(page, `${server.url}/app/?test`); await toLaunch(page);
+    for (const [name, says] of [["Launch", "Live link to “Launch” copied. Anyone with it can edit that page."], ["", "Live link to your untitled page copied. Anyone with it can edit that page."]] as const) {
+      await synced(page, `s.docs.find((d) => d.id === "launch").name = ${JSON.stringify(name)}`); await expect(title(page)).toHaveValue(name);
+      let letGo = () => {}; const held = new Promise<void>((r) => { letGo = r; });
+      await page.route("**/api/**", async (r) => { if (r.request().method() !== "GET") await held; await r.continue(); });
+      await share(page, "Edit together"); await page.evaluate(() => { location.hash = "#/settings"; }); await expect(page.getByRole("heading", { name: "Settings", exact: true })).toBeVisible();
+      await page.waitForTimeout(300); await expect(page.getByText(/^Live link .*copied/)).toHaveCount(0); letGo();
+      await expect(page.getByText(says)).toBeVisible(); await page.getByRole("button", { name: "Stop sharing" }).click(); await expect(page.getByText("No longer shared.")).toBeVisible();
+      await page.unrouteAll({ behavior: "wait" }); await page.goBack(); await expect(title(page)).toHaveValue(name); // and it did stop: the next round shares it afresh
+    }
+  } finally { await page.goto("about:blank"); await server.close(); }
+});
+test("opening a live link says the page is shared, while you're on it", async ({ page, baseURL, browser }) => {
+  const server = await startServer({ front: new URL(baseURL!).origin }), app = `${server.url}/app/?test`;
+  try {
+    await page.addInitScript(clipboard); await open(page, app); await toLaunch(page); await share(page, "Edit together"); await expect(page.getByText("Live link copied")).toBeVisible();
+    const code = await page.evaluate(() => (window as unknown as { copied: string }).copied.split("#p=")[1]!); expect(code).toMatch(/^L/);
+    for (const cold of [true, false]) await test.step(cold ? "with the app closed" : "with the app open", async () => {
+      const c = await browser.newContext(), p = await c.newPage(), note = p.getByText("This page is shared. Changes go both ways.");
+      if (cold) await p.goto(`${app}#p=${code}`); else { await p.goto(app); await expect(title(p)).toHaveValue("Today"); await p.evaluate((x) => { location.hash = `#p=${x}`; }, code); }
+      await expect(title(p)).toHaveValue("Launch"); await expect(note).toBeVisible(); await p.waitForTimeout(500); await expect(note).toBeVisible();
+      await expect(p.getByRole("button", { name: "Open in the Mac app" })).toHaveCount(await p.evaluate(() => (/Mac/.test(navigator.platform) && !navigator.maxTouchPoints ? 1 : 0)));
+      await p.evaluate(() => { location.hash = "#/settings"; }); await expect(p.getByRole("heading", { name: "Settings", exact: true })).toBeVisible(); await expect(note).toHaveCount(0);
+      await p.goBack(); await expect(title(p)).toHaveValue("Launch"); await expect(note).toHaveCount(0);
+      if (!cold) { await p.goBack(); await expect(title(p)).toHaveValue("Today"); } // one step, like any link
+      await c.close();
+    });
+  } finally { await page.goto("about:blank"); await server.close(); }
+});
+test("an offer waits until no note is showing", async ({ page }) => {
+  await page.evaluate(() => (window as unknown as Tested).DynadoroTest.status({ offer: { id: "notify", text: "Hear when a block ends", label: "Turn on", run() {}, dismiss() {} } }));
+  const offer = page.getByRole("group", { name: "Suggestion" }), note = page.getByText("Only Markdown and text files can become pages"); await expect(offer).toBeVisible();
+  await page.evaluate(() => { const d = new DataTransfer(); d.items.add(new File(["x"], "cat.png")); dispatchEvent(new DragEvent("drop", { dataTransfer: d, cancelable: true })); });
+  await expect(note).toBeVisible(); await expect(offer).toHaveCount(0);
+  await expect(note).toHaveCount(0); await expect(offer).toBeVisible();
+});
+test("the thumb bar steps aside whenever the key row is up", async ({ page }) => {
+  test.skip(!isPhone(page));
+  const bar = page.getByRole("navigation", { name: "Timer and pages" }), row = page.getByRole("toolbar", { name: "Writing" }), inWindow = () => bar.evaluate((e) => e.getBoundingClientRect().top < innerHeight - 1);
+  await expect(bar).toBeInViewport(); await page.getByText("Read this page").first().click(); await expect(row).toBeVisible(); await expect.poll(inWindow).toBe(false);
+  // A note stands on the key row, not under it.
+  await page.evaluate(() => { const d = new DataTransfer(); d.items.add(new File(["x"], "cat.png")); dispatchEvent(new DragEvent("drop", { dataTransfer: d, cancelable: true })); });
+  const note = page.getByText("Only Markdown and text files can become pages"); await expect(note).toBeVisible(); await page.waitForTimeout(300);
+  const a = (await note.boundingBox())!, b = (await row.boundingBox())!; expect(a.y + a.height).toBeLessThanOrEqual(b.y);
+  await row.getByRole("button", { name: "Done writing" }).click(); await expect(row).toHaveCount(0); await expect.poll(inWindow).toBe(true);
 });
 test("a page deleted somewhere else makes way for another, and says so", async ({ page }) => {
   await toLaunch(page); const places = await page.evaluate(() => history.length);

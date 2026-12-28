@@ -33,19 +33,22 @@ Everything around the page is built and works, on the real core, timer, editor a
 - **The core does all "press again to confirm"**; the shell only shows it.
 - **Settings stays at the section you asked for** while the platform's rows arrive, until you scroll, tap or press a key.
 - **The sync warning never shows the server's own words.** It says your pages are safe; the server's text is in Settings, under Sync.
+- **A note that says "this page" goes when you leave the page** (`page` in `Say`). If the page is still opening, the note waits for it. If you left before a live link was ready, the note names the page instead (`away`). **An offer waits** until no note is up.
+- **The thumb bar is away whenever the editor's key row is up.** The shell looks for the row itself, so the two can't disagree.
+- **A link opened while the app is running** is caught on `popstate` in `main.tsx`, before the router sees it. On `hashchange` it was too late: the router had already put the old address back, and the link was lost.
 - Removed from `packages/ui`: unused scaffold components, and class-variance-authority, tw-animate-css, lucide-react (it stays in `apps/web`) and @tailwindcss/postcss. Nothing was added.
 
 ## Tested
 - `bun run test`, `check-types` and `lint` pass. 10 unit tests: keys, addresses, the first page, merging classes.
-- `e2e/shell.spec.ts` passes in Chromium (desktop, phone, tablet) and WebKit (desktop, iPhone), with the real platform: 164 passed on the dev server at 462babb. On the real build it last ran here on a trial merge with wn-platform 943e7dd: 183 passed, with `platform-app.spec.ts`. The sync warning changed after that; its test passes on all five on the dev server. The service worker is off in it. It covers Start on a first visit, Back, Forward, reload, typed and dead addresses, scroll and caret coming back, zoom, renaming a line from its heading, delete and undo, theme, ending, answering "done?" from another page, the keyboard, sideways scroll and 44px targets on a phone, Reduce Motion on the pages sheet, dropped and imported files, an address into a Settings section, the trouble strip, changes from another device, Back over open things and deleted pages, typing before or without a late chunk, the caret coming back after ⌘K, the shortcuts and Plan for are opened and closed again and again, and that a search is never in a request. The flick that closes a sheet is tested in Chromium only.
+- `e2e/shell.spec.ts` passes in Chromium (desktop, phone, tablet) and WebKit (desktop, iPhone), with the real platform: at 898e9f2 (with `web-next` a4ca3b6), 186 passed on the dev server and 186 on the real build. `platform-app.spec.ts` last ran with it at 1670450, and passed. The service worker is off in it. It covers Start on a first visit, Back, Forward, reload, typed and dead addresses, scroll and caret coming back, zoom, renaming a line from its heading, delete and undo, theme, ending, answering "done?" from another page, the keyboard, sideways scroll and 44px targets on a phone, Reduce Motion on the pages sheet, dropped and imported files, an address into a Settings section, the trouble strip, changes from another device, Back over open things and deleted pages, typing before or without a late chunk, the caret coming back after ⌘K, the shortcuts and Plan for are opened and closed again and again, and that a search is never in a request. The flick that closes a sheet is tested in Chromium only.
 - Contrast of every text colour on 8 backgrounds, both themes: lowest 4.56.
 - Screenshots at 390, 820 and 1440 wide, in dark and light, though not every surface in both.
 - The mini timer opens, shows the run and pauses it, in headless Chromium.
-- **First load: main chunk 270.3 KB of gzipped JS, 20.3 KB over the 250 KB budget;** 277.6 KB with the page's own small chunks. Measured with the platform at 943e7dd, not since. Without the platform it was 257.0 and 264.2. Trial builds, made without the platform when it was 261.6 and 268.8: loading the editor after first paint made it 154.9 and 162.4; the finish animation, about 1 KB less.
+- **First load: 279.5 KB of gzipped JS, 0.5 KB under the 280 KB limit,** at 898e9f2 with push in; the main chunk is 272.2 of it. Trial builds, made without the platform when it was 261.6 and 268.8: loading the editor after first paint made it 154.9 and 162.4; the finish animation, about 1 KB less.
 - The new `cn` was run beside the old one through the shell's browser tests on all five setups, with no difference in any class.
 
 ## Not tested
-- A signed-in account, live links and coming back from sign-in, with this shell.
+- A signed-in account and coming back from sign-in, with this shell. Live links are tested for sharing, stopping, opening and their notes, not for two people editing.
 - Android's own Back button. The tests use the browser's Back and a pretend `CloseWatcher`.
 - A real phone: safe areas, the keyboard pushing the search field up, buzzes, how sheets feel.
 - A screen reader. Reduce Motion anywhere but the pages sheet.
@@ -55,7 +58,6 @@ Everything around the page is built and works, on the real core, timer, editor a
 ## Known limits
 - A zoom arriving from another device while you're typing in the page's name takes the focus: the heading replaces that field.
 - Two tabs on the same page share its zoom, so they can't show two views of it. It's on the lead's list for the owner.
-- Offers can hide each other: the platform picks one, and the shell may be holding that one back. The platform's session is fixing it.
 
 ## Open questions
-1. The budget. Loading the editor after first paint is the only split found that gets under 250 KB, and it needs something to show and to hold typing until the editor arrives.
+None. The owner raised the first-load limit to 280 KB, so the editor stays in the first load.
