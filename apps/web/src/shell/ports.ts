@@ -56,8 +56,9 @@ export interface LedgerProps {
 
 // ─── The platform ───
 export interface Say {
-  /** A passing note at the foot of the window, with at most one button. */
-  (text: string, action?: { label: string; run(): void }, ms?: number): void;
+  /** A passing note at the foot of the window, with at most one button. One that says "this page" names it in `page`:
+   *  it's only there while that page is. */
+  (text: string, action?: { label: string; run(): void }, ms?: number, page?: string): void;
 }
 /** What the platform can ask of the shell. Given to it once, when the shell mounts. */
 export interface ShellHost {

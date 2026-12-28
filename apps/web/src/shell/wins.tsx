@@ -18,7 +18,7 @@ export function Wins() {
   return (
     <div className="pointer-events-none fixed inset-0 z-80" aria-live="polite">
       {!win ? null : big ? <canvas ref={canvas} className="size-full" aria-hidden="true" /> : (
-        <div key={win.id} className={`absolute inset-x-0 flex justify-center px-4 ${sheet ? "top-[calc(var(--safe-t)+14px)]" : "bottom-[calc(var(--bar-bottom)+18px)]"}`}>
+        <div key={win.id} className={`absolute inset-x-0 flex justify-center px-4 ${sheet ? "top-[calc(var(--safe-t)+14px)]" : "bottom-[calc(var(--bar-bottom)+var(--keys,0px)+18px)]"}`}>
           <span className="flex animate-rise items-center gap-2.5 rounded-full bg-raised py-2 pr-4.5 pl-2 text-[14px] font-medium shadow-pop ring-1 ring-rest-a/35 phone:text-[16px]"><span className="grid size-6.5 animate-pop place-items-center rounded-full fill-rest text-on-accent"><Check size={15} strokeWidth={3} /></span>{words}</span>
         </div>
       )}

@@ -25,3 +25,9 @@ const kb = () => {
 };
 const onKb = (f: () => void) => { visualViewport?.addEventListener("resize", f); addEventListener("resize", f); return () => { visualViewport?.removeEventListener("resize", f); removeEventListener("resize", f); }; };
 export const useKeyboard = () => useSyncExternalStore(onKb, kb);
+
+// The editor's key row, which it puts straight into <body>. The editor decides when it's up (a phone with a real keyboard
+// has it too), so ask whether it's there rather than work it out again. Its height, or 0.
+const keys = () => document.querySelector<HTMLElement>("body > .kr .kr-row")?.offsetHeight ?? 0;
+const onKeys = (f: () => void) => { const seen = new MutationObserver(f); seen.observe(document.body, { childList: true }); return () => seen.disconnect(); };
+export const useKeyRow = () => useSyncExternalStore(onKeys, keys);

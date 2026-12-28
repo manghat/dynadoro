@@ -12,13 +12,13 @@ import { ThumbBar } from "./phone";
 import { counting } from "./run-card";
 import { useCore, useShell, useStatus } from "./shell";
 import { Sidebar, useCurrent } from "./sidebar";
-import { useKeyboard, useSize } from "./size";
+import { useKeyboard, useKeyRow, useSize } from "./size";
 import { PALETTE_FIELD, useKeys } from "./use-keys";
 import { Wins } from "./wins";
 
 const Palette = later(() => import("./palette").then((m) => m.Palette)), KeysDialog = later(() => import("./keys-dialog").then((m) => m.KeysDialog)), PlanFor = later(() => import("./plan-for").then((m) => m.PlanFor)), Sheets = later(() => import("./sheets").then((m) => m.Sheets)), ViewMenu = later(() => import("./menus").then((m) => m.ViewMenu));
 export function Frame({ children }: { children: ReactNode }) {
-  const s = useShell(), core = useCore(), size = useSize(), phone = size === "phone", rail = size === "tablet" || core.state.settings.sideHidden, away = useKeyboard(), u = s.ui.use((x) => x);
+  const s = useShell(), core = useCore(), size = useSize(), phone = size === "phone", rail = size === "tablet" || core.state.settings.sideHidden, keys = useKeyRow(), up = useKeyboard(), away = up || keys > 0, u = s.ui.use((x) => x);
   useKeys();
   // Fetched once things are quiet, so they open at once and work offline.
   useEffect(() => { const t = setTimeout(() => { for (const x of [Sheets, Palette, KeysDialog, PlanFor]) void x.fetch(); }, 600); return () => clearTimeout(t); }, []);
@@ -35,12 +35,12 @@ export function Frame({ children }: { children: ReactNode }) {
   }, [s]);
   useEffect(() => {
     const st = document.documentElement.style;
-    st.setProperty("--bar-top", phone ? "var(--safe-t)" : "calc(56px + var(--safe-t))"); st.setProperty("--bar-bottom", phone && !away ? "calc(76px + var(--safe-b))" : "0px");
+    st.setProperty("--bar-top", phone ? "var(--safe-t)" : "calc(56px + var(--safe-t))"); st.setProperty("--bar-bottom", phone && !away ? "calc(76px + var(--safe-b))" : "0px"); st.setProperty("--keys", `${keys}px`);
     // iOS leaves fixed things behind the keyboard; Android moves them itself.
     const lift = () => st.setProperty("--kb", `${Math.max(0, Math.round(innerHeight - (visualViewport?.height ?? innerHeight) - (visualViewport?.offsetTop ?? 0)))}px`);
     lift(); visualViewport?.addEventListener("resize", lift); visualViewport?.addEventListener("scroll", lift);
     return () => { visualViewport?.removeEventListener("resize", lift); visualViewport?.removeEventListener("scroll", lift); };
-  }, [phone, away]);
+  }, [phone, away, keys]);
   return <>
     {!phone && <Sidebar rail={rail} />}
     <div className={cn("relative min-h-dvh", !phone && (rail ? "pl-15" : "pl-62"))}>

@@ -235,7 +235,7 @@ export async function createPlatform(): Promise<Platform & { inside: Inside; sto
         if (!d.text.trim()) return say("There’s nothing on this page to share yet.");
         const link = sync.act((c) => c.share(docId));
         try { await copyText(link); } catch { return say(await link.then(() => "Your browser didn’t allow copying. Try again.", () => "Couldn’t reach the sync server."), undefined, 6000); }
-        say("Live link copied. Anyone with it can edit this page.", { label: "Stop sharing", run: () => void this.stop(docId) }, 9000);
+        say("Live link copied. Anyone with it can edit this page.", { label: "Stop sharing", run: () => void this.stop(docId) }, 9000, docId);
       },
       stop: (docId) => sync.act((c) => c.stop(docId)).then(() => say("No longer shared."), () => say("Couldn’t reach the server, so it’s still shared.")),
     },
