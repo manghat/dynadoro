@@ -1,5 +1,6 @@
 // Pages out as Markdown files, and in. Several go out as one .zip: a browser stops a page that saves twenty files.
 import type { Core, Doc } from "@dynadoro/core";
+import { cleanText } from "./links";
 
 const EXT = /\.(md|markdown|txt)$/i;
 /** Names that work on every system, and differ even where capitals don't count. */
@@ -42,13 +43,33 @@ export function exportPages(core: Core, docId?: string): void {
   if (files.length === 1) download(files[0]!.name, new Blob([files[0]!.text], { type: "text/markdown;charset=utf-8" }));
   else if (files.length) download("Dynadoro.zip", new Blob([zip(files) as BlobPart], { type: "application/zip" }));
 }
+type Page = Pick<Doc, "kind" | "name" | "text" | "progress" | "took" | "folded" | "zoom" | "meta"> & { created?: number };
+/** Anyone can write a .md by hand, and what it says goes on to a person's other devices: only the right types get in, and
+ *  only numbers and dates that every app can show and write back. */
+export function cleanPage(p: Partial<Record<keyof Doc, unknown>>, now = Date.now()): Page {
+  const str = (x: unknown) => (typeof x === "string" ? cleanText(x) : ""), num = (x: unknown): x is number => typeof x === "number" && x >= 0 && x <= 1e6;
+  const map = <T,>(x: unknown, fit: (v: unknown) => T | undefined): Record<string, T> => {
+    const out: Record<string, T> = {}; if (!x || typeof x !== "object" || Array.isArray(x)) return out;
+    for (const [k, v] of Object.entries(x)) { const f = fit(v); if (k && k !== "__proto__" && f !== undefined) out[k] = f; }
+    return out;
+  };
+  const created = p.created;
+  return {
+    kind: p.kind === "project" ? "project" : "plan", name: str(p.name).replace(/\s+/g, " ").trim().slice(0, 200), text: str(p.text),
+    progress: map(p.progress, (v) => (num(v) ? v : undefined)),
+    took: map(p.took, (v) => { const t = v as { mins?: unknown; planned?: unknown } | null; return t && num(t.mins) && num(t.planned) ? { mins: t.mins, planned: t.planned } : undefined; }),
+    folded: map(p.folded, (v) => (v === true ? true : undefined)), zoom: typeof p.zoom === "string" && p.zoom ? p.zoom : null,
+    meta: Array.isArray(p.meta) ? p.meta.filter((x): x is string => typeof x === "string") : [],
+    ...(typeof created === "number" && created > 0 && created <= now ? { created } : {}),
+  };
+}
 export async function importFiles(core: Core, files: File[]): Promise<string[]> {
   const ids: string[] = [];
   for (const f of files.filter((x) => EXT.test(x.name))) {
-    const p = core.fromMarkdown(await f.text(), f.name), made = core.dispatch({ do: "newDoc", kind: p.kind ?? "plan", name: p.name ?? "", text: p.text ?? "" });
+    // Progress, folds and front matter we don't know come with it; its id doesn't, since the page may still be here.
+    const p = cleanPage(core.fromMarkdown(await f.text(), f.name)), made = core.dispatch({ do: "newDoc", kind: p.kind, name: p.name, text: p.text });
     if (!made.docId) continue;
-    // What the file says about progress, folds and unknown front matter comes with it; its id only if it's free.
-    core.replace((s) => { const d = s.docs.find((x) => x.id === made.docId); if (d) { const { id: _id, file: _file, ...rest } = p; Object.assign(d, rest); } }, "sync");
+    core.replace((s) => { const d = s.docs.find((x) => x.id === made.docId); if (d) Object.assign(d, p); }, "sync");
     ids.push(made.docId);
   }
   return ids;

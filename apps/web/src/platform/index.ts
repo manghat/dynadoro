@@ -1,12 +1,13 @@
 // Everything under the app: `createPlatform()` finds or moves in the pages, makes the core and keeps it saved, synced,
 // on time and heard. The shell gets it through src/shell/ports.ts and never sees the parts.
-import { createCore, isSample, migrate, type Core } from "@dynadoro/core";
+import { createCore, isSample as isShippedSample, migrate, type AppState, type Core, type Doc } from "@dynadoro/core";
 import { createKeeper, finishLeft } from "@/state/keeper";
 import { live, type LiveValue } from "@/state/live";
 import { moveIn, unpack } from "@/state/movein";
 import { pack } from "@/state/pack";
 import { memoryStore, openStore, type Store, type Stored } from "@/state/store";
 import { createTabs } from "@/state/tabs";
+import { FIRST_PAGE } from "@/shell/first-page";
 import type { Offer, Platform, PlatformStatus, SettingsSection, ShellHost } from "@/shell/ports";
 import { createClock, type Clock } from "./clock";
 import { createDevice, type Device } from "./device";
@@ -14,8 +15,7 @@ import { exportPages, importFiles } from "./files";
 import { cleanText, copyText, packPage, SHARE_AT, unpackPage } from "./links";
 import { createSound, type Sound } from "./sound";
 import { createSyncControl, type SyncControl } from "./sync";
-import { deviceSettings } from "./ui/device-settings";
-import { syncSettings } from "./ui/sync-settings";
+import { soon } from "./ui/soon";
 import { createUpdates, type Updates } from "./update";
 
 /** The parts, for the platform's own components. */
@@ -28,6 +28,13 @@ export interface Inside {
 }
 type Said = Parameters<ShellHost["say"]>;
 const DAY = 864e5;
+/** What a first visit opens on: one page that explains itself, in place of the shipped app's two samples. */
+function firstVisit(): AppState {
+  const s = migrate(null), page = { ...s.docs[0]!, ...FIRST_PAGE };
+  return { ...s, docs: [page], current: page.id };
+}
+/** Nobody has touched it: sync leaves it behind when this device joins an account. */
+const isSample = (d: Doc) => isShippedSample(d) || (d.name === FIRST_PAGE.name && d.text === FIRST_PAGE.text && !Object.keys(d.progress ?? {}).length);
 
 export async function createPlatform(): Promise<Platform & { inside: Inside; stop(): void }> {
   // ─── The shell, once it's there; until then what's said waits ───
@@ -47,8 +54,8 @@ export async function createPlatform(): Promise<Platform & { inside: Inside; sto
     await fromOld();
     if (stored) stored = await finishLeft(store, stored, old, tabId);
     else {
-      // A first visit. Written before anything else, so two tabs opened together share one set of sample pages.
-      const first = pack(migrate(null), 0);
+      // A first visit. Written before anything else, so two tabs opened together share one first page.
+      const first = pack(firstVisit(), 0);
       await store.claim(tabId);
       await store.write({ rev: 0, tab: tabId, base: null, pack: first, sync: { state: null, sent: null } });
       stored = await store.read();
@@ -62,7 +69,7 @@ export async function createPlatform(): Promise<Platform & { inside: Inside; sto
 
   // ─── The core ───
   let lastActive = Date.now(), clock: Clock | null = null, sound: Sound | null = null;
-  const core = createCore(stored && unpack((stored as Stored).pack), {
+  const core = createCore(stored ? unpack((stored as Stored).pack) : firstVisit(), {
     now: Date.now, lastActive: () => lastActive,
     cue: (cue, manual) => clock?.cue(cue, manual),
     celebrate: (what) => tell((s) => s.celebrate(what)),
@@ -188,6 +195,9 @@ export async function createPlatform(): Promise<Platform & { inside: Inside; sto
   for (const l of [sync.view, device.view, updates.ready, keeper.health]) l.subscribe(refresh);
   core.subscribe(refresh); on("online", refresh); on("offline", refresh);
 
+  const syncRows = soon(async () => (await import("./ui/sync-settings")).syncSettings(inside)), deviceRows = soon(async () => (await import("./ui/device-settings")).deviceSettings(inside));
+  setTimeout(() => { syncRows.fetch(); deviceRows.fetch(); }, 1500); // ready by the time someone opens Settings
+
   await device.start();
   sync.start(); clock.start(); updates.start();
   if (!document.hidden) void tabs.lead().catch(() => {});
@@ -219,7 +229,7 @@ export async function createPlatform(): Promise<Platform & { inside: Inside; sto
       },
       stop: (docId) => sync.act((c) => c.stop(docId)).then(() => say("No longer shared."), () => say("Couldn’t reach the server, so it’s still shared.")),
     },
-    openLink, SyncSettings: syncSettings(inside), DeviceSettings: deviceSettings(inside), inside,
+    openLink, SyncSettings: syncRows.Rows, DeviceSettings: deviceRows.Rows, inside,
     stop() { off.abort(); clock?.stop(); sync.stop(); updates.stop(); device.stop(); sound?.stop(); keeper.close(); tabs.close(); },
   };
 }

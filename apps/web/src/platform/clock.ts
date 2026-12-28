@@ -3,7 +3,7 @@
 import type { Core, Cue, TimelineEntry } from "@dynadoro/core";
 import type { Sound } from "./sound";
 
-const TICK = 250, LATE = 5000, ASLEEP = 5000;
+const TICK = 250, LATE = 5000, ASLEEP = 5000, SETTLE = 1300; // the core lets an edit settle for 1.2 s
 export interface Clock {
   /** The core's cue: `manual` is something a person just did here, and always sounds. */
   cue(cue: Cue, manual: boolean): void;
@@ -18,7 +18,8 @@ export function createClock(o: {
   refresh(): Promise<void>;
 }): Clock {
   let every: ReturnType<typeof setInterval> | undefined, wake: ReturnType<typeof setTimeout> | undefined;
-  let late = false, last: Cue | null = null, moving = false, badge = false;
+  // What the core said during a tick, and whether a person here caused it.
+  let heard: { cue: Cue; manual: boolean } | null = null, here = false, moving = false, badge = false;
   const warned = new Set<number>(), time = new Intl.DateTimeFormat([], { hour: "numeric", minute: "2-digit" });
   // The timeline is worked out afresh on every ask, so ask once per change.
   let line: TimelineEntry[] = [], lineAt = -1;
@@ -36,15 +37,20 @@ export function createClock(o: {
     awakeAt = Date.now();
     move();
   }
+  /** The core wants to be asked all the time, whatever the timer is doing: an edit to a running plan settles for a moment
+   *  before the timer follows it, and a line just checked off leaves after one. A tab that follows asks too, for what was
+   *  done in it, but never ends a block: that's the leader's. */
   function move() {
-    const core = o.core(), r = core.state.run;
-    if (!o.leading() || r?.phase !== "running") return;
-    const left = core.clock()?.remainingMs; if (left == null || left > 0) return;
-    const now = Date.now(), ended = timeline().filter((e) => e.endAt <= now).at(-1);
-    late = !!ended && now - ended.endAt > LATE; last = null; moving = true;
+    const core = o.core(), lead = o.leading(); if (!lead && document.hidden) return;
+    const now = Date.now(), over = core.state.run?.phase === "running" && (core.clock()?.remainingMs ?? 1) <= 0; if (over && !lead) return;
+    const ended = over ? timeline().filter((e) => e.endAt <= now).at(-1) : undefined;
+    heard = null; here = false; moving = true;
     try { core.tick(); } finally { moving = false; }
-    if (last && !late && !o.quiet()) o.sound().play(last === "held" ? "warn" : last);
-    if (!ended || o.quiet()) return;
+    const cue = heard as { cue: Cue; manual: boolean } | null; if (!cue) return;
+    // Done by someone here (a running line taken out, say): it always sounds. By another device or tab: the usual rule.
+    const quiet = !here && (!lead || o.quiet()), late = !cue.manual && !!ended && now - ended.endAt > LATE;
+    if (!quiet && !late) o.sound().play(cue.cue === "held" ? "warn" : cue.cue);
+    if (!ended || cue.manual || quiet) return;
     const run = core.run(), when = late ? `Ended at ${time.format(ended.endAt)}. ` : "";
     const title = run?.held && !ended.nTitle.startsWith("Ready when you are") ? `Ready when you are: ${run.title}` : ended.nTitle;
     if (document.hidden) o.notify(title, when + ended.nBody);
@@ -66,21 +72,24 @@ export function createClock(o: {
     if (waits !== badge) { badge = waits; const n = navigator as { setAppBadge?(): Promise<void>; clearAppBadge?(): Promise<void> }; void (waits ? n.setAppBadge?.() : n.clearAppBadge?.())?.catch(() => {}); }
   }
   function beat() { check(); warn(); show(); o.sound().tick(o.quiet() || !o.leading()); }
-  // Chrome runs a hidden tab's repeating timers about once a minute. One timeout aimed at the end isn't held back.
+  // Chrome runs a hidden tab's repeating timers about once a minute. One timeout aimed at the end isn't held back; nor
+  // is one for an edit from elsewhere that the timer is about to follow.
+  let settles = 0;
   function aim() {
-    clearTimeout(wake);
-    if (!document.hidden || o.core().state.run?.phase !== "running") return;
-    wake = setTimeout(() => { beat(); aim(); }, Math.max(0, o.core().clock()?.remainingMs ?? 0) + 40);
+    clearTimeout(wake); if (!document.hidden) return;
+    const run = o.core().state.run, now = Date.now(), end = run?.phase === "running" ? Math.max(0, o.core().clock()?.remainingMs ?? 0) + 40 : Infinity;
+    const ms = Math.min(end, run && settles > now ? settles - now : Infinity);
+    if (ms < Infinity) wake = setTimeout(() => { beat(); aim(); }, ms);
   }
   const seen = () => { check(); aim(); };
   let unsubscribe = () => {};
   return {
     cue(cue, manual) {
       o.passCue(cue);
-      if (manual || !moving) o.sound().play(cue === "held" ? "warn" : cue); else last = cue;
+      if (moving) heard = { cue, manual }; else o.sound().play(cue === "held" ? "warn" : cue);
     },
     check,
-    start() { every = setInterval(beat, TICK); document.addEventListener("visibilitychange", seen); unsubscribe = o.core().subscribe(() => { if (document.hidden) aim(); }); beat(); aim(); },
+    start() { every = setInterval(beat, TICK); document.addEventListener("visibilitychange", seen); unsubscribe = o.core().subscribe((why) => { if (moving && why === "local") here = true; if (why !== "tick") settles = Date.now() + SETTLE; if (document.hidden) aim(); }); beat(); aim(); },
     stop() { clearInterval(every); clearTimeout(wake); document.removeEventListener("visibilitychange", seen); unsubscribe(); },
   };
 }

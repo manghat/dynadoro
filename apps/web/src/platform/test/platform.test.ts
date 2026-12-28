@@ -4,12 +4,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import jsqr from "jsqr";
 import { expect, test } from "vitest";
+import { createCore } from "@dynadoro/core";
 import { Sync } from "@dynadoro/sync";
 import { loadOracle } from "../../../../../packages/core/test/oracle";
-import { zip } from "../files";
+import { cleanPage, importFiles, zip } from "../files";
 import { packPage, unpackPage } from "../links";
 import { codeToKey, keyToCode, qr } from "../qr";
-import { createCore } from "../../state/test/fake-core";
 
 test("every key makes a code a camera reads back", () => {
   for (let n = 0; n < 60; n++) {
@@ -38,4 +38,23 @@ test("the .zip of every page opens", () => {
   expect(execFileSync("unzip", ["-t", f], { encoding: "utf8" })).toContain("No errors");
   expect(execFileSync("unzip", ["-p", f, "Today.md"], { encoding: "utf8" })).toBe("Write - 20\n");
   rmSync(dir, { recursive: true });
+});
+
+test("a .md someone wrote by hand can't put a wrong type or an impossible number on a page", async () => {
+  const core = createCore(null, { now: Date.now });
+  const md = ["---", "tempo: 1", "id: taken", "kind: banana", 'name: "Bad\\nname"', "created: 1e300", "zoom: [1, 2]", "progress:", "  write: lots", "  email: -4", "  ship: 1e300", '  "__proto__": 3', "  call: 2",
+    "took:", "  write: [1, x]", '  "__proto__": [1, 2]', "  call: [12, 10]", "folded: yes", "tags: [a, b]", "---", "- [ ] Call - 20", "- [ ] Write - 20", "- [ ] Email - 10", "- [ ] Ship - 5"].join("\n");
+  const ids = await importFiles(core, [new File([md], "Bad name.md"), new File(["---\nprogress: 7\ntook: no\nfolded: 3\nzoom:\n---\nWrite - 20"], "b.md"), new File(["x"], "photo.png")]);
+  expect(ids).toHaveLength(2);
+  const d = core.doc(ids[0]!)!; expect(d).toMatchObject({ kind: "plan", progress: { call: 2 }, took: { call: { mins: 12, planned: 10 } }, folded: {}, meta: ["tags: [a, b]"] });
+  expect(d.name).not.toMatch(/\n/); expect(d.id).not.toBe("taken"); expect(Object.keys(d.progress)).toEqual(["call"]); expect(Object.getPrototypeOf(d.took)).toBe(Object.prototype);
+  expect(core.doc(ids[1]!)).toMatchObject({ progress: {}, took: {}, folded: {}, zoom: null, text: "Write - 20" });
+  // Everything that reads a page still can: the screen, the export, and the shipped app.
+  for (const id of ids) { const x = core.doc(id)!; expect(core.rows(x).length).toBeGreaterThan(0); expect(core.toMarkdown(x)).toContain("Write"); }
+  const o = loadOracle(JSON.parse(JSON.stringify(core.state))); expect(o.T.state().docs.find((x: { id: string }) => x.id === ids[0]).progress).toEqual({ call: 2 }); expect(() => o.T.ledgerRows(o.T.state().docs.find((x: { id: string }) => x.id === ids[0]))).not.toThrow(); o.close();
+});
+test("whatever a reader hands over, only the right types come through", () => {
+  const p = cleanPage({ kind: 3, name: ["x"], text: null, progress: "lots", took: [1], folded: { a: "yes", b: true }, zoom: 4, meta: "x", created: Number.NaN });
+  expect(p).toEqual({ kind: "plan", name: "", text: "", progress: {}, took: {}, folded: { b: true }, zoom: null, meta: [] });
+  expect(cleanPage({ progress: { a: "3", b: 3, c: Infinity }, took: { a: { mins: "1", planned: 1 }, b: null } })).toMatchObject({ progress: { b: 3 }, took: {} });
 });

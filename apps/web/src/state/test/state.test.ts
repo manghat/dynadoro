@@ -9,7 +9,7 @@ import { mergePacks, pack, unpack } from "../pack";
 import { memoryStore, openStore, type Store } from "../store";
 import { createTabs } from "../tabs";
 import { syncEvery } from "../../platform/sync";
-import { createCore, migrate } from "./fake-core";
+import { createCore, migrate } from "@dynadoro/core";
 
 class Notes { m = new Map<string, string>(); getItem(k: string) { return this.m.get(k) ?? null; } setItem(k: string, v: string) { this.m.set(k, v); (this as Record<string, unknown>)[k] = v; } removeItem(k: string) { this.m.delete(k); delete (this as Record<string, unknown>)[k]; } }
 const open: Keeper[] = [];
@@ -120,7 +120,7 @@ test("moving in brings pages, settings, a run in the middle and the session; twi
   const first = await moveIn(store, keys(old), migrate, "a");
   expect(first.from).toBe("old");
   const s = unpack(first.stored!.pack), was = JSON.parse(old.get(OLD.state)!);
-  expect(s).toEqual({ ...was, settings: was.settings });
+  expect(s).toEqual({ ...was, settings: { ...was.settings, startNextSet: true } }); // the one thing migrate() notes
   expect(s.run).toMatchObject({ phase: "running", index: 1 }); expect(first.stored!.sync.state).toBe(old.get(OLD.sync));
   const again = await moveIn(store, keys(old), migrate, "b");
   expect(again).toMatchObject({ from: "here", stored: first.stored! });
@@ -223,9 +223,9 @@ test("a tab that slept doesn't bring back a timer someone ended", async () => {
   const store = await fresh(), a = await tab(store); a.write("Write - 1\nEmail - 1");
   a.core.dispatch({ do: "start", docId: a.core.state.docs[0]!.id }); await a.keeper.flush();
   const b = await tab(store); expect(b.core.state.run?.phase).toBe("running");
-  await nap(5); a.core.dispatch({ do: "end" }); await a.keeper.flush();
+  await nap(5); a.core.dispatch({ do: "end" }); a.core.dispatch({ do: "end" }); await a.keeper.flush();
   // b wakes an hour later and its clock moves on before it has heard.
-  b.core.state.run!.segStart -= 36e5; b.core.tick(); expect(b.core.state.run?.phase).toBe("done");
+  b.core.state.settings.startNext = "auto"; b.core.state.run!.segStart -= 36e5; b.core.tick(); expect(b.core.state.run?.phase).toBe("done");
   await b.keeper.flush(); await a.keeper.refresh();
   expect(b.core.state.run).toBeNull(); expect(a.core.state.run).toBeNull();
 });
