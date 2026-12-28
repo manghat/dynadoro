@@ -13,6 +13,7 @@ import { createDevice, type Device } from "./device";
 import { exportPages, importFiles } from "./files";
 import { firstVisit, isSample } from "./first";
 import { cleanText, copyText, packPage, SHARE_AT, unpackPage } from "./links";
+import { pickOffer } from "./offer";
 import { createSound, type Sound } from "./sound";
 import { createSyncControl, type SyncControl } from "./sync";
 import { soon } from "./ui/soon";
@@ -161,18 +162,22 @@ export async function createPlatform(): Promise<Platform & { inside: Inside; sto
   on("dynadoro:run", toRun);
   navigator.serviceWorker?.addEventListener("message", (e) => { if (e.data === "go-to-run") toRun(); }, { signal: off.signal });
 
-  // ─── The one quiet offer worth making now, if any ───
+  // ─── The one quiet offer worth making now, if any (offer.ts decides) ───
+  let later = false; // "Not now" to an update: for this visit. It still goes in by itself once nobody's here.
   function offer(): Offer | null {
-    const d = device.view.get(), s = sync.view.get(), asked = d.prefs.asked, settings = (section: SettingsSection) => tell((x) => x.openSettings(section));
-    const make = (id: Offer["id"], text: string, label: string, run: () => void): Offer => ({ id, text, label, run, dismiss: () => { if (id !== "update") device.asked(id); } });
-    if (updates.ready.get()) return make("update", "A new version is ready.", "Restart", () => updates.apply());
-    if (core.state.run && !asked.notify) {
-      if (d.notify === "ask") return make("notify", "Hear when a block ends, even from another tab.", "Turn on", () => { device.asked("notify"); void device.askNotify(); });
-      if (d.notify === "needs-install") return make("notify", "To ring on iPhone, Dynadoro needs to be on your Home Screen.", "Show me how", () => { device.asked("notify"); settings("device"); });
-    }
-    const real = core.state.docs.filter((x) => !isSample(x) && x.text.trim()), since = Date.now() - Math.min(Date.now(), ...real.map((x) => x.created ?? Date.now()));
-    if (d.canInstall && !asked.install && real.length) return make("install", "Keep Dynadoro as an app, with its own icon.", "Install", () => { device.asked("install"); void device.install(); });
-    if (s.available && !s.account && !asked.sync && since > DAY) return make("sync", "Your pages can follow you to your other devices, encrypted.", "Set up sync", () => { device.asked("sync"); settings("sync"); });
+    const d = device.view.get(), s = sync.view.get(), run = core.state.run, docs = core.state.docs, settings = (section: SettingsSection) => tell((x) => x.openSettings(section));
+    const real = docs.filter((x) => !isSample(x) && x.text.trim()), since = Date.now() - Math.min(Date.now(), ...real.map((x) => x.created ?? Date.now()));
+    const id = pickOffer({
+      run: !run ? null : run.phase === "running" ? "running" : "waiting", update: updates.ready.get() && !later, asked: d.prefs.asked,
+      canNotify: d.notify === "ask" || d.notify === "needs-install", canInstall: d.canInstall && real.length > 0,
+      canSync: s.available && !s.account && since > DAY, wrote: docs.some((x) => (x.updated ?? 0) > (x.created ?? 0) + 60_000),
+    });
+    const make = (text: string, label: string, run: () => void): Offer => ({ id: id!, text, label, run, dismiss: () => { if (id === "update") { later = true; refresh(); } else device.asked(id!); } });
+    if (id === "update") return make("A new version is ready.", "Restart", () => updates.apply());
+    if (id === "notify") return d.notify === "ask" ? make("Hear when a block ends, even from another tab.", "Turn on", () => { device.asked("notify"); void device.askNotify(); })
+      : make("To ring on iPhone, Dynadoro needs to be on your Home Screen.", "Show me how", () => { device.asked("notify"); settings("device"); });
+    if (id === "install") return make("Keep Dynadoro as an app, with its own icon.", "Install", () => { device.asked("install"); void device.install(); });
+    if (id === "sync") return make("Your pages can follow you to your other devices, encrypted.", "Set up sync", () => { device.asked("sync"); settings("sync"); });
     return null;
   }
 

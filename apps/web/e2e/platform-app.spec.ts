@@ -140,3 +140,28 @@ test("the hook for tests is only there with ?test, and goes through the real sav
   const says = p.getByText("This browser is out of space"); await p.evaluate(() => (window as T).DynadoroTest!.status({ storage: "full" })); await expect(says).toBeVisible();
   await p.evaluate(() => (window as T).DynadoroTest!.status({})); await expect(says).toBeHidden();
 });
+
+test("one offer at a time, each at its moment, and none hides another", async ({ server, ctx }) => {
+  await ctx.addInitScript(() => { Object.defineProperty(Notification, "permission", { get: () => "default" }); });
+  const p = await open(ctx, server, "?test"), card = p.getByRole("group", { name: "Suggestion" });
+  type T = { DynadoroTest: { core: any } };
+  const run = (what: string) => p.evaluate((what) => { const { core } = (window as unknown as T).DynadoroTest; core.dispatch(what === "start" ? { do: "start", docId: core.state.current } : { do: what }); if (what === "end" && core.state.run) core.dispatch({ do: "end" }); }, what);
+  const no = () => card.getByRole("button", { name: "Not now" }).click();
+  // Installable, a server that can sync, and a page from two days ago that was edited since.
+  await p.evaluate(() => {
+    dispatchEvent(Object.assign(new Event("beforeinstallprompt"), { prompt: async () => ({ outcome: "dismissed" }) }));
+    const { core } = (window as unknown as T).DynadoroTest;
+    core.replace((s: any) => { Object.assign(s.docs[0], { text: "Write - 20", created: Date.now() - 2 * 86_400_000, updated: Date.now() }); }, "sync");
+  });
+  await expect(card).toContainText("follow you to your other devices"); // though it could be installed
+  await ready(p); server.site.release++; await p.evaluate(async () => { await (await navigator.serviceWorker.ready).update(); });
+  await expect(card).toContainText("A new version is ready");
+  await run("start"); await expect(card).toContainText("Hear when a block ends"); // though an update is ready
+  await run("toggle"); await expect(card).toHaveCount(0);
+  await run("toggle"); await expect(card).toContainText("Hear when a block ends");
+  await no(); await expect(card).toContainText("Keep Dynadoro as an app");
+  await no(); await expect(card).toHaveCount(0);
+  await run("end"); await expect(card).toContainText("A new version is ready");
+  await no(); await expect(card).toContainText("follow you to your other devices");
+  await no(); await expect(card).toHaveCount(0);
+});

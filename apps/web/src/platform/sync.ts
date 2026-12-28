@@ -10,7 +10,7 @@ import type { Tabs } from "@/state/tabs";
 type Json = Record<string, unknown>;
 /** These belong to one machine or one window, so they don't follow you (web/app.js LOCAL_SETTINGS). */
 const LOCAL = new Set(["pal", "popStyle", "barStyle", "barTitle", "autoUpdate", "sideHidden", "zoom"]);
-const LOOK_MS = 500;
+const LOOK_MS = 500, ASK_MS = 60_000, FOCUS_MS = 5000, TIMEOUT = 25_000;
 /** How long to leave between checks: the shipped app's rules (docs/SYNC.md "How often it checks"). Edits, focus and
  *  coming back online don't wait for it. Each check costs the server something and nearly all find nothing. */
 export function syncEvery(o: {
@@ -74,6 +74,7 @@ function newerRun(mine: { pages: Record<string, Json>; run?: RunMark }, v: { pag
 export function createSyncControl(o: SyncParts): SyncControl {
   const { core, keeper, tabs } = o, origin = o.origin ?? location.origin;
   let composing = false, held = false, timer: ReturnType<typeof setTimeout> | undefined, every: ReturnType<typeof setInterval> | undefined;
+  let turns = 0, asking = false, answered = false, askedAt = 0; // asking the server whether it can sync
   let chain: Promise<unknown> = Promise.resolve(), running = false, trouble = "", available = false, keptRun = false, heardAt = 0, usedAt = Date.now(), unsentAt = 0;
 
   // A key and nothing agreed yet. After that a change to the timer is told by what was agreed, never by two devices' clocks:
@@ -178,14 +179,15 @@ export function createSyncControl(o: SyncParts): SyncControl {
     view, client, round, act,
     quiet: () => client.quiet(),
     reload() { client.reload(); show(); },
-    recheck: () => { available = false; void check(); },
+    recheck: () => { available = false; void check(); }, // any answer still on its way is from the old address
     start() {
       on("pointerdown", () => { held = true; usedAt = Date.now(); }); on("keydown", () => { usedAt = Date.now(); });
       for (const t of ["pointerup", "pointercancel", "blur"]) on(t, () => { held = false; });
       on("compositionstart", () => { composing = true; }, document);
       on("compositionend", () => { composing = false; }, document);
-      on("online", () => void round()); on("focus", () => { usedAt = Date.now(); void round(); });
+      on("online", () => { if (!available) void check(); void round(); }); on("focus", () => { usedAt = Date.now(); askAgain(FOCUS_MS); void round(); });
       every = setInterval(() => {
+        if (!answered && !document.hidden) askAgain(ASK_MS);
         if (running || waitingRound || !tabs.leading() || !client.active()) return;
         const now = Date.now();
         if (now - checkedAt >= syncEvery({
@@ -198,9 +200,18 @@ export function createSyncControl(o: SyncParts): SyncControl {
     },
     stop() { off.abort(); clearInterval(every); clearTimeout(timer); unsubscribe(); },
   };
-  /** The server that sent the page says whether it can sync; a plain static host can't. */
+  /** The server that sent the page says whether it can sync; a plain static host can't. No answer isn't a no: it's asked
+   *  again on coming online, on focus, and every minute while someone's looking. */
   async function check() {
-    try { const r = await (o.fetch ?? fetch)(`${client.server()}/api/config`, { cache: "no-store" }); available = !!((await r.json()) as Json).dynadoro; } catch { /* offline: the next visit asks again */ }
-    show();
+    const turn = ++turns; asking = true; answered = false; askedAt = Date.now();
+    let yes = false, said = false;
+    try {
+      const r = await (o.fetch ?? fetch)(`${client.server()}/api/config`, { cache: "no-store", signal: AbortSignal.timeout(TIMEOUT) });
+      said = r.status < 500 && r.status !== 429;
+      yes = r.ok && !!((await r.json()) as Json).dynadoro;
+    } catch { /* offline, or a page that isn't the server's */ }
+    if (turn !== turns) return;
+    asking = false; answered = said; available = yes; show();
   }
+  function askAgain(gap: number) { if (!available && !asking && Date.now() - askedAt >= gap) void check(); }
 }
