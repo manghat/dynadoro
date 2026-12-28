@@ -64,7 +64,8 @@ The 45s rule lets a pause made on another device arrive before this one rings. W
 ## When edits overlap
 - Two changes to one line join if they're in different places (words, or the estimate). If one side is the other with more typed, the longer one stays. The same words changed two ways: both lines are kept.
 - What arrived becomes "last agreed" the moment it's in the app, even if this device's own send is then refused. Otherwise the other person's words look like this device's edit on the next try, and come back as a second line.
-- A page with a live link also syncs through the account. The link decides its words; the account carries what the link last agreed on.
+- A page with a live link also syncs through the account. The link decides its words, also while it can't be reached (they wait on the device). The account carries a copy, put there only by the device that wrote them. If that server is down, a shared page's words don't move between your own devices either, until it's back.
+- Versions up to 2.9 don't know these rules. One of them typing on the same page as a newer one still leaves doubled lines, and can lose the last few letters typed.
 - Page order: only a side that moved something puts its order first.
 - The one thing this gives up: if two people each add a line in the same place at the same moment, and one line is exactly the start of the other ("Email", "Email Bob"), only the longer stays.
 

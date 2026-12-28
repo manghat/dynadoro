@@ -375,6 +375,21 @@ test('overlap: two people typing on different lines at once lose and double noth
   await Promise.all(work); for (let i = 0; i < 2; i++) { await a.sync.sync(); await b.sync.sync(); }
   assert.equal(a.docs.p.text, L(A, 'middle', B)); assert.equal(b.docs[id].text, a.docs.p.text);
 });
+test('overlap: a shared page keeps its words when the link fails part of the time', async () => {
+  sub = 'person-10';
+  const a = device({ p: page(L('top', 'end')) }), b = device();
+  await signIn(a); await signIn(b); await b.sync.enterKey(a.sync.recoveryKey());
+  await a.sync.share('p'); await a.sync.sync(); await b.sync.sync();
+  const real = globalThis.fetch; let n = 0, down = true;
+  globalThis.fetch = (u, o) => (down && String(u).includes('/api/rooms/') && ++n % 3 === 0 ? Promise.reject(new TypeError('down')) : real(u, o));
+  try {
+    const A = 'top by a - 20', B = 'end by b - 30', work = [];
+    const set = (d, i, s) => { const x = d.docs.p.text.split('\n'); x[x.findIndex((l) => l.startsWith(i))] = s; d.docs.p.text = x.join('\n'); };
+    for (let k = 4; k <= A.length; k++) { set(a, 'top', A.slice(0, k)); set(b, 'end', B.slice(0, k)); work.push(a.sync.sync(), b.sync.sync()); await new Promise((ok) => setTimeout(ok, 3)); }
+    await Promise.all(work); down = false; for (let i = 0; i < 3; i++) { await a.sync.sync(); await b.sync.sync(); }
+    assert.equal(a.docs.p.text, L(A, B)); assert.equal(b.docs.p.text, L(A, B));
+  } finally { globalThis.fetch = real; }
+});
 test('writes on Redis: one trip and few commands', { skip: !onRedis }, async () => {
   sub = 'person-9';
   const a = device({ p: page('one'), q: page('two', 'Q') });
