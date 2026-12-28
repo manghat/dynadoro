@@ -23,7 +23,7 @@ export function Ledger({ core, doc, ref, touch = isTouch(), ...rest }: LedgerPro
   useLayoutEffect(() => { c?.show(doc.id); c?.set(props); });
   useImperativeHandle(ref, () => ({
     focus: (w) => c?.focus(w), focusLine: (n, o) => c?.focusLine(n, o), reveal: (n, o) => c?.reveal(n, o), caretLine: () => c?.placedLine() ?? null, selectedText: () => c?.selectedText() ?? "",
-    mark: () => c?.mark() ?? null, restore: (m) => c?.restore(m), sees: (n) => c?.sees(n) ?? false, hasFocus: () => !!c?.view.hasFocus,
+    mark: () => c?.mark() ?? null, restore: (m) => c?.restore(m), sees: (n) => c?.sees(n) ?? false, hasFocus: () => !!c?.view.hasFocus, focusAsk: () => c?.focusAsk() ?? false,
   }), [c]);
   useSyncExternalStore(c?.subscribe ?? nothing, c?.getTick ?? zero);
   const s = c?.shot ?? null, keys = useKeyboard(!!s?.focused, !!s?.touch);
@@ -33,7 +33,7 @@ export function Ledger({ core, doc, ref, touch = isTouch(), ...rest }: LedgerPro
     const was = zoom.current; zoom.current = zoomed; if (was === zoomed || calm() || !page.current) return;
     page.current.animate([{ opacity: 0, transform: `translateX(${zoomed && (!was || zoomed.startsWith(was)) ? 10 : -10}px)` }, {}], { duration: 220, easing: "cubic-bezier(.2,.8,.2,1)" });
   }, [zoomed]);
-  useLayoutEffect(() => { c?.paintClock(); });
+  useLayoutEffect(() => { c?.paintClock(); c?.reachAsk(); });
   return <div className={`lg${s?.phone ? " phone" : ""}${s?.touch ? " touch" : ""}${s?.outlined ? " outlined" : ""}${rest.focusMode ? " focusing" : ""}${keys ? " writing" : ""}`}>
     <div ref={page} className="lg-page">
       <div className="lg-under" aria-hidden>{s && c && <Bands s={s} />}</div>
