@@ -8,7 +8,7 @@ import { Merge } from "@dynadoro/sync";
 import type { CaretMark, LedgerProps } from "../shell/ports";
 import { clipboard, keys } from "./commands";
 import { drawnCaret } from "./caret";
-import { lineColours, movingField, redraw, setSlots, slotField, slotId, type Slot } from "./decorate";
+import { lineColours, movingField, redraw, keepBreak, setSlots, slotField, slotId, type Slot } from "./decorate";
 import { external, hiddenAt, hiddenField, hiding, setHidden, structural, shownSpan, textStart } from "./hidden";
 import { tokenAt, type Token } from "./gestures";
 import { columns, diffText, leadOf } from "./text";
@@ -74,11 +74,11 @@ export class Controller {
     return EditorView.contentAttributes.of({ "aria-label": "Page", spellcheck: String(on), autocorrect: on ? "on" : "off", autocapitalize: on ? "sentences" : "off", translate: "no" });
   }
   private freshState() {
-    const d = this.doc;
+    const d = this.doc, slots = slotField(this);
     return EditorState.create({
       doc: d.text, selection: { anchor: 0 },
       extensions: [
-        hiding(() => this.touch), slotField(this), movingField, lineColours(this), drawnCaret(this), history({ newGroupDelay: 1500, minDepth: 500 }), this.attrs.of(this.content()),
+        hiding(() => this.touch), slots, keepBreak(slots), movingField, lineColours(this), drawnCaret(this), history({ newGroupDelay: 1500, minDepth: 500 }), this.attrs.of(this.content()),
         Prec.high(keymap.of(keys(this))), keymap.of([...historyKeymap, ...standardKeymap]), EditorView.lineWrapping, clipboard(this), placeholder(() => this.hint()),
         EditorView.scrollMargins.of(() => { const b = this.bars(); return { top: b.top + 12, bottom: b.bottom + 24 }; }),
         EditorView.domEventHandlers({
@@ -306,11 +306,15 @@ export class Controller {
         const l = doc.lineAt(b.from), n = l.number - 1; if (hiddenAt(h, l.from)) continue;
         spots.push({ line: n, ...box(n), x: Math.round(Math.max(0, columns(leadOf(l.text)) - h.pad) * col) });
       }
+      // This can be drawn again after the text has moved on, when these positions mean nothing to the view any more. Until
+      // the next measure, what was last known is near enough.
+      const known = new Map<number, number>(), low = spots.length ? spots[spots.length - 1].top + spots[spots.length - 1].height : 0;
+      const bottomOf = (n: number) => { if (view.state.doc === doc) { const b = box(n); known.set(n, b.top + b.height); } return known.get(n) ?? low; };
       const hidden = (n: number) => n >= doc.lines || !!hiddenAt(h, doc.line(n + 1).from);
       const now = Date.now(); for (const [k, t] of this.flashes) if (t < now) this.flashes.delete(k);
       return {
         page, spots, col, width: this.host.clientWidth, phone: this.phone, touch: this.touch, pad: h.pad, root: this.root, hidden,
-        outlined: L.some((l) => l.kids && l.type !== "code" && !hidden(l.line)), bottomOf: (n) => { const b = box(n); return b.top + b.height; },
+        outlined: L.some((l) => l.kids && l.type !== "code" && !hidden(l.line)), bottomOf,
         caret: view.hasFocus ? doc.lineAt(state.selection.main.head).number - 1 : -1, focused: view.hasFocus, empty: span.from > span.to, blank: doc.length === 0,
         slots: new Map(this.slotEls), tray: this.tray, flash: new Map(this.flashes), hang: this.hanging(),
       };

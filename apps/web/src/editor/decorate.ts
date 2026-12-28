@@ -2,7 +2,7 @@
 // Every character stays in the document; nothing here changes the text.
 import type { Kind, Line, Token } from "@dynadoro/core";
 import type { Range as RangeOf } from "@codemirror/state";
-import { StateEffect, StateField } from "@codemirror/state";
+import { StateEffect, StateField, Transaction } from "@codemirror/state";
 import { Decoration, EditorView, ViewPlugin, WidgetType, type DecorationSet, type ViewUpdate } from "@codemirror/view";
 import type { Controller } from "./controller";
 import { hiddenAt, hiddenField } from "./hidden";
@@ -98,4 +98,17 @@ export const slotField = (ctrl: Controller) => StateField.define<DecorationSet>(
     return tr.docChanged ? v.map(tr.changes) : v;
   },
   provide: (f) => EditorView.decorations.from(f),
+});
+/**
+ * CodeMirror (6.44.5) reads what was typed back from the page, and when a line has a slot under it, it misses the line
+ * break after the slot: a letter typed at the end of the line would join the next line onto it. The break is put back.
+ */
+export const keepBreak = (field: StateField<DecorationSet>) => EditorView.inputHandler.of((view, from, to, text, insert) => {
+  const { state } = view, end = to - 1;
+  // Only a break nobody asked to lose: past the selection, and not a plain delete of the break itself.
+  if (end < from || state.sliceDoc(end, to) !== "\n" || state.selection.main.to > end || text.endsWith("\n") || (!text && from === end)) return false;
+  let slot = false; state.field(field).between(end, end, () => { slot = true; return false; }); if (!slot) return false;
+  const tr = insert(), most = from + text.length, { anchor, head } = tr.newSelection.main;
+  view.dispatch({ changes: { from, to: end, insert: text }, selection: { anchor: Math.min(anchor, most), head: Math.min(head, most) }, scrollIntoView: true, userEvent: tr.annotation(Transaction.userEvent) ?? "input.type" });
+  return true;
 });
