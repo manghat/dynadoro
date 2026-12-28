@@ -12,7 +12,9 @@ export interface Note { id: number; text: string; action?: { label: string; run(
 export interface Win { id: number; kind: "step" | "branch" | "project" | "plan"; title?: string; docId: string; nth?: number }
 interface Around {
   sheet: null | "pages" | "run" | "page";
-  palette: boolean; keys: boolean;
+  palette: boolean; keys: boolean; menu: null | "share" | "more" | "view";
+  /** Typed for the palette before its code was here. */
+  early: string;
   /** Find on this page: the words, and which match is the current one. */
   find: { q: string; i: number } | null;
   /** A line being planned for a list, and where its menu hangs. */
@@ -37,7 +39,7 @@ export function createShell(platform: Platform, Ledger: ComponentType<LedgerProp
   addEventListener("popstate", () => { if (now.key && window.history.state == null) { const key = Math.random().toString(36).slice(2, 10); window.history.replaceState({ key, __TSR_key: key, __TSR_index: now.index + 1 }, ""); } });
   const history = createHashHistory();
   window.history.scrollRestoration = "manual"; // settle() does it, once the page is drawn
-  const ui = createStore<Around>({ sheet: null, palette: false, keys: false, find: null, planFor: null, notes: [], win: null, runSeen: true, askSeen: false, mini: null, places: 0 });
+  const ui = createStore<Around>({ sheet: null, palette: false, keys: false, menu: null, early: "", find: null, planFor: null, notes: [], win: null, runSeen: true, askSeen: false, mini: null, places: 0 });
   const ledger: { current: LedgerHandle | null } = { current: null };
   let router: AnyRouter, seq = 0;
   closeOnBack(ui, history);
@@ -83,7 +85,7 @@ export function createShell(platform: Platform, Ledger: ComponentType<LedgerProp
     if (was?.focused && was.mark != null) requestAnimationFrame(() => { ledger.current?.restore(was.mark); scrollBack(was.y); });
   }
   const go = (to: string, o: { params?: object; search?: object; replace?: boolean; keep?: boolean } = {}) => {
-    if (o.keep) keepScroll = true;
+    if (o.keep) keepScroll = true; else ui.set({ menu: null });
     return router.navigate({ to, params: o.params, search: o.search ?? {}, replace: o.replace } as never);
   };
   function openPage(docId: string, o: { at?: LineKey | null; tag?: string; line?: number; col?: number; glow?: boolean; caret?: boolean; ask?: boolean; replace?: boolean; keep?: boolean } = {}) {
@@ -108,7 +110,9 @@ export function createShell(platform: Platform, Ledger: ComponentType<LedgerProp
     const back = names.get(now.index - 1);
     if (back && (back.k !== "page" || core.doc(back.id))) history.back(); else openPage(core.state.current, { replace: true });
   }
-  const can = (dir: -1 | 1) => { const p = names.get(now.index + dir); return p ? placeName(core, p) || null : null; };
+  /** The nearest place that way. A deleted page drops out: it's stepped over. */
+  function near(dir: -1 | 1) { for (let n = dir; names.has(now.index + n); n += dir) { const name = placeName(core, names.get(now.index + n)!); if (name) return { name, n }; } return null; }
+  const can = (dir: -1 | 1) => near(dir)?.name ?? null, step = (dir: -1 | 1) => { const to = near(dir); if (to) window.history.go(to.n); };
 
   // ─── Saying things ───
   function say(text: string, action?: Note["action"], ms = action ? 8000 : 3200) {
@@ -139,19 +143,18 @@ export function createShell(platform: Platform, Ledger: ComponentType<LedgerProp
     if (r.docId) { openPage(r.docId, { replace }); if (!name) requestAnimationFrame(() => document.querySelector<HTMLInputElement>("[data-page-name]")?.focus()); }
   }
   /** The page on screen isn't there any more. Said only when it went without you: deleted on another device, or in another tab. */
-  let deleting = "";
+  const deleted = new Set<string>();
   function lost(docId: string, name: string | null) {
-    if (deleting === docId) return;
     openPage(core.state.current, { replace: true });
-    if (name) say(`${name} was deleted somewhere else`, undefined, 6000);
+    if (name && !deleted.has(docId)) say(`${name} was deleted somewhere else`, undefined, 6000);
   }
   function deletePage(docId: string) {
     const d = core.doc(docId); if (!d) return;
-    deleting = docId; const r = core.dispatch({ do: "delete", docId });
-    if (!r.ok) deleting = "";
+    deleted.add(docId); const r = core.dispatch({ do: "delete", docId });
+    if (!r.ok) deleted.delete(docId);
     if (!r.ok) return void told(r, { do: "delete", docId });
     openPage(core.state.current, { replace: true });
-    say(`${pageName(d)} deleted`, { label: "Undo", run: () => { deleting = ""; const u = core.dispatch({ do: "undelete" }); openPage(u.docId ?? docId); } }, 9000);
+    say(`${pageName(d)} deleted`, { label: "Undo", run: () => { deleted.delete(docId); const u = core.dispatch({ do: "undelete" }); openPage(u.docId ?? docId); } }, 9000);
   }
   /** The core asks before it cuts a block short; asking again within a moment goes through. */
   function end() { const r = run({ do: "end" }); if (r.ok) ui.set({ sheet: null }); return r; }
@@ -181,7 +184,7 @@ export function createShell(platform: Platform, Ledger: ComponentType<LedgerProp
   return {
     platform, core, Ledger, ledger, ui, history,
     use(r: AnyRouter) { router = r; now.key = ""; r.subscribe("onBeforeNavigate", leave); r.subscribe("onResolved", arrive); },
-    place, settle, openPage, closePlace, can, back: () => can(-1) && history.back(), forward: () => can(1) && history.forward(),
+    place, settle, openPage, closePlace, can, back: () => step(-1), forward: () => step(1),
     openTag: (tag: string) => { ui.set({ sheet: null, palette: false, find: null }); go("/tag/$", { params: { _splat: tag } }); },
     openSearch, openSettings, go,
     say, hush, run, told, page, start, goToRun, goToAsk, newPage, deletePage, lost, zoomCame, end, openFind, closeFind,
