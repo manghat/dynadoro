@@ -494,6 +494,26 @@ for (const via of ['live link', 'account']) for (const lost of [1, 2]) {
   });
 }
 
+for (const via of ['live link', 'account']) test(`${via}, an answer lost and someone else writing on top: what you deleted stays deleted`, async () => {
+  sub = `lost-under-${via}`;
+  const a = device({ p: page(START) }), b = device(); let id = 'p';
+  if (via === 'account') { await signIn(a); const key = a.sync.recoveryKey(); await signIn(b); await b.sync.enterKey(key); }
+  else id = await b.sync.join((await a.sync.share('p')).split('#p=')[1]);
+  await a.sync.sync(); await b.sync.sync();
+  a.lose = 1; a.docs.p.text = L('Write - 15', 'Read - 5', 'Call'); await a.sync.sync(); assert.equal(a.sync.status().error, 'offline');
+  for (const x of ['from b', 'more from b']) { await b.sync.sync(); b.docs[id].text = L(x, b.docs[id].text); await b.sync.sync(); }
+  a.sync.reload(); a.docs.p.text = L('Write - 25', 'Read - 5');
+  for (let i = 0; i < 2; i++) { await a.sync.sync(); await b.sync.sync(); }
+  assert.equal(a.docs.p.text, L('more from b', 'from b', 'Write - 25', 'Read - 5')); assert.equal(b.docs[id].text, a.docs.p.text);
+  assert.deepEqual(JSON.parse(a.saved).sent, {});
+});
+test('answers that never come: what’s kept to recognise them stays small', async () => {
+  const a = device({ p: page('x') }); await a.sync.share('p'); a.lose = 99;
+  for (let i = 0; i < 12; i++) { a.docs.p.text = `${i} `.padEnd(150000, 'long words '); await a.sync.sync(); }
+  const { sent } = JSON.parse(a.saved), all = Object.values(sent)[0];
+  assert.ok(all.length <= 8 && all.at(-1).v, 'the newest is kept'); assert.ok(JSON.stringify(sent).length < 4e5);
+});
+
 // ─── Joining an account with a timer on one side or both ───
 const going = (docId, n, phase = 'running') => ({ docId, phase, segStart: n });
 const HERE = { p: page('Mine - 20', 'Mine') }, THERE = { q: page('Theirs - 20', 'Theirs') };
@@ -581,6 +601,7 @@ test('a link ended while a request to it hangs doesn’t come back', async () =>
   const st = JSON.parse(a.saved); assert.deepEqual([st.links, st.rooms], [{}, {}]); assert.equal(a.sync.status().error, '');
 });
 test('answers that come late, in any order: nothing is lost or doubled (random edits)', async () => {
+  ahead += 3601e3; // links can only be made so often in an hour
   for (let run = 0; run < 12; run++) {
     ahead += 61e3; Date.now = () => realNow() + ahead; sub = `late-${run}`;
     let seed = 101 + run * 7919; const rnd = (n) => (seed = (seed * 16807) % 2147483647) % n;
@@ -597,6 +618,43 @@ test('answers that come late, in any order: nothing is lost or doubled (random e
       for (let k = 4; k <= A.length; k++) { for (const pg of ['p', 'r']) { set(a, pg, 'top', A.slice(0, k)); set(b, pg, 'end', B.slice(0, k)); } work.push(a.sync.sync(), b.sync.sync()); await new Promise((ok) => setTimeout(ok, rnd(40))); }
       await Promise.all(work); slow = false; for (let i = 0; i < 3; i++) { await a.sync.sync(); await b.sync.sync(); }
       for (const pg of ['p', 'r']) { assert.equal(a.docs[pg].text, L(A, B), `run ${run}, page ${pg}`); assert.equal(b.docs[pg].text, L(A, B), `run ${run}, page ${pg}`); }
+    } finally { globalThis.fetch = real; }
+  }
+});
+// ─── Ending a link while people write on its page ───
+test('a link ended while the account is behind: a line deleted through the link doesn’t come back', async () => {
+  ahead += 3601e3; Date.now = () => realNow() + ahead; sub = 'end-behind';
+  const a = device({ p: page(L('top', 'end')) }), b = device();
+  await signIn(a); await signIn(b); await b.sync.enterKey(a.sync.recoveryKey()); await a.sync.share('p'); await a.sync.sync(); await b.sync.sync();
+  const noAccount = (u) => { if (u.includes('/api/vault')) throw new TypeError('down'); return false; }; a.hang = b.hang = noAccount;
+  a.docs.p.text = L('top', 'half a', 'end'); await a.sync.sync(); await b.sync.sync(); assert.equal(b.docs.p.text, a.docs.p.text);
+  a.docs.p.text = L('top', 'new line - 5', 'end'); await a.sync.sync(); // b hasn't seen this when the link ends
+  a.hang = b.hang = null; await a.sync.stop('p'); await a.sync.sync();
+  b.docs.p.text = L('top', 'half a', 'end', 'from b'); b.sync.reload();
+  for (let i = 0; i < 2; i++) { await b.sync.sync(); await a.sync.sync(); }
+  assert.equal(b.docs.p.text, L('top', 'new line - 5', 'end', 'from b')); assert.equal(a.docs.p.text, b.docs.p.text);
+  const st = JSON.parse(b.saved); assert.deepEqual([st.links, st.rooms, st.left], [{}, {}, {}]);
+  const v = st.version; await a.sync.sync(); await b.sync.sync(); assert.equal(JSON.parse(b.saved).version, v, 'and they’re done');
+});
+test('a link ended while three devices type: nothing is lost, doubled or brought back (random edits)', async () => {
+  for (let run = 0; run < 12; run++) {
+    ahead += 301e3; Date.now = () => realNow() + ahead; sub = `end-${run}`;
+    let seed = 41 + run * 7919; const rnd = (n) => (seed = (seed * 16807) % 2147483647) % n, pause = (n) => new Promise((ok) => setTimeout(ok, rnd(n)));
+    const names = ['one', 'two', 'three'], a = device({ p: page(L(...names)) }), all = [a, device(), device()];
+    await signIn(a); for (const d of all.slice(1)) { await signIn(d); await d.sync.enterKey(a.sync.recoveryKey()); }
+    await a.sync.share('p'); for (let i = 0; i < 2; i++) for (const d of all) await d.sync.sync();
+    const real = globalThis.fetch; let slow = true;
+    globalThis.fetch = async (u, o) => { if (slow) await pause(6); const res = await real(u, o); if (slow) await pause(6); return res; };
+    try {
+      const type = async (d, i) => {
+        const put = async (from, to) => { const x = d.docs.p.text.split('\n'), at = x.indexOf(from); assert.ok(at >= 0, `run ${run}: “${from}” went from under the person typing it`); x.splice(at, 1, ...to); d.docs.p.text = x.join('\n'); if (!rnd(3)) d.sync.sync(); await pause(5); };
+        const write = async (word) => { await put(names[i], [names[i], word[0]]); for (let k = 1; k < word.length; k++) await put(word.slice(0, k), [word.slice(0, k + 1)]); };
+        const tmp = ['zulu', 'yankee', 'xray'][i], add = ['alpha - 5', 'bravo - 7', 'gamma - 9'][i];
+        await write(tmp); await put(tmp, []); await write(add);
+      };
+      await Promise.all([...all.map(type), pause(90).then(() => a.sync.stop('p'))]);
+      slow = false; for (let i = 0; i < 3; i++) for (const d of all) await d.sync.sync();
+      for (const d of all) assert.equal(d.docs.p.text, L('one', 'alpha - 5', 'two', 'bravo - 7', 'three', 'gamma - 9'), `run ${run}`);
     } finally { globalThis.fetch = real; }
   }
 });

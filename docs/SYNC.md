@@ -43,7 +43,14 @@ Proposed, for the owner to confirm:
 A link holds a room ID and a key after the `#`. It shares one page (text and ticks), never settings or the timer. Needs: stop sharing, expiry, size and rate limits. Anyone with the link can edit. The current "copy" link stays.
 
 ## When an answer is lost
-A write can land while its answer doesn't come back. The client notes the first 16 characters of each write before sending it (`sent` in its own state; they're random, so they name that write). If the server's copy starts with one of them, it's this device's own, and so what was last agreed. Without that, its own words would be merged as someone else's: a changed number would leave two lines, and a deleted line would come back. Not covered: another device writing before this one has looked again. Tests: "answer lost" in `tests/sync.test.mjs`.
+A write can land while its answer doesn't come back. The client notes each write before sending it (`sent` in its own state): the first 16 characters, which are random and so name that write, and the words. What's stored also carries `past`, the names (8 characters each) of the last 40 writes it was built on. So a device finds its own write even when others have written on top, and what it said then is what was last agreed. Without that, its own words would be merged as someone else's: a changed number would leave two lines, and a deleted line would come back.
+
+At most the last 8 writes and 300,000 characters of their words are kept, until the next round that works. Versions up to 2.9.2 drop `past`, so an older device writing on top hides the write, as before. Tests: "answer lost" in `tests/sync.test.mjs`.
+
+## When a link ends
+The page goes back to merging through the account, whose words for it may be older or newer than what each device last had from the link. So the account notes which version of the link its words have (`rooms` in the vault: `{ r, v }`, plus the link's words once the page's own have moved on), and each device keeps the link's last version it had (`left` in its own state) until it's in the account. The older of the two is where both started from (`startedFrom` in `web/sync/client.js`). A device that hears of the ending through the account does the same. A send still on its way is waited for, up to 1.5 seconds, as it may have landed.
+
+The notes alone never cause a write, because versions up to 2.9.2 drop them. If one of those is in use when a link ends, lines can still double or go missing. Tests: "a link ended" in `tests/sync.test.mjs`.
 
 ## When a server hangs
 The account and each live link go at their own pace (`go` in `web/sync/client.js`), so a request that gets no answer holds up only its own; it's given up on after 25 seconds. Links go first where they're quick: the account waits for them up to 1.5 seconds, because what it carries for a shared page is what the link last agreed on. After that it goes ahead with the link's last agreed words, and goes round once more when the link answers. `sync()` resolves when nothing is on its way; calling it meanwhile joins the round. Tests: "hangs" and "late" in `tests/sync.test.mjs`.

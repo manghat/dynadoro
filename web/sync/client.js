@@ -85,14 +85,31 @@
   const shared = (p) => ({ kind: p.kind, name: p.name, text: p.text });
 
   function createSync({ host, storage, fetch: f, server }) {
-    const blank = () => ({ device: b64(random(9)), server: null, account: null, base: null, version: 0, links: {}, rooms: {}, sent: {}, archive: {}, runAt: 0, ringer: null, verifier: null });
+    const blank = () => ({ device: b64(random(9)), server: null, account: null, base: null, version: 0, links: {}, rooms: {}, sent: {}, past: {}, left: {}, archive: {}, runAt: 0, ringer: null, verifier: null });
     const load = () => { try { return { ...blank(), ...JSON.parse(storage.get() || '{}') }; } catch (e) { return blank(); } };
     let st = load(), status = { at: 0, error: '' };
     const keep = () => storage.set(JSON.stringify(st));
-    // A write can land while its answer is lost. Each one starts with a random 16 characters, noted before it's sent, so
-    // what comes back can be told from someone else's: if it's ours, it's what was last agreed.
-    const sending = (k, data) => { st.sent[k] = [...(st.sent[k] || []).slice(-7), data.slice(0, 16)]; keep(); return data; };
-    const isOurs = (k, data) => !!data && (st.sent[k] || []).includes(data.slice(0, 16));
+    // A write can land while its answer is lost. Each one starts with 16 random characters, its name, noted with its
+    // words before it's sent. What's stored also names the writes it was built on (`past`), so this device finds its own
+    // there even when others have written on top. What it said then is what was last agreed.
+    const PAST = 40, BIG = 3e5; // the newest words, BIG characters at most: this state has to fit in the browser's storage
+    const sending = (k, data, value) => {
+      let room = BIG;
+      st.sent[k] = [{ n: data.slice(0, 16), v: copy(value) }, ...(st.sent[k] || []).slice(-7).reverse()]
+        .map((x) => (x.v && (room -= JSON.stringify(x.v).length) < 0 ? { n: x.n } : x)).reverse();
+      keep(); return data;
+    };
+    const after = (past, data) => [...past, data.slice(0, 8)].slice(-PAST);
+    const pastOf = (v) => (v && Array.isArray(v.past) ? v.past.filter((x) => typeof x === 'string' && x.length === 8).slice(-PAST) : []);
+    function agreed(k, data, theirs, past) {
+      if (!data) return null;
+      for (const x of [...(st.sent[k] || [])].reverse()) {
+        const n = typeof x === 'string' ? x : x.n; // 2.9.2 noted only the name
+        if (data.startsWith(n)) return theirs;
+        if (x.v && past.includes(n.slice(0, 8))) return x.v;
+      }
+      return null;
+    }
     const serverURL = () => st.server || server;
 
     async function call(base, method, path, body, token) {
@@ -149,20 +166,71 @@
     // The account has this device's words for these pages now.
     function told(v, linked) { for (const id of linked) { const room = st.rooms[id], p = v.pages[id]; if (room && p && p.text === room.base.text && p.name === room.base.name) { room.mine = false; room.copy = p.text; } } }
 
+    // When a link ends, the page goes back to merging through the account, whose words for it may be older or newer than
+    // what the link last had here. So the account notes which version of the link its words have (`rooms`: { r, v }, with
+    // the link's words beside it once the page's own have moved on), and a device keeps its own last version in `left`.
+    // The older of the two is where both started from.
+    function leave(id) {
+      const l = st.links[id], room = st.rooms[id], v = room && (room.version || room.at);
+      if (l && v && room.base && st.account) st.left[id] = { r: l.r, v, text: room.base.text, name: room.base.name };
+      delete st.links[id]; delete st.rooms[id];
+    }
+    const words = (x) => ({ text: x.text, name: x.name });
+    const noted = (v, id) => { const n = v && v.rooms && v.rooms[id], p = v && v.pages[id]; return n && p ? { ...words(p), ...n } : null; };
+    function startedFrom(base, theirs) {
+      if (!base || !theirs) return base;
+      const pages = { ...base.pages };
+      for (const [id, l] of Object.entries(st.left)) {
+        const n = noted(theirs, id);
+        if (!n || n.r !== l.r) continue;
+        let from = n.v < l.v ? n : l;
+        // What the account last had is in the page here too (`met`), so both started from that and the link's words.
+        const m = l.met && noted(base, id);
+        if (m && m.r === l.r) from = m.v < from.v ? M.mergePage(m, words(base.pages[id]), words(from)) : base.pages[id];
+        pages[id] = { ...pages[id], ...words(from) };
+      }
+      return { ...base, pages };
+    }
+    // The newest version of its link that each page has the words of.
+    function notes(merged, theirs, linked) {
+      const out = {};
+      for (const [id, p] of Object.entries(merged.pages)) {
+        const t = theirs && theirs.pages[id], room = st.rooms[id], l = st.left[id];
+        let n = noted(theirs, id);
+        if (linked.includes(id) && room && st.links[id]) { if (!t || !M.same(words(t), words(p))) n = room.version ? { r: st.links[id].r, v: room.version, ...words(room.base) } : null; }
+        else if (l && !(n && n.r === l.r && n.v >= l.v)) n = l;
+        if (n) out[id] = { r: n.r, v: n.v, ...(M.same(words(n), words(p)) ? {} : words(n)) };
+      }
+      return Object.keys(out).length ? out : undefined;
+    }
+    // The notes alone are no reason to write: versions up to 2.9.2 drop them, and the two would go on for ever.
+    const sameVault = (a, b) => M.same({ ...a, rooms: null }, { ...b, rooms: null });
+
     async function syncAccount() {
       const a = st.account; if (!a || !a.key) return;
       let linked = linkedHere();
       for (let tries = 0; tries < 5; tries++) {
         // Something to send: send it straight away. The server refuses it if anyone wrote since, and then we look.
-        const direct = !tries && !!st.base && st.version > 0 && !host.busy() && !M.same(linkWords(copy(snapshot()), st.base, st.base, linked), st.base);
+        const direct = !tries && !!st.base && st.version > 0 && !host.busy() && !sameVault(linkWords(copy(snapshot()), st.base, st.base, linked), st.base);
         const got = direct ? { version: st.version } : await call(a.server, 'GET', `/api/vault?v=${st.version}`, null, a.token);
         const theirs = got.data ? await open(a.key, got.data) : got.version && got.version === st.version ? st.base : null;
+        const past = got.data ? after(pastOf(theirs), got.data) : st.past[a.id] || [];
+        if (got.data) delete theirs.past;
         if (st.account !== a) return; // signed out while waiting
         if (host.busy()) return;
+        const lastAgreed = agreed(a.id, got.data, theirs, past); if (lastAgreed) st.base = lastAgreed;
+        // Ended on another of this account's devices: here too, before its words are merged.
+        const was = (st.base && st.base.links) || {}, now = (theirs && theirs.links) || {};
+        if (theirs) for (const id of linkedHere()) if (was[id] && M.same(was[id], st.links[id]) && (!now[id] || now[id].r !== was[id].r)) leave(id);
+        // A send to an ended link may still be on its way. Whether it landed says which version this device had last.
+        if (Object.keys(st.left).some((id) => !st.left[id].met && late().some(([k]) => k === id))) {
+          keep(); await lateLinks();
+          if (st.account !== a || host.busy()) return;
+        }
         linked = linked.filter((id) => st.links[id] && st.rooms[id]); // one may have ended meanwhile
-        if (isOurs(a.id, got.data)) st.base = theirs;
+        const leaving = Object.keys(st.left);
         const mine = copy(snapshot());
-        let local = linkWords(mine, st.base, theirs, linked), base = st.base;
+        let local = linkWords(mine, st.base, theirs, linked), base = startedFrom(st.base, theirs);
         // Every page this device knew about is gone at once: that's lost storage, not a decision. Join afresh.
         const known = base ? Object.keys(base.pages || {}) : [];
         if (known.length > 1 && !known.some((id) => mine.pages[id])) base = null;
@@ -170,25 +238,29 @@
         const merged = M.mergeVault(base, local, theirs);
         // `local` has the words to keep for these pages; they aren't merged again.
         for (const id of linked) if (merged.pages[id] && local.pages[id]) merged.pages[id] = { ...merged.pages[id], text: local.pages[id].text, name: local.pages[id].name };
+        const rooms = notes(merged, theirs, linked); if (rooms) merged.rooms = rooms;
         // A link that arrived through the account: the page came with it, so that's where this device starts from.
-        for (const id of Object.keys(merged.links || {})) if (!st.links[id] && !st.rooms[id] && theirs && theirs.pages[id]) st.rooms[id] = { base: shared(theirs.pages[id]), version: 0, mine: false, copy: theirs.pages[id].text };
+        for (const id of Object.keys(merged.links || {})) if (!st.links[id] && !st.rooms[id] && theirs && theirs.pages[id]) st.rooms[id] = { base: shared(theirs.pages[id]), version: 0, at: (noted(theirs, id) || {}).v, mine: false, copy: theirs.pages[id].text };
         st.links = copy(merged.links || {}); // a copy: the base must not move when a link is added or removed
         // What's on screen stays as it is where the link decides.
         const show = { ...merged, pages: { ...merged.pages } };
         for (const id of linked) if (show.pages[id] && mine.pages[id]) show.pages[id] = { ...show.pages[id], text: mine.pages[id].text, name: mine.pages[id].name };
-        if (!M.same(withoutLinks(show), withoutLinks(mine))) {
+        if (!sameVault(withoutLinks(show), withoutLinks(mine))) {
           host.apply(show, mine);
           st.runAt = merged.run ? merged.run.at : st.runAt; st.ringer = merged.run ? merged.run.by : st.ringer;
         }
-        if (theirs && M.same(merged, theirs)) { st.base = theirs; st.version = got.version; delete st.sent[a.id]; told(merged, linked); keep(); return; }
+        const settled = () => { for (const id of leaving) delete st.left[id]; };
+        if (theirs && sameVault(merged, theirs)) { settled(); st.base = theirs; st.version = got.version; st.past[a.id] = past; delete st.sent[a.id]; told(merged, linked); keep(); return; }
         // Theirs is in the app now, so it's what the next round starts from, even if this write is refused. Otherwise
         // their words would look like ours next time, and come back beside their newer ones.
-        if (theirs) { st.base = theirs; st.version = got.version; if (got.data) delete st.sent[a.id]; keep(); }
+        if (theirs) { for (const id of leaving) if (st.left[id]) st.left[id].met = true; st.base = theirs; st.version = got.version; st.past[a.id] = past; if (got.data) delete st.sent[a.id]; keep(); }
+        const data = await seal(a.key, { ...merged, past });
+        if (st.account !== a) return;
         let put;
-        try { put = await call(a.server, 'PUT', '/api/vault', { data: sending(a.id, await seal(a.key, merged)), version: got.version || 0 }, a.token); }
+        try { put = await call(a.server, 'PUT', '/api/vault', { data: sending(a.id, data, merged), version: got.version || 0 }, a.token); }
         catch (e) { if (direct && e.status === 404) { keep(); continue; } throw e; }
         if (st.account !== a) return;
-        if (put.status !== 409) { st.base = copy(merged); st.version = put.version; delete st.sent[a.id]; told(merged, linked); keep(); return; }
+        if (put.status !== 409) { settled(); st.base = copy(merged); st.version = put.version; st.past[a.id] = after(past, data); delete st.sent[a.id]; told(merged, linked); keep(); return; }
         keep(); // someone else wrote first: go round again
       }
     }
@@ -200,7 +272,7 @@
       if (!host.page(id)) {
         if (link.o) { try { await call(link.s, 'DELETE', `/api/rooms/${link.r}`, null, link.o); } catch (e) { if (e.status !== 404) return; } }
         if (ended()) return;
-        delete st.links[id]; delete st.rooms[id]; keep(); return;
+        leave(id); delete st.left[id]; keep(); return;
       }
       for (let tries = 0; tries < 5; tries++) {
         const room = st.rooms[id] || { base: null, version: 0 };
@@ -210,23 +282,30 @@
         catch (e) {
           if (ended()) return;
           if (e.status !== 404) throw e;
-          delete st.links[id]; delete st.rooms[id]; keep(); host.note('That live link has ended. Your copy of the page stays.'); host.changed(); return;
+          leave(id); keep(); host.note('That live link has ended. Your copy of the page stays.'); host.changed(); return;
         }
-        const theirs = got.data ? cleanPage(await open(link.k, got.data), room.base && room.base.kind) : room.base;
+        const read = got.data ? await open(link.k, got.data) : null;
+        const theirs = read ? cleanPage(read, room.base && room.base.kind) : room.base, past = read ? after(pastOf(read), got.data) : st.past[link.r] || [];
         if (host.busy() || ended()) return;
         const page = host.page(id); if (!page || !theirs) return;
-        const ours = isOurs(link.r, got.data), mine = shared(page), merged = M.mergePage((ours ? theirs : room.base) || undefined, mine, theirs);
+        const known = agreed(link.r, got.data, theirs, past), mine = shared(page), merged = M.mergePage(known || room.base || undefined, mine, theirs);
         merged.kind = mine.kind;
         if (!M.same(merged, mine)) host.applyPage(id, merged);
-        const said = { mine: ours || room.mine, copy: room.copy }; if (got.data) delete st.sent[link.r]; // what linkWords goes by
+        const said = { mine: !!known || room.mine, copy: room.copy }; if (got.data) delete st.sent[link.r]; st.past[link.r] = past; // what linkWords goes by
         if (M.same(merged, theirs)) { st.rooms[id] = { base: theirs, version: got.version, ...said }; keep(); return; }
         st.rooms[id] = { base: theirs, version: got.version, ...said }; keep(); // as in syncAccount: theirs is in the page now
-        let put;
-        try { put = await call(link.s, 'PUT', `/api/rooms/${link.r}`, { data: sending(link.r, await seal(link.k, merged)), version: got.version }); }
-        catch (e) { if (ended()) return; if (direct && e.status === 404) continue; throw e; } // looking says properly that it has ended
+        const data = await seal(link.k, { ...merged, past });
         if (ended()) return;
+        let put;
+        try { put = await call(link.s, 'PUT', `/api/rooms/${link.r}`, { data: sending(link.r, data, merged), version: got.version }); }
+        catch (e) { if (ended()) return; if (direct && e.status === 404) continue; throw e; } // looking says properly that it has ended
+        if (ended()) { // it got there first: the others may have these words from the link
+          const l = st.left[id];
+          if (l && !l.met && l.r === link.r && put.status !== 409 && put.version > l.v) { Object.assign(l, words(merged), { v: put.version }); keep(); }
+          return;
+        }
         // What the account has been told may have changed meanwhile, so `copy` is read now.
-        if (put.status !== 409) { st.rooms[id] = { ...st.rooms[id], base: merged, version: put.version, mine: true }; delete st.sent[link.r]; keep(); return; }
+        if (put.status !== 409) { st.rooms[id] = { ...st.rooms[id], base: merged, version: put.version, mine: true }; st.past[link.r] = after(past, data); delete st.sent[link.r]; keep(); return; }
       }
     }
 
@@ -258,9 +337,12 @@
     }
     const goLinks = (ids) => ids.forEach((id) => go(id, () => syncRoom(id)));
     const late = () => [...lanes].filter(([k, l]) => k !== 'account' && l.turn && Date.now() - l.since < GRACE);
-    async function accountTurn() {
+    async function lateLinks() {
       const left = Math.max(0, ...late().map(([, l]) => l.since + GRACE - Date.now()));
       if (left) { let t; await Promise.race([Promise.all(late().map(([, l]) => l.turn)), new Promise((ok) => { t = setTimeout(ok, left); })]); clearTimeout(t); }
+    }
+    async function accountTurn() {
+      await lateLinks();
       owed.clear(); if (!lanes.get('account').again) lanes.forEach((l, k) => { if (k !== 'account' && l.turn) owed.add(k); });
       const a = st.account, before = Object.keys(st.links);
       try { await syncAccount(); }
@@ -285,7 +367,7 @@
         const s = cleanServer(serverURL()), page = shared(host.page(id)), k = b64(random(32));
         const made = await call(s, 'POST', '/api/rooms', { data: await seal(k, page) });
         st.links[id] = { s, r: made.id, k, o: made.owner };
-        st.rooms[id] = { base: page, version: made.version, mine: true };
+        st.rooms[id] = { base: page, version: made.version, mine: true }; delete st.left[id];
         keep(); host.changed();
       }
       const l = st.links[id];
@@ -306,7 +388,7 @@
     async function stop(id) {
       const l = st.links[id]; if (!l) return;
       if (l.o) { try { await call(l.s, 'DELETE', `/api/rooms/${l.r}`, null, l.o); } catch (e) { if (e.status !== 404) throw e; } }
-      delete st.links[id]; delete st.rooms[id]; keep(); host.changed(); sync();
+      leave(id); keep(); host.changed(); sync();
     }
 
     // ─── Accounts ───
