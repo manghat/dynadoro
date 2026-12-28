@@ -1,0 +1,240 @@
+// Everything under the app: `createPlatform()` finds or moves in the pages, makes the core and keeps it saved, synced,
+// on time and heard. The shell gets it through src/shell/ports.ts and never sees the parts.
+import { createCore, migrate, type Core } from "@dynadoro/core";
+import { createKeeper, finishLeft } from "@/state/keeper";
+import { live, type LiveValue } from "@/state/live";
+import { moveIn, unpack } from "@/state/movein";
+import { pack } from "@/state/pack";
+import { memoryStore, openStore, type Store, type Stored } from "@/state/store";
+import { createTabs } from "@/state/tabs";
+import type { Offer, Platform, PlatformStatus, SettingsSection, ShellHost } from "@/shell/ports";
+import { createClock, type Clock } from "./clock";
+import { createDevice, type Device } from "./device";
+import { exportPages, importFiles } from "./files";
+import { firstVisit, isSample } from "./first";
+import { cleanText, copyText, packPage, SHARE_AT, unpackPage } from "./links";
+import { createSound, type Sound } from "./sound";
+import { createSyncControl, type SyncControl } from "./sync";
+import { soon } from "./ui/soon";
+import { createUpdates, type Updates } from "./update";
+
+/** The parts, for the platform's own components. */
+export interface Inside {
+  core: Core; sync: SyncControl; device: Device; updates: Updates;
+  /** A sign-in that came back to the wrong place: its one-time code, to carry over by hand. */
+  stray: LiveValue<string | null>;
+  say(text: string, action?: { label: string; run(): void }, ms?: number): void;
+  signIn(): Promise<void>; finishSignIn(code: string): Promise<boolean>;
+}
+/** `window.DynadoroTest`, only with ?test in the address. */
+export interface TestHook {
+  /** `core.replace(change, "sync")` is a change from another device. */
+  core: Core;
+  /** Everything so far is on disk, so a reload brings it back. */
+  flush(): Promise<void>;
+  /** Show this state (a full disk, sync locked, an offer) until the next call; {} goes back to the truth. */
+  status(p: Partial<PlatformStatus>): void;
+}
+type Said = Parameters<ShellHost["say"]>;
+const DAY = 864e5;
+
+export async function createPlatform(): Promise<Platform & { inside: Inside; stop(): void }> {
+  // ─── The shell, once it's there; until then what's said waits ───
+  let shell: ShellHost | null = null, waiting: ((s: ShellHost) => void)[] = [];
+  const tell = (fn: (s: ShellHost) => void) => { if (shell) fn(shell); else waiting.push(fn); };
+  const say = (...a: Said) => tell((s) => s.say(...a));
+
+  // ─── Pages ───
+  let store: Store, memory = false, stored: Stored | null = null, tabId = "";
+  const old = (() => { try { return window.localStorage; } catch { return null; } })();
+  const fromOld = async () => { const a = await moveIn(store, old, migrate, tabId); stored = a.stored; };
+  const parted: { onLead(): Promise<void>; onLed(): void; onFollow(): void; onSaved(rev: number): void } = { onLead: async () => {}, onLed() {}, onFollow() {}, onSaved() {} };
+  // The tab's own name has to exist before the first write.
+  tabId = Math.random().toString(36).slice(2, 12);
+  try {
+    store = await openStore();
+    await fromOld();
+    if (stored) stored = await finishLeft(store, stored, old, tabId);
+    else {
+      // A first visit. Written before anything else, so two tabs opened together share one first page.
+      const first = pack(firstVisit(), 0);
+      await store.claim(tabId);
+      await store.write({ rev: 0, tab: tabId, base: null, pack: first, sync: { state: null } });
+      stored = await store.read();
+    }
+  } catch (e) {
+    console.warn("Dynadoro can't use this browser's storage:", e);
+    // Pages may be in a database that won't open today. Show what the old app left if there is any, and say where we are.
+    store = memoryStore(); memory = true; stored = null;
+    await fromOld().catch(() => {});
+  }
+
+  // ─── The core ───
+  let lastActive = Date.now(), clock: Clock | null = null, sound: Sound | null = null;
+  const core = createCore(stored ? unpack((stored as Stored).pack) : firstVisit(), {
+    now: Date.now, lastActive: () => lastActive,
+    cue: (cue, manual) => clock?.cue(cue, manual),
+    celebrate: (what) => tell((s) => s.celebrate(what)),
+  });
+  const off = new AbortController(), on = (t: string, f: (e: Event) => void, target: EventTarget = window) => target.addEventListener(t, f, { capture: true, signal: off.signal });
+  for (const t of ["pointerdown", "keydown", "wheel"]) on(t, () => { lastActive = Date.now(); });
+
+  const tabs = createTabs({ claim: (...a) => store.claim(...a), onLead: () => parted.onLead(), onLed: () => parted.onLed(), onFollow: () => parted.onFollow(), onSaved: (r) => parted.onSaved(r) }, tabId);
+  const keeper = createKeeper({
+    core, store, memory, stored, tab: tabId, notes: old, saved: (rev) => tabs.saved(rev),
+    lostLead: () => { tabs.stepDown(); if (!document.hidden) void tabs.lead(); },
+  });
+  on("pagehide", () => keeper.leaving());
+  on("pageshow", (e) => { if ((e as PageTransitionEvent).persisted) { keeper.back(); void keeper.refresh().catch(() => {}); } });
+  on("visibilitychange", () => { if (document.hidden) keeper.leaving(); else if (!tabs.leading()) void keeper.refresh().catch(() => {}); }, document);
+
+  // ─── What it does ───
+  const sync = createSyncControl({ core, keeper, tabs, store, isSample, say: (t, ms) => say(t, undefined, ms) });
+  const device = createDevice({ core, store });
+  const updates = createUpdates({ timing: () => core.state.run?.phase === "running", flush: () => keeper.flush() });
+  sound = createSound(core);
+  clock = createClock({
+    core: () => core, sound: () => sound!, leading: () => tabs.leading(), quiet: () => sync.quiet(),
+    say: (t, ms) => say(t, undefined, ms), notify: (t, b) => device.notify(t, b), passCue: (cue) => tell((s) => s.cue(cue)), refresh: () => keeper.refresh(),
+  });
+  parted.onLead = async () => { await keeper.refresh(true); sync.reload(); };
+  parted.onLed = () => { clock?.check(); void sync.round(); };
+  parted.onSaved = () => {
+    // Someone else wrote. The leader's own sync state is newer than anything stored; a follower reads it all.
+    const mine = tabs.leading();
+    if (!mine && document.hidden) return; // it reads everything when it's next looked at
+    void keeper.refresh(!mine).then(() => { if (!mine) sync.reload(); }).catch(() => {});
+  };
+
+  // ─── Links and shared text ───
+  const used = new Set<string>(), stray = live<string | null>(null);
+  const open = (docId: string) => tell((s) => s.openPage(docId));
+  const mac = () => /Mac/.test(navigator.platform || "") && !navigator.maxTouchPoints;
+  const inMac = (code: string) => (mac() ? { label: "Open in the Mac app", run: () => { location.href = `dynadoro://open?p=${code}`; } } : undefined);
+  async function openShared(code: string): Promise<string | undefined> {
+    if (code[0] === "L") {
+      let id: string;
+      try { id = await sync.act((c) => c.join(code)); }
+      catch (e) { say((e as { status?: number }).status === 404 ? "That live link has ended." : "That live link doesn’t open.", undefined, 7000); return; }
+      say("This page is shared. Changes go both ways.", inMac(code), 12_000);
+      return id;
+    }
+    let p; try { p = await unpackPage(code); } catch { say("That link doesn’t open. It may have been cut short.", undefined, 7000); return; }
+    // The same page twice is still one page.
+    const same = core.state.docs.find((d) => d.kind === p.kind && d.name === p.name && d.text === p.text);
+    const id = same?.id ?? core.dispatch({ do: "newDoc", kind: p.kind, name: p.name, text: p.text }).docId;
+    say(`Someone sent you ${p.name ? `“${p.name}”` : "a page"}. It’s yours now.`, inMac(code), 12_000);
+    return id;
+  }
+  async function finishSignIn(code: string): Promise<boolean> {
+    try { await sync.act((c) => c.redeem(code)); stray.set(null); return true; }
+    catch (e) {
+      // Google's answer opened in the browser while the sign-in was started in the installed app (or the other way).
+      if (!sync.view.get().waiting) stray.set(code);
+      else say(`Sign-in didn’t finish (${(e as Error).message}). Try it again from Settings.`, undefined, 12_000);
+      return false;
+    }
+  }
+  async function openLink(kind: "p" | "auth", code: string): Promise<{ docId?: string; settings?: SettingsSection }> {
+    if (used.has(code)) return {};
+    used.add(code);
+    if (kind === "auth") { await finishSignIn(code); return { settings: "sync" }; }
+    const docId = await openShared(code).finally(() => used.delete(code)); // opening a link again later is fine
+    return docId ? { docId } : {};
+  }
+  async function takeShared() {
+    if (!("caches" in window)) return;
+    const box = await caches.open("dynadoro-inbox"), at = `${import.meta.env.BASE_URL}inbox`, got = await box.match(at); if (!got) return;
+    const [title = "", text = "", url = ""] = ((await got.json()) as string[]).map((x) => cleanText(String(x)));
+    await box.delete(at);
+    const body = [text, text.includes(url) ? "" : url].filter(Boolean).join("\n").slice(0, 200_000); if (!body && !title) return;
+    const made = core.dispatch({ do: "newDoc", kind: "plan", name: title.replace(/\n/g, " ").slice(0, 60) || "Shared", text: body || title });
+    if (made.docId) open(made.docId);
+  }
+  function route() {
+    const q = new URLSearchParams(location.search); if (!q.has("shared")) return;
+    q.delete("shared"); // off the address first: a reload doesn't do it again
+    history.replaceState(history.state, "", location.pathname + (q.size ? `?${q}` : "") + location.hash);
+    void takeShared().catch(() => {});
+  }
+  const toRun = () => tell((s) => s.goToRun());
+  on("dynadoro:run", toRun);
+  navigator.serviceWorker?.addEventListener("message", (e) => { if (e.data === "go-to-run") toRun(); }, { signal: off.signal });
+
+  // ─── The one quiet offer worth making now, if any ───
+  function offer(): Offer | null {
+    const d = device.view.get(), s = sync.view.get(), asked = d.prefs.asked, settings = (section: SettingsSection) => tell((x) => x.openSettings(section));
+    const make = (id: Offer["id"], text: string, label: string, run: () => void): Offer => ({ id, text, label, run, dismiss: () => { if (id !== "update") device.asked(id); } });
+    if (updates.ready.get()) return make("update", "A new version is ready.", "Restart", () => updates.apply());
+    if (core.state.run && !asked.notify) {
+      if (d.notify === "ask") return make("notify", "Hear when a block ends, even from another tab.", "Turn on", () => { device.asked("notify"); void device.askNotify(); });
+      if (d.notify === "needs-install") return make("notify", "To ring on iPhone, Dynadoro needs to be on your Home Screen.", "Show me how", () => { device.asked("notify"); settings("device"); });
+    }
+    const real = core.state.docs.filter((x) => !isSample(x) && x.text.trim()), since = Date.now() - Math.min(Date.now(), ...real.map((x) => x.created ?? Date.now()));
+    if (d.canInstall && !asked.install && real.length) return make("install", "Keep Dynadoro as an app, with its own icon.", "Install", () => { device.asked("install"); void device.install(); });
+    if (s.available && !s.account && !asked.sync && since > DAY) return make("sync", "Your pages can follow you to your other devices, encrypted.", "Set up sync", () => { device.asked("sync"); settings("sync"); });
+    return null;
+  }
+
+  // ─── What the shell sees ───
+  const inside: Inside = {
+    core, sync, device, updates, stray, say, finishSignIn,
+    async signIn() {
+      const url = await sync.act((c) => c.signInUrl("web"));
+      // The secret that finishes it has to be on disk before this page goes away.
+      await keeper.flush();
+      location.assign(url);
+    },
+  };
+  let pretend: Partial<PlatformStatus> = {}; // tests only
+  const compute = (): PlatformStatus => {
+    const v = sync.view.get(), h = keeper.health.get();
+    const state = !v.account ? (v.links.length && v.error === "offline" ? "offline" : "off") : v.locked ? "locked" : v.error === "offline" ? "offline" : v.error ? "error" : v.busy ? "busy" : "ok";
+    return { storage: h === "failing" ? "full" : h, online: navigator.onLine, sync: { state, ...(v.account ? { email: v.account.email } : {}), ...(v.at ? { at: v.at } : {}), ...(v.error ? { error: v.error } : {}) }, offer: offer(), ...pretend };
+  };
+  // The same object while nothing changed, so React can read it.
+  let status = compute(), shown = JSON.stringify(status);
+  const changed = live(0), refresh = () => { const next = compute(), s = JSON.stringify(next); if (s !== shown) { status = next; shown = s; changed.set(changed.get() + 1); } };
+  for (const l of [sync.view, device.view, updates.ready, keeper.health]) l.subscribe(refresh);
+  // With ?test in the address, as in the shipped app: a browser test can read and change pages, and see each trouble.
+  if (new URLSearchParams(location.search).has("test")) Object.assign(window, { DynadoroTest: { core, flush: () => keeper.flush(), status(p: Partial<PlatformStatus>) { pretend = p; refresh(); } } satisfies TestHook });
+  core.subscribe(refresh); on("online", refresh); on("offline", refresh);
+
+  const syncRows = soon(async () => (await import("./ui/sync-settings")).syncSettings(inside)), deviceRows = soon(async () => (await import("./ui/device-settings")).deviceSettings(inside));
+  setTimeout(() => { syncRows.fetch(); deviceRows.fetch(); }, 1500); // ready by the time someone opens Settings
+
+  await device.start();
+  sync.start(); clock.start(); updates.start();
+  if (!document.hidden) void tabs.lead().catch(() => {});
+  route();
+
+  return {
+    core, status: () => status, subscribe: changed.subscribe,
+    attach(host) { shell = host; const w = waiting; waiting = []; for (const f of w) f(host); return () => { if (shell === host) shell = null; }; },
+    preview: (what) => sound?.preview(what),
+    exportPages: async (docId) => exportPages(core, docId),
+    importFiles: async (files) => ({ docIds: await importFiles(core, files) }),
+    async sendCopy(docId) {
+      const d = core.doc(docId); if (!d) return;
+      if (!d.text.trim()) return say("There’s nothing on this page to send yet.");
+      const link = packPage(core, d).then((c) => `${SHARE_AT}#p=${c}`);
+      try { await link; } catch { return say("This page is too long for a link. Export it instead."); }
+      try { await copyText(link); } catch { return say("Your browser didn’t allow copying. Try again."); }
+      say((await link).length > 4000 ? "Link copied. It’s a long one, so some chat apps may cut it short." : "Link copied. The whole page is in it.");
+    },
+    live: {
+      get available() { return sync.view.get().available; },
+      shared: (docId) => !!sync.client.linked(docId),
+      async share(docId) {
+        const d = core.doc(docId); if (!d) return;
+        if (!d.text.trim()) return say("There’s nothing on this page to share yet.");
+        const link = sync.act((c) => c.share(docId));
+        try { await copyText(link); } catch { return say(await link.then(() => "Your browser didn’t allow copying. Try again.", () => "Couldn’t reach the sync server."), undefined, 6000); }
+        say("Live link copied. Anyone with it can edit this page.", { label: "Stop sharing", run: () => void this.stop(docId) }, 9000);
+      },
+      stop: (docId) => sync.act((c) => c.stop(docId)).then(() => say("No longer shared."), () => say("Couldn’t reach the server, so it’s still shared.")),
+    },
+    openLink, SyncSettings: syncRows.Rows, DeviceSettings: deviceRows.Rows, inside,
+    stop() { off.abort(); clock?.stop(); sync.stop(); updates.stop(); device.stop(); sound?.stop(); keeper.close(); tabs.close(); },
+  };
+}

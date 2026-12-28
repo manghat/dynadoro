@@ -21,12 +21,24 @@ export default defineConfig({
       srcDir: "src/platform",
       filename: "sw.ts",
       injectRegister: false,
-      injectManifest: { globPatterns: ["**/*.{js,css,html,png,svg,woff2}"] },
+      // Sounds and the big typeface are kept when they're first used (sw.ts), not on arrival.
+      injectManifest: { globPatterns: ["**/*.{js,css,html,png,svg,woff2}"], globIgnores: ["fonts/Allo*", "icons/screen-*"] },
       manifest: {
-        id: "/app/", start_url: "/app/", scope: "/app/", name: "Dynadoro", short_name: "Dynadoro",
+        id: "/app/", start_url: "/app/", scope: "/app/", name: "Dynadoro", short_name: "Dynadoro", lang: "en", categories: ["productivity"],
         description: "Write your day like a note. It runs itself.",
         display: "standalone", background_color: "#0e0d0c", theme_color: "#0e0d0c",
-        icons: [{ src: "icon.png", sizes: "512x512", type: "image/png" }],
+        icons: [
+          { src: "icons/icon-192.png", sizes: "192x192", type: "image/png" },
+          { src: "icons/icon-512.png", sizes: "512x512", type: "image/png" },
+          { src: "icons/maskable-512.png", sizes: "512x512", type: "image/png", purpose: "maskable" },
+          { src: "icons/mono-512.png", sizes: "512x512", type: "image/png", purpose: "monochrome" },
+        ],
+        shortcuts: [
+          { name: "New plan", url: "./#/new?kind=plan", icons: [{ src: "icons/new-96.png", sizes: "96x96", type: "image/png" }] },
+          { name: "Start today", url: "./#/start", icons: [{ src: "icons/start-96.png", sizes: "96x96", type: "image/png" }] },
+        ],
+        // Caught by the service worker (sw.ts): what's shared never goes to the server.
+        share_target: { action: "share", method: "POST", enctype: "multipart/form-data", params: { title: "title", text: "text", url: "url" } },
       },
     }),
   ],
