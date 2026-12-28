@@ -1,6 +1,6 @@
 # 23 · Web platform: report
 
-Storage, moving in, sync, accounts, installing, offline, sound and notifications are built, on the real core, shell and editor. The app code was last changed in 7745f9e, which has `web-next` at a6620bb (with sync-snappy). 8dd6199 after it changes only tests.
+Storage, moving in, sync, accounts, installing, offline, sound and notifications are built, on the real core, shell and editor. The app code was last changed in bc2a540, which has `web-next` at 18e7eb4.
 
 ## To merge it
 - **Swap the stand-in** in `apps/web/src/main.tsx`: import `createPlatform` from `./platform`. I left that line alone and tested with the swap uncommitted. `e2e/platform-app.spec.ts` needs it.
@@ -23,8 +23,10 @@ Storage, moving in, sync, accounts, installing, offline, sound and notifications
 
 ## Decisions, and why
 - **Joining an account keeps a running timer** (`newerRun` in `sync.ts`). The shipped client takes the account's timer over this device's, even when the account has none, and drops a page the account already has. Here, **only while joining**, the timer touched last stays, a page whose timer runs isn't "untouched", and if the page gives way to the same one from the account, the timer goes on there. In every other round the shipped rules decide, so End or Pause from a device with a slow clock counts.
-- **A write is noted before it's sent** (`packages/sync/src/wire.ts`), one note for each address. If the answer is lost, the next round asks the server whether the write landed before sending more. I lost the answer to six edits, on an account and on a link: the shipped client alone got all six wrong, with the notes all six came out right. The tests in `wire.test.ts` keep the second half. The Mac app still has that gap.
-- **An address with an unanswered write waits; the others don't.** See "When a server hangs".
+- **A write waits until its note is on disk** (`packages/sync/src/wire.ts`). The shipped client now notes each write itself (docs/SYNC.md "When an answer is lost"), so my own notes are gone, along with the code that asked the server about them. No released version had saved them, so nothing needs moving over. The wire keeps what the client can't do in a browser:
+  - It saves the pages and the client's state before each write leaves. IndexedDB saves a moment later, unlike localStorage. Without this, a tab killed on the way comes back with the same words twice; a test shows it.
+  - It gives up after 25 seconds, and counts an answer cut off half way as lost.
+  - It stops as soon as another tab leads.
 - **The core is asked four times a second, whatever the timer is doing**, so an edit to a running plan is followed soon after it settles. A visible tab that isn't leading asks too, but never ends a block.
 - **Who hears an edit that moves the timer on**: always, if it was made here. If it came from elsewhere, only the device in use.
 - **A block that ended while the tab slept** is told with its real time, not chimed.
@@ -36,30 +38,29 @@ Storage, moving in, sync, accounts, installing, offline, sound and notifications
 
 ## When a server hangs
 - **Writing and saving here never wait** for a server (tested).
-- **After an unanswered write**, a round waits up to a second for the answer, once. Then that address sits out and the others sync (tested).
-- **With no unanswered write, a hanging request can hold up the rest of that round**, for up to 25 seconds. The shipped client goes one address at a time, links before the account. This is from reading the code, not a test. The fix looks to be in `web/sync/client.js`, which isn't mine.
+- **Syncing can wait.** The shipped client goes one address at a time, links before the account, so a request that hangs holds up the rest of that round for up to 25 seconds. My notes used to let the other addresses go on after an unanswered write; with them gone, that case waits too. Nothing is lost or doubled (tested), it's only later. The fix looks to be in `web/sync/client.js`, which isn't mine.
 
 ## First load
-- **280.5 KB gzipped, 30.5 over budget**, with the platform, measured on 7745f9e. On 9949665 it was 284.7, and the lead measured 272.0 without the platform, so **the platform added 12.7** then. What's left of mine is needed to open and save pages, keep time and sync.
+- **269.6 KB gzipped, 19.6 over budget**, with the platform, measured on bc2a540. The lead measured 257.1 without it, so **the platform adds 12.5**. What's left of mine is needed to open and save pages, keep time and sync.
 - Rough shares, worked out on d7bd492 from unminified sizes, so good for order only: React DOM 90, CodeMirror 74 with its parser, the router 28, our editor 19, the shell 13, `cn` 7.
-- Gzipped alone, on 9949665: sync client 4.1 KB, merge rules 2.1, `sync.ts` 2.1, `wire.ts` 0.8.
-- **I'd keep the sync client in first load.** The merge rules have to stay anyway (saving and the editor use them), so waiting saves about 4 KB of the 30. No writing would be at risk, since saving doesn't go through the client. What would be:
+- Gzipped alone, on 9949665 (`wire.ts` has shrunk a lot since): sync client 4.1 KB, merge rules 2.1, `sync.ts` 2.1, `wire.ts` 0.8.
+- **I'd keep the sync client in first load.** The merge rules have to stay anyway (saving and the editor use them), so waiting saves about 4 KB of the 20. No writing would be at risk, since saving doesn't go through the client. What would be:
   - Signing in, or opening a live link, has to wait for a second download, and fails if that download does.
   - Someone signs in in another tab: this one has no client when it takes the lead, so it doesn't sync or know which device should ring until the client arrives.
   - Every caller of `linked`, `quiet` and `account` needs an answer for "not here yet", and a wrong one is hard to notice.
 
 ## Tested
-- `check-types` and `lint` are clean, and 63 tests in `apps/web` pass on 8dd6199 (some are the shell's and editor's).
-- On 7745f9e: 40 tests in core, and 37 in `packages/sync` on files and a pretend Redis.
+- On bc2a540, `check-types` and `lint` are clean, and these pass: 66 tests in `apps/web` (some are the shell's and editor's), 40 in core, 107 in `packages/sync` on files and a pretend Redis.
+- **Lost answers**, on an account and on a live link: seven edits after a write whose answer never came, or was cut off half way, and the same seven after the tab was killed as its write left. The killed tab is also tested on the real store and keeper.
 - Three tabs on a slow disk, with edits, saves and refreshes at random moments: every line is there once in every tab.
 - The timer on the real core: an edit to the running line while running, paused, by sync, in a following tab and in a hidden one; who hears it; a block that waits for you.
 - Joining an account from a first visit with its timer running, against the real server, both ways round.
 - Moving in, against state made by the real old app, twice.
-- `tests/sync.test.mjs` on 7745f9e: 26 passed and 4 skipped on files, 30 passed on the pretend Redis.
+- `tests/sync.test.mjs` on bc2a540: 30 passed and 4 skipped on files, 34 passed on the pretend Redis.
 - The `vercel.json` build command ran locally, before the shell and editor were in.
 
 ## Browser runs
-Chromium and WebKit. The first row is on 7745f9e with the platform swapped into `main.tsx`, the second on 8dd6199:
+Chromium and WebKit, on bc2a540, with the platform swapped into `main.tsx`:
 
 | Run | Result |
 |---|---|
@@ -86,4 +87,3 @@ Failures along the way, both in the tests:
 ## Open questions
 1. Should a hanging server hold up the other addresses in `web/sync/client.js`, or should that be fixed there for every app?
 2. The Mac app shares the joining code, so it probably loses a running timer when it joins an account too. Not tested. Fix it there?
-3. Should the Mac app get the same protection against a doubled line?
