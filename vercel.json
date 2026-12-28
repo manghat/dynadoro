@@ -5,6 +5,11 @@
   "buildCommand": "bun run --cwd apps/web build --outDir ../../site/app --emptyOutDir",
   "outputDirectory": "site",
   "cleanUrls": true,
+  "functions": {
+    "api/ring.mjs": {
+      "experimentalTriggers": [{ "type": "queue/v2beta", "topic": "dynadoro-rings", "retryAfterSeconds": 10, "maxDeliveries": 5 }]
+    }
+  },
   "redirects": [
     {
       "source": "/app",

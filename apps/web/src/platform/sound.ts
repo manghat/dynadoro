@@ -8,6 +8,8 @@ export interface Sound {
   play(cue: string, volume?: number): void;
   preview(what: { sound: Settings["sound"] } | { ambience: Settings["ambience"] }): void;
   dialTick(): void;
+  /** Would a chime be heard now? */
+  audible(): boolean;
   /** Called a few times a second: fades ambience in and out with the block. */
   tick(quiet: boolean): void;
   stop(): void;
@@ -68,6 +70,7 @@ export function createSound(core: Core): Sound {
       if ("sound" in what) { if (what.sound !== "off") void play(`${what.sound}-focus`); }
       else { hear = what.ambience; hearUntil = hear === "off" ? 0 : Date.now() + 6000; }
     },
+    audible: () => ctx?.state === "running",
     // One notch of the number dial: barely there.
     dialTick() {
       if (settings().sound === "off" || !level() || !ctx) return;

@@ -6,6 +6,7 @@ import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypt
 import { mkdir, readFile, rename, rm, writeFile, readdir } from 'node:fs/promises';
 import { extname, join, normalize, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { createPush } from './push.mjs';
 
 const DAY = 864e5, ROOM_IDLE = 30 * DAY, SESSION_IDLE = 90 * DAY;
 const ROOM_MAX = 4e5, VAULT_MAX = 4e6; // under Vercel's 4.5 MB request limit
@@ -63,9 +64,11 @@ export async function createApp(options = {}) {
 
   // ─── Limits ───
   const hits = new Map();
-  async function limit(req, bucket, max, per) {
+  function limit(req, bucket, max, per) {
     const ip = (env.TRUST_PROXY && String(req.headers['x-forwarded-for'] || '').split(',').pop().trim()) || req.socket.remoteAddress;
-    const key = `${bucket} ${ip}`;
+    return count(`${bucket} ${ip}`, max, per);
+  }
+  async function count(key, max, per) {
     let n;
     if (store.hit) n = await store.hit(sha(key), per);
     else {
@@ -92,6 +95,9 @@ export async function createApp(options = {}) {
   }
   const blob = (b, max) => { if (typeof b.data !== 'string' || !/^[\w-]{20,}$/.test(b.data)) throw fail(400, 'no data'); if (b.data.length > max) throw fail(413, 'too big'); return b.data; };
   const bearer = (req) => (/^Bearer ([\w-]+)$/.exec(req.headers.authorization || '') || [])[1] || '';
+
+  const push = createPush({ store, env, contact: publicURL, queue: options.queue, limit, count, body });
+  await push.start();
 
   async function signedIn(req) {
     const token = bearer(req), key = token && sha(token);
@@ -137,6 +143,8 @@ export async function createApp(options = {}) {
     await limit(req, 'all', 900, 60e3);
 
     if (path === '/api/config' && m === 'GET') return { out: { dynadoro: 1, google: !!google } };
+
+    if (path === '/api/push') return push.api(req, m); // rings for a closed app (push.mjs)
 
     // ─── Live links ───
     if (path === '/api/rooms' && m === 'POST') {
@@ -286,12 +294,12 @@ export async function createApp(options = {}) {
       for (const key of await store.list(kind)) { const x = await store.get(kind, key); if (x && old(x)) await store.del(kind, key); }
     }
   }
-  return { handler, sweep, google: !!google, publicURL };
+  return { handler, sweep, google: !!google, push, publicURL };
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const app = await createApp();
   const port = +process.env.PORT || 4400;
-  createServer(app.handler).listen(port, () => console.log(`Dynadoro on ${app.publicURL} (Google sign-in ${app.google ? 'on' : 'off'})`));
+  createServer(app.handler).listen(port, () => console.log(`Dynadoro on ${app.publicURL} (Google sign-in ${app.google ? 'on' : 'off'}, push ${app.push.on ? 'on' : 'off'})`));
   app.sweep(); setInterval(() => app.sweep().catch(console.error), DAY).unref();
 }

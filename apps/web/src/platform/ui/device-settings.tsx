@@ -1,15 +1,18 @@
 // Settings → This device: what rings here and when, the screen, installing, and where the pages are kept.
 import { Button } from "@dynadoro/ui/components/button";
 import { Row, SwitchRow } from "@dynadoro/ui/components/settings";
+import { useEffect } from "react";
 import { useLive } from "@/state/live";
 import type { Inside } from "../index";
 
 export function deviceSettings(p: Inside) {
-  const { device } = p;
+  const { device, push } = p;
   return function DeviceSettings() {
-    const v = useLive(device.view);
+    const v = useLive(device.view), far = useLive(push.view), closed = far.can === "yes" && far.on;
+    useEffect(() => push.look(), []);
+    const cant = far.can === "yes" ? "" : far.can === "none" ? " This server can’t ring a closed one." : far.can === "failed" ? " Your browser wouldn’t sign up to ring a closed one." : " A closed one can’t ring.";
     const rings = {
-      on: v.ios ? "On, while the app is open. A closed app can’t ring yet." : "On, while Dynadoro is open in a tab or as an app. A closed one can’t ring yet.",
+      on: closed ? "On, also when Dynadoro is closed." : `On, while Dynadoro is open${v.ios ? "" : " in a tab or as an app"}.${cant}`,
       ask: "A block’s end shows even when you’re looking at something else.",
       blocked: "Your browser is blocking them. Allow notifications for this site in its settings.",
       "needs-install": "On iPhone they need Dynadoro on your Home Screen. Until then it chimes while it’s on screen.",
@@ -18,6 +21,7 @@ export function deviceSettings(p: Inside) {
     return (
       <>
         <Row name="Notifications" sub={rings}>{v.notify === "ask" && <Button look="primary" onClick={() => void device.askNotify()}>Turn on</Button>}</Row>
+        {v.notify === "on" && far.can === "yes" && <SwitchRow name="Ring when it’s closed" sub="The server is told when your blocks end, never what they are." on={far.on} onChange={(on) => void push.setOn(on)} />}
         {v.wakeLock && <SwitchRow name="Keep the screen on in focus mode" sub="While a block runs. The chime needs the screen on, on a phone." on={v.prefs.awake} onChange={device.setAwake} />}
         {!v.installed && (v.canInstall
           ? <Row name="Install Dynadoro" sub="Its own icon and window. Works with no connection."><Button onClick={() => void device.install()}>Install</Button></Row>
