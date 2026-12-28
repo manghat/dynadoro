@@ -1,3 +1,4 @@
+import { cn } from "@dynadoro/ui/lib/utils";
 import { createCore } from "@dynadoro/core";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import { placeName, placeOf } from "./places";
@@ -53,4 +54,13 @@ describe("the first page", () => {
     expect(core.lines(d).map((l) => l.type)).toEqual(["task", "note", "task", "note", "task", "task", "note", "blank", "q", "blank"]);
     expect(core.summary(d)).toMatchObject({ canStart: true, headline: "42m · 4 blocks" });
   });
+});
+
+it("a caller's class wins over the component's own, state by state", () => {
+  expect(cn("h-8 px-3 touch:h-11", "h-12 px-2")).toBe("touch:h-11 h-12 px-2");
+  expect(cn("size-8.5 text-muted hover:text-ink", "size-12 text-focus-ink")).toBe("hover:text-ink size-12 text-focus-ink");
+  expect(cn("leading-none text-[13px] text-ink", "text-[15px]")).toBe("text-ink text-[15px]"); // a size brings its own line height
+  expect(cn("inline-flex shrink-0 gap-x-4 gap-y-2 ring-1 ring-inset ring-line", "flex-1", false, "ring-tag/20")).toBe("inline-flex gap-x-4 gap-y-2 ring-1 ring-inset flex-1 ring-tag/20");
+  expect(cn("px-3", "pl-0.5")).toBe("px-3 pl-0.5"); expect(cn("pl-3", "px-1")).toBe("px-1");
+  expect(cn("bg-[url(a:b)] data-[x=y:z]:bg-a", undefined, "data-[x=y:z]:bg-b")).toBe("bg-[url(a:b)] data-[x=y:z]:bg-b");
 });

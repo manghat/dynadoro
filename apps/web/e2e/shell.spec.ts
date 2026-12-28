@@ -326,3 +326,17 @@ test("Back closes a menu", async ({ page }) => {
   for (const name of ["Share this page", "More for this page", "View"]) { await page.getByRole("button", { name, exact: true }).click(); await expect(page.getByRole("menu")).toBeVisible(); await page.goBack(); await expect(page.getByRole("menu")).toHaveCount(0); expect(hash(page)).toBe(at); }
   await page.goBack(); await expect(title(page)).toHaveValue("Today");
 });
+
+test("going to the question puts its answers under the keys", async ({ page }) => {
+  test.skip(isPhone(page), "keys belong to a desk");
+  await page.clock.install(); await page.reload(); await expect(title(page)).toHaveValue("Today");
+  await start(page).click(); await page.clock.runFor(1000); await page.clock.fastForward(121_000); await page.clock.runFor(1000);
+  await toLaunch(page); await page.clock.runFor(500); await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+  await page.getByRole("group", { name: /^Read this page/ }).getByTitle("Go to the line").click(); await page.clock.runFor(800);
+  await expect(title(page)).toHaveValue("Today"); expect(await page.evaluate(() => !!document.activeElement?.closest(".ans") && document.activeElement.tagName)).toBe("BUTTON");
+});
+test("up from the first row goes into a zoomed heading", async ({ page }) => {
+  test.skip(isPhone(page), "keys belong to a desk");
+  await toLaunch(page); await page.evaluate(() => { location.hash += `?at=${encodeURIComponent("mvp scoping #essential")}`; }); await expect(page.getByRole("heading", { name: "MVP scoping" })).toBeVisible();
+  await page.locator(".cm-line", { hasText: "Core flows" }).click({ position: { x: 60, y: 18 } }); /* on the words: the hidden indent before them is under the drag handle */ await page.keyboard.press("ArrowUp"); await expect(page.getByRole("textbox", { name: "Line", exact: true })).toBeFocused();
+});
