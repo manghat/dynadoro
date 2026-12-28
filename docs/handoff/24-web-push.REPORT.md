@@ -9,7 +9,7 @@ A phone now rings at a block's end with the app closed, through Web Push, with o
   - `platform/index.ts`, `sw.ts`, `sound.ts` (`audible()`) and `ui/device-settings.tsx`: turning it on, the tap, the switch.
   - `site/privacy.html`: a section on what the server sees. Change its date when it ships.
   - `apps/web/e2e/push.spec.ts`.
-- `web-next` has moved since I branched. I haven't merged it, as the lead hasn't said to.
+- `web-next` has moved since I branched. I haven't merged it, as the lead hasn't said to. A trial merge of the wiring conflicts in one file, `platform/index.ts`.
 
 ## What's built
 - **The app** sends the next block ends (up to 40, 20 hours ahead) when a timer starts, and replaces or removes them on pause, +5, finish, end or an edit. Reopening the app sends nothing if nothing changed.
@@ -40,7 +40,7 @@ A phone now rings at a block's end with the app closed, through Web Push, with o
 | `bun run test` with the wiring | web 82 (16 are push), sync 107, core 40 |
 | `push.spec.ts` and `platform-app.spec.ts` on the real build, Chromium | 13 passed |
 
-`check-types` and `lint` are clean. `push.spec.ts` needs a full Chromium, since Playwright's small one refuses notifications; the command is at the top of the file. The Redis run of the sync tests was before the last small change to `push.mjs` (the first message goes without a dedupe key); the others were after it.
+`check-types` and `lint` are clean. `push.spec.ts` needs a full Chromium, since Playwright's small one refuses notifications; the command is at the top of the file.
 
 First load is 271.9 KB gzipped with the wiring, over the 250 KB budget, as it was before. I didn't measure this branch without push.
 
