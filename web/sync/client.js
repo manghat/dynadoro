@@ -99,6 +99,7 @@
       const res = await f(base + path, { method, headers: { ...(body ? { 'content-type': 'application/json' } : {}), ...(token ? { authorization: `Bearer ${token}` } : {}) }, body: body ? JSON.stringify(body) : undefined, cache: 'no-store' });
       let json = null; try { json = await res.json(); } catch (e) {}
       if (!res.ok && res.status !== 409) throw Object.assign(new Error((json && json.error) || `server said ${res.status}`), { status: res.status });
+      if (!json && res.status !== 204) throw new TypeError('the answer was cut off');
       return { status: res.status, ...json };
     }
 
@@ -150,7 +151,7 @@
 
     async function syncAccount() {
       const a = st.account; if (!a || !a.key) return;
-      const linked = linkedHere();
+      let linked = linkedHere();
       for (let tries = 0; tries < 5; tries++) {
         // Something to send: send it straight away. The server refuses it if anyone wrote since, and then we look.
         const direct = !tries && !!st.base && st.version > 0 && !host.busy() && !M.same(linkWords(copy(snapshot()), st.base, st.base, linked), st.base);
@@ -158,6 +159,7 @@
         const theirs = got.data ? await open(a.key, got.data) : got.version && got.version === st.version ? st.base : null;
         if (st.account !== a) return; // signed out while waiting
         if (host.busy()) return;
+        linked = linked.filter((id) => st.links[id] && st.rooms[id]); // one may have ended meanwhile
         if (isOurs(a.id, got.data)) st.base = theirs;
         const mine = copy(snapshot());
         let local = linkWords(mine, st.base, theirs, linked), base = st.base;
@@ -193,9 +195,11 @@
 
     async function syncRoom(id) {
       const link = st.links[id]; if (!link) return;
+      const ended = () => !st.links[id] || st.links[id].r !== link.r; // while we waited: stopped here, or gone from the account
       // Deleting a page you shared ends its link too.
       if (!host.page(id)) {
         if (link.o) { try { await call(link.s, 'DELETE', `/api/rooms/${link.r}`, null, link.o); } catch (e) { if (e.status !== 404) return; } }
+        if (ended()) return;
         delete st.links[id]; delete st.rooms[id]; keep(); return;
       }
       for (let tries = 0; tries < 5; tries++) {
@@ -204,11 +208,12 @@
         let got;
         try { got = direct ? { version: room.version } : await call(link.s, 'GET', `/api/rooms/${link.r}?v=${room.version}`); }
         catch (e) {
+          if (ended()) return;
           if (e.status !== 404) throw e;
           delete st.links[id]; delete st.rooms[id]; keep(); host.note('That live link has ended. Your copy of the page stays.'); host.changed(); return;
         }
         const theirs = got.data ? cleanPage(await open(link.k, got.data), room.base && room.base.kind) : room.base;
-        if (host.busy()) return;
+        if (host.busy() || ended()) return;
         const page = host.page(id); if (!page || !theirs) return;
         const ours = isOurs(link.r, got.data), mine = shared(page), merged = M.mergePage((ours ? theirs : room.base) || undefined, mine, theirs);
         merged.kind = mine.kind;
@@ -218,37 +223,60 @@
         st.rooms[id] = { base: theirs, version: got.version, ...said }; keep(); // as in syncAccount: theirs is in the page now
         let put;
         try { put = await call(link.s, 'PUT', `/api/rooms/${link.r}`, { data: sending(link.r, await seal(link.k, merged)), version: got.version }); }
-        catch (e) { if (direct && e.status === 404) continue; throw e; } // looking says properly that it has ended
-        if (put.status !== 409) { st.rooms[id] = { ...said, base: merged, version: put.version, mine: true }; delete st.sent[link.r]; keep(); return; }
+        catch (e) { if (ended()) return; if (direct && e.status === 404) continue; throw e; } // looking says properly that it has ended
+        if (ended()) return;
+        // What the account has been told may have changed meanwhile, so `copy` is read now.
+        if (put.status !== 409) { st.rooms[id] = { ...st.rooms[id], base: merged, version: put.version, mine: true }; delete st.sent[link.r]; keep(); return; }
       }
     }
 
-    // One round at a time; a call during a round asks for one more.
-    let running = null, again = false;
-    function sync() {
-      if (running) { again = true; return running; }
-      running = (async () => {
+    // The account and each link go at their own pace, so a request that hangs holds up only its own. One thing at a time
+    // for each: a call while it's busy asks for one more go.
+    // Links first where they're quick: what the account carries for a shared page is what its link last agreed on, and
+    // linkWords keeps it right when they aren't. The account goes round again once a late link has answered (`owed`).
+    const GRACE = 1500;
+    const lanes = new Map(), errors = new Map(), owed = new Set();
+    let idle = null, rest = null;
+    function go(key, job) {
+      const busy = lanes.get(key); if (busy) { busy.again = true; return; }
+      const lane = { again: false, since: 0, turn: null }; lanes.set(key, lane);
+      const turns = async () => {
         do {
-          again = false;
-          let error = '';
-          // Links first: what the account carries for a shared page is what its link last agreed on.
-          const rooms = async (ids) => {
-            for (const id of ids) {
-              try { await syncRoom(id); } catch (e) { error = error || (e.status ? e.message : 'offline'); }
-            }
-          };
-          const before = Object.keys(st.links); await rooms(before);
-          try { await syncAccount(); }
-          catch (e) {
-            if (e.status === 401) { signOutHere(); host.note('You’ve been signed out. Your pages are still on this device.'); }
-            else if (e.wrongKey) { st.account.key = null; keep(); }
-            else error = e.status ? e.message : 'offline';
-          }
-          await rooms(Object.keys(st.links).filter((id) => !before.includes(id)));
-          status = { at: Date.now(), error }; host.changed();
-        } while (again);
-      })().finally(() => { running = null; });
-      return running;
+          lane.again = false; lane.since = Date.now();
+          lane.turn = job().then(() => '', (e) => (e.status ? e.message : 'offline'));
+          const error = await lane.turn; lane.turn = null;
+          errors.set(key, error);
+          if (owed.delete(key) && !error) go('account', accountTurn);
+          status = { at: Date.now(), error: [...errors].filter(([k]) => (k === 'account' ? st.account : st.links[k])).map(([, e]) => e).find(Boolean) || '' };
+          host.changed();
+          // Given up on after a long wait: the next check or edit tries again. At once, and a stuck server would keep this
+          // busy for good, with whoever waits for sync() behind it.
+          if (error && Date.now() - lane.since > GRACE) break;
+        } while (lane.again);
+      };
+      turns().finally(() => { lanes.delete(key); if (!lanes.size) { const done = rest; idle = rest = null; done(); } });
+    }
+    const goLinks = (ids) => ids.forEach((id) => go(id, () => syncRoom(id)));
+    const late = () => [...lanes].filter(([k, l]) => k !== 'account' && l.turn && Date.now() - l.since < GRACE);
+    async function accountTurn() {
+      const left = Math.max(0, ...late().map(([, l]) => l.since + GRACE - Date.now()));
+      if (left) { let t; await Promise.race([Promise.all(late().map(([, l]) => l.turn)), new Promise((ok) => { t = setTimeout(ok, left); })]); clearTimeout(t); }
+      owed.clear(); if (!lanes.get('account').again) lanes.forEach((l, k) => { if (k !== 'account' && l.turn) owed.add(k); });
+      const a = st.account, before = Object.keys(st.links);
+      try { await syncAccount(); }
+      catch (e) {
+        if (st.account !== a) return; // signed out while waiting: not about this account
+        if (e.status === 401) { signOutHere(); host.note('You’ve been signed out. Your pages are still on this device.'); }
+        else if (e.wrongKey) { st.account.key = null; keep(); }
+        else throw e;
+      }
+      goLinks(Object.keys(st.links).filter((id) => !before.includes(id)));
+    }
+    // Resolves once nothing is on its way any more.
+    function sync() {
+      idle = idle || new Promise((ok) => { rest = ok; });
+      const all = idle; goLinks(Object.keys(st.links)); go('account', accountTurn);
+      return all;
     }
 
     // ─── Live links ───
@@ -332,7 +360,7 @@
       savedKey() { if (st.account) { st.account.isNew = false; keep(); } },
       sync, share, join, stop, signInUrl, redeem, enterKey, signOut, deleteAccount,
       // Something a person did to the timer: this device now rings, and its timer is the newest.
-      touchedRun() { if (!running) st = load(); st.runAt = Date.now(); st.ringer = st.device; keep(); },
+      touchedRun() { if (!lanes.size) st = load(); st.runAt = Date.now(); st.ringer = st.device; keep(); },
       quiet: () => !!(st.account && st.account.key && st.ringer && st.ringer !== st.device),
       linked: (id) => st.links[id] || null,
       active: () => !!((st.account && st.account.key) || Object.keys(st.links).length),
