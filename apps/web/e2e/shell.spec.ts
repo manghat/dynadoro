@@ -227,9 +227,10 @@ test("trouble says what it is and what to do, and goes when it's over", async ({
   const show = (p: object) => page.evaluate((x) => (window as unknown as Tested).DynadoroTest.status(x), p);
   for (const [state, says, act] of [
     [{ storage: "full" }, "This browser is out of space", "Export your pages"], [{ storage: "memory" }, "This window doesn’t keep anything", "Export your pages"],
-    [{ sync: { state: "error" } }, "Sync isn’t getting through", "Look"], [{ sync: { state: "locked" } }, "This device needs your recovery key", "Enter it"],
+    [{ sync: { state: "error", error: "server said 500" } }, "Sync isn’t getting through. Your pages are safe here.", "Look"], [{ sync: { state: "locked" } }, "This device needs your recovery key", "Enter it"],
   ] as const) {
     await show(state); await expect(page.getByText(says)).toBeVisible(); await expect(page.getByRole("button", { name: act, exact: true })).toBeVisible();
+    await expect(page.getByText("server said")).toHaveCount(0); // the server's own words are for Settings
     await show({}); await expect(page.getByText(says)).toHaveCount(0);
   }
   await show({ sync: { state: "locked" } }); await page.getByRole("button", { name: "Enter it" }).click(); await expect.poll(() => hash(page)).toContain("/settings/sync");
