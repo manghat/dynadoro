@@ -243,7 +243,7 @@ test("a note about a page goes when you leave the page", async ({ page, baseURL 
     await page.addInitScript(() => Object.defineProperty(navigator, "clipboard", { value: { write: async (all: ClipboardItem[]) => { for (const x of all) await x.getType("text/plain"); }, writeText: async () => {} } }));
     await open(page, `${server.url}/app/?test`); await toLaunch(page);
     const note = page.getByText("Live link copied. Anyone with it can edit this page."), phone = isPhone(page);
-    const share = async (name: string) => { await page.getByRole("button", { name: phone ? "This page" : "Share", exact: true }).click(); await page.getByRole(phone ? "button" : "menuitem", { name }).click(); };
+    const share = async (name: string) => { await page.getByRole("button", { name: phone ? "This page" : "Share this page", exact: true }).click(); await page.getByRole(phone ? "button" : "menuitem", { name }).click(); };
     await share("Edit together"); await expect(note).toBeVisible();
     // Going into a line is still the same page.
     await page.evaluate(() => { location.hash += `?at=${encodeURIComponent("mvp scoping #essential")}`; }); await expect(page.getByRole("heading", { name: "MVP scoping" })).toBeVisible(); await expect(note).toBeVisible();
