@@ -1,6 +1,6 @@
 # Dynadoro
 
-A macOS timer you drive with plain text. Write your day or your project like a note; Dynadoro answers each line on the right and runs the timer, block after block.
+A timer you drive with plain text, in any browser, on a phone and on a Mac. Write your day or your project like a note; Dynadoro answers each line on the right and runs the timer, block after block.
 
 ```
 Write the proposal - 45                 10:00 am   45m
@@ -12,7 +12,11 @@ Ship pricing - 1.5h                     11:25 am  1h 30m
 ? finish                          if you start now, 12:55 pm
 ```
 
-## Install
+## Use it
+
+Open [dynadoro.app/app](https://www.dynadoro.app/app/) in any browser. No account needed, and it works offline once it has opened. On a phone, add it to your Home Screen. Everything below is about the Mac app unless it says otherwise.
+
+## Install on a Mac
 
 Free and open source (MIT). Any Mac on macOS 13 or later, Apple silicon or Intel.
 
@@ -43,7 +47,7 @@ Bump `CFBundleShortVersionString` and `CFBundleVersion` in `mac/Info.plist`, the
 
 Releases are signed. `release.sh` signs both zips with the key at `~/.config/tempo/update-signing.key` (see `mac/update-key.swift`), and Dynadoro 2.5 and later install only updates carrying that signature. Keep a copy of the key somewhere safe: without it, installed copies can't be updated.
 
-**Your pages** are Markdown files, one per page, in iCloud Drive's `Dynadoro` folder, so they sync between your Macs (`~/Documents/Dynadoro/` if iCloud Drive is off; Settings → Pages can move them). Open them in any editor or sync them with any service; edits made elsewhere show up in Dynadoro straight away. Settings and the running timer live in `~/Library/Application Support/Tempo/state.json`, which also keeps a safety copy of your pages. No account, no tracking. The only network request is the daily update check: a plain request to GitHub's releases API that carries nothing about you or your pages. You can turn it off in Settings.
+**Your pages** are Markdown files, one per page, in iCloud Drive's `Dynadoro` folder, so they sync between your Macs (`~/Documents/Dynadoro/` if iCloud Drive is off; Settings → Pages can move them). Open them in any editor or sync them with any service; edits made elsewhere show up in Dynadoro straight away. Settings and the running timer live in `~/Library/Application Support/Tempo/state.json`, which also keeps a safety copy of your pages. No tracking, and no account unless you want sync. Without sync or a live link, the only network request is the daily update check: a plain request to GitHub's releases API that carries nothing about you or your pages. You can turn it off in Settings.
 
 Dynadoro was called Tempo until 2.7. Updating from Tempo renames the app and moves a pages folder called `Tempo` (in iCloud Drive or `~/Documents`) to `Dynadoro`; settings stay in `~/Library/Application Support/Tempo`.
 
@@ -162,16 +166,21 @@ Every timer key has ⌘, so it works while you type. They're all in the **Timer*
 - `mac/main.swift`: native shell (WKWebView) that adds the menu bar countdown and panel, notifications, sounds, the global hotkey, the mini timer, App Nap prevention and state persistence.
 - `mac/make-sounds.mjs`: synthesises every sound into `web/sounds/` (already generated). `mac/make-icon.swift`: the app icon.
 - Timers use timestamps, not decrements, so they stay exact through sleep, hidden windows and relaunches.
+- `apps/web` and `packages/`: the web app at `/app/` (React, TanStack Router, CodeMirror; Bun workspaces). `bun install`, then `bun run dev`. The design is in `docs/WEBAPP.md`.
+- `server/` and `api/`: the sync server, which anyone can run (`server/README.md`).
 - `site/`: the launch page (see below).
 
 More: `docs/PRODUCT.md` (direction and decisions), `docs/ARCHITECTURE.md` (how the code fits together), `docs/OUTLINE.md` (outlining design).
 
 ## Launch page
 
-`site/` is a single static page with a live, editable ledger demo. No build step, no external requests, no trackers. To view it:
+`site/` is a static front page with two live pages you can edit. No external requests, no trackers. Those pages run on `packages/core`, the app's own parser and timer, bundled into `site/demo.js`. That file and the app at `site/app/` are built at deploy (`buildCommand` in `vercel.json`) and aren't in git, so build them before looking at the page here:
 
 ```bash
-python3 -m http.server 4217 -d site   # then open http://localhost:4217/
+bun install
+bun run --cwd apps/web build --outDir ../../site/app --emptyOutDir
+bun build site/demo.ts --minify --outfile site/demo.js
+node site/serve.mjs 4217   # then open http://localhost:4217/
 ```
 
-`site/demo.js` is a small copy of the app's parser and answer rules (not the app itself), so keep it in step if the syntax changes. `site/sounds/` holds copies of the focus and break cues from `web/sounds/`; `site/icon.png` comes from the app icon.
+The font and sounds come from the app (`/app/fonts/`, `/app/sounds/`). `site/shots.mjs` takes the page's pictures from the built app. `site/icon.png` comes from the app icon.

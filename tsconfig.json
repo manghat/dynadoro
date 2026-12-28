@@ -1,0 +1,3 @@
+{
+  "extends": "@dynadoro/config/tsconfig.base.json"
+}

@@ -114,4 +114,4 @@ Settled by session 14, with the owner's go-ahead to make the calls (Dec 2026):
 - `planSnapshot` and the timer engine: a plan item with a `count` expands into focus/break segments; `segMins` and `segInfo` already know both shapes.
 - `doc.progress` is keyed per page; a linked plan line writes to the target page's progress through the link's resolved key (`Links and tags`).
 - `migrate()`: no state change for step 1. The bridge needs no new state either: the link is in the text, the dots are on the project.
-- `site/demo.js` copies the parser rules and must follow.
+- `packages/core` is a port of these rules for the web app and the launch page, and must follow (docs/WEBAPP.md).

@@ -1,4 +1,4 @@
-# Sync, accounts and live links (being built)
+# Sync, accounts and live links
 
 Agreed with the owner, Dec 2026. See "State of the build" at the end.
 
@@ -20,7 +20,7 @@ The repo stays public, server included. Anyone can host their own; we charge for
 ## Encryption
 Google says who you are but gives no secret to encrypt with. So:
 - The first device makes the account key and shows a **recovery key** to save.
-- Another device gets the key by entering the recovery key, which a signed-in device can show. (Approval from a signed-in device is not built.)
+- Another device gets the key by entering the recovery key, which a signed-in device can show, or in the web app by scanning it as a QR code. (Approval from a signed-in device is not built.)
 - Losing every signed-in device and the recovery key loses the synced copy. Say so plainly when showing it. Local files are unaffected.
 - On the web the code that decrypts is served by us, so this protects stored data, not against a tampered site.
 

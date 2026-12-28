@@ -1,0 +1,137 @@
+// The page on screen is the page's whole text with some lines not shown: folded, outside the zoom, done and hidden, not
+// matching a search. They are only covered by decorations, and `guard` rewrites any edit that would touch them, so what
+// you can't see can't be lost by typing (docs/OUTLINE.md, "Interactions").
+import { Annotation, EditorSelection, EditorState, RangeSet, StateEffect, StateField, Transaction, type Text, type TransactionSpec } from "@codemirror/state";
+import { Decoration, EditorView, type DecorationSet } from "@codemirror/view";
+import { columns, leadOf } from "./text";
+
+/** The change came from the core (sync, a button, a structural command): take it as it is. */
+export const external = Annotation.define<boolean>();
+/** One of our own whole-line edits (indent, the heading), which moves hidden lines along on purpose. */
+export const structural = Annotation.define<boolean>();
+
+export interface Range { from: number; to: number }
+/** `ranges` cover whole lines, in order and never adjacent. `pad`: the indentation a zoomed branch's lines keep. */
+export interface Hidden { ranges: Range[]; pad: number; deco: DecorationSet; atomic: RangeSet<Decoration> }
+
+const cover = Decoration.replace({ block: true }), gone = Decoration.line({ class: "lg-gone" }), solid = Decoration.mark({});
+function build(doc: Text, ranges: Range[], pad: number): Hidden {
+  return {
+    ranges, pad,
+    // An empty line has nothing to cover, so it's collapsed by its class instead.
+    deco: Decoration.set(ranges.map((r) => (r.from === r.to ? gone.range(r.from) : cover.range(r.from, r.to)))),
+    atomic: RangeSet.of(ranges.filter((r) => r.from > 0 || r.to < doc.length).map((r) => solid.range(Math.max(0, r.from - 1), Math.min(doc.length, r.to + 1)))),
+  };
+}
+export function hiddenRanges(doc: Text, hidden: boolean[]): Range[] {
+  const out: Range[] = [];
+  for (let i = 0; i < hidden.length && i < doc.lines; i++) {
+    if (!hidden[i]) continue;
+    let j = i; while (j + 1 < hidden.length && j + 1 < doc.lines && hidden[j + 1]) j++;
+    out.push({ from: doc.line(i + 1).from, to: doc.line(j + 1).to }); i = j;
+  }
+  return out;
+}
+export const setHidden = StateEffect.define<{ hidden: boolean[]; pad: number }>();
+export const hiddenField = StateField.define<Hidden>({
+  create: (s) => build(s.doc, [], 0),
+  update(v, tr) {
+    for (const e of tr.effects) if (e.is(setHidden)) return build(tr.newDoc, hiddenRanges(tr.newDoc, e.value.hidden), e.value.pad);
+    if (!tr.docChanged || !v.ranges.length) return v;
+    const doc = tr.newDoc, ranges: Range[] = [];
+    for (const r of v.ranges) {
+      if (tr.changes.touchesRange(r.from, r.to) === "cover" && r.to > r.from) continue;
+      const a = doc.lineAt(tr.changes.mapPos(r.from, 1)).from, b = doc.lineAt(Math.max(a, tr.changes.mapPos(r.to, -1))).to, last = ranges[ranges.length - 1];
+      if (last && a <= last.to + 1) last.to = Math.max(last.to, b); else ranges.push({ from: a, to: b });
+    }
+    return build(doc, ranges, v.pad);
+  },
+  provide: (f) => [EditorView.decorations.from(f, (v) => v.deco), EditorView.atomicRanges.of((view) => view.state.field(f).atomic)],
+});
+
+export const hiddenAt = (h: Hidden, pos: number) => h.ranges.find((r) => pos >= r.from && pos <= r.to);
+/** The first and last positions that show. `from > to` when nothing does. */
+export function shownSpan(state: EditorState): Range {
+  const h = state.field(hiddenField).ranges, a = h[0], b = h[h.length - 1];
+  return { from: a && a.from === 0 ? a.to + 1 : 0, to: b && b.to === state.doc.length ? b.from - 1 : state.doc.length };
+}
+/** The line shown before or after the one at `pos`, or null. */
+export function neighbour(state: EditorState, pos: number, dir: -1 | 1) {
+  const h = state.field(hiddenField), l = state.doc.lineAt(pos);
+  let p = dir < 0 ? l.from - 1 : l.to + 1;
+  if (p < 0 || p > state.doc.length) return null;
+  const r = hiddenAt(h, p); if (r) p = dir < 0 ? r.from - 1 : r.to + 1;
+  return p < 0 || p > state.doc.length ? null : state.doc.lineAt(p);
+}
+export const textStart = (l: { from: number; text: string }) => l.from + leadOf(l.text).length;
+
+const passes = (tr: Transaction) => tr.annotation(external) || tr.annotation(structural) || tr.isUserEvent("undo") || tr.isUserEvent("redo");
+
+/** Keeps edits off hidden lines, and a zoomed branch's lines inside the branch. */
+const guardEdits = EditorState.transactionFilter.of((tr) => {
+  if (!tr.docChanged || passes(tr)) return tr;
+  const state = tr.startState, doc = state.doc, h = state.field(hiddenField), span = shownSpan(state);
+  if (!h.ranges.length && !h.pad) return tr;
+  if (span.from > span.to) return [];
+  let touched = false, caret = -1;
+  const changes: { from: number; to: number; insert: string }[] = [];
+  tr.changes.iterChanges((from, to, _f, _t, ins) => {
+    let a = Math.max(span.from, Math.min(span.to, from)), b = Math.max(a, Math.min(span.to, to)), insert = ins.toString();
+    const ra = hiddenAt(h, a), rb = hiddenAt(h, b);
+    if (ra) a = Math.min(span.to, ra.to + 1);
+    if (rb) b = Math.max(a, rb.from - 1);
+    const inside = h.ranges.filter((r) => r.from > a && r.to < b);
+    if (inside.length) {
+      // The lines on either side join; what was hidden between them follows, under the line they became. It's worked
+      // around, never replaced, so it stays hidden.
+      const end = doc.lineAt(b).to, first = inside[0]!, last = inside[inside.length - 1]!;
+      caret = a + insert.length; touched = true;
+      changes.push({ from: a, to: first.from - 1, insert: insert + doc.sliceString(b, end) });
+      inside.forEach((r, i) => { const next = inside[i + 1]; if (next && next.from - 1 > r.to) changes.push({ from: r.to, to: next.from - 1, insert: "" }); });
+      if (end > last.to) changes.push({ from: last.to, to: end, insert: "" });
+      return;
+    } else if (a === b && insert[0] === "\n") {
+      // A new line after a folded one goes after what's folded under it.
+      const r = h.ranges.find((x) => x.from === a + 1);
+      if (r) { a = b = r.to; caret = a + insert.length; touched = true; }
+    }
+    if (a !== from || b !== to) touched = true;
+    changes.push({ from: a, to: b, insert });
+  });
+  const spec: TransactionSpec = touched ? {
+    changes, effects: tr.effects, scrollIntoView: tr.scrollIntoView, selection: caret >= 0 ? EditorSelection.cursor(caret) : undefined,
+    annotations: tr.annotation(Transaction.userEvent) ? Transaction.userEvent.of(tr.annotation(Transaction.userEvent)!) : undefined,
+  } : tr;
+  if (!h.pad) return spec;
+  const set = touched ? state.changes(changes) : tr.changes, after = touched ? set.apply(doc) : tr.newDoc, pads: { from: number; insert: string }[] = [];
+  set.iterChangedRanges((_a, _b, from, to) => {
+    for (let p = from; p <= to;) {
+      const l = after.lineAt(p), miss = h.pad - columns(leadOf(l.text));
+      if (miss > 0 && l.text.trim() && !pads.some((x) => x.from === l.from)) pads.push({ from: l.from, insert: " ".repeat(miss) });
+      p = l.to + 1;
+    }
+  });
+  return pads.length ? [spec, { changes: pads, sequential: true }] : spec;
+});
+
+/** A caret never sits in hidden lines or in a line's indentation: it goes to where the text starts. */
+const guardCaret = (touch: () => boolean) => EditorState.transactionFilter.of((tr) => {
+  if (!tr.selection || tr.docChanged) return tr;
+  const state = tr.startState, h = state.field(hiddenField), span = shownSpan(state); if (span.from > span.to) return tr;
+  const was = state.selection.main, now = tr.selection.main;
+  const place = (p: number, old: number) => {
+    let q = Math.max(span.from, Math.min(span.to, p));
+    const r = hiddenAt(h, q); if (r) q = p < old ? r.from - 1 : Math.min(span.to, r.to + 1);
+    const l = state.doc.lineAt(q), t = textStart(l);
+    if (q >= t) return q;
+    // Going left from where the text starts leaves the line; anything else lands on the text.
+    if (p < old && old <= t && old >= l.from) { const up = neighbour(state, l.from, -1); return up ? up.to : t; }
+    return t;
+  };
+  // Native selection handles belong to the phone: moving an end under someone's finger would drop it.
+  if (!now.empty && touch()) return tr;
+  const head = place(now.head, was.head), anchor = now.empty ? head : place(now.anchor, now.anchor === was.anchor ? now.anchor : was.anchor);
+  if (head === now.head && anchor === now.anchor) return tr;
+  return [tr, { selection: now.empty ? EditorSelection.cursor(head) : EditorSelection.range(anchor, head), sequential: true }];
+});
+export const hiding = (touch: () => boolean) => [hiddenField, guardEdits, guardCaret(touch)];

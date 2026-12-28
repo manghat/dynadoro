@@ -1,0 +1,47 @@
+{
+  "name": "web",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite dev",
+    "build": "vite build",
+    "serve": "vite preview",
+    "check-types": "tsr generate && tsc --noEmit",
+    "test": "vitest run --dir src --passWithNoTests",
+    "e2e": "playwright test"
+  },
+  "dependencies": {
+    "@codemirror/commands": "^6",
+    "@codemirror/state": "^6",
+    "@codemirror/view": "^6",
+    "@dynadoro/core": "workspace:*",
+    "@dynadoro/sync": "workspace:*",
+    "@dynadoro/ui": "workspace:*",
+    "@tanstack/react-router": "^1.172.1",
+    "jsqr": "^1.4.0",
+    "lucide-react": "catalog:",
+    "react": "catalog:",
+    "react-dom": "catalog:"
+  },
+  "devDependencies": {
+    "@dynadoro/config": "workspace:*",
+    "@playwright/test": "^1.66.1",
+    "@tailwindcss/vite": "^4.3.5",
+    "@tanstack/router-cli": "^1",
+    "@tanstack/router-plugin": "^1.170.3",
+    "@types/node": "catalog:",
+    "@types/react": "catalog:",
+    "@types/react-dom": "catalog:",
+    "@vitejs/plugin-react": "^6.4.0",
+    "fake-indexeddb": "^6.2.9",
+    "tailwindcss": "catalog:",
+    "typescript": "catalog:",
+    "vite": "^8.4.6",
+    "vite-plugin-pwa": "^2.0.0",
+    "vitest": "catalog:",
+    "workbox-precaching": "^7",
+    "workbox-routing": "^7",
+    "workbox-strategies": "^7"
+  }
+}

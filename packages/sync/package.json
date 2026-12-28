@@ -1,0 +1,14 @@
+{
+  "name": "@dynadoro/sync",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": { ".": "./src/index.ts", "./*": "./src/*.ts" },
+  "scripts": { "check-types": "tsc --noEmit", "test": "vitest run" },
+  "devDependencies": {
+    "@dynadoro/config": "workspace:*",
+    "@types/node": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  }
+}

@@ -6,3 +6,13 @@ dist/
 .env*
 site/app/
 data/
+
+# The web app workspace (docs/WEBAPP.md)
+node_modules
+dist
+*.tsbuildinfo
+.turbo
+apps/web/src/routeTree.gen.ts
+apps/web/dev-dist
+playwright-report
+test-results

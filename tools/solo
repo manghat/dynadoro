@@ -1,0 +1,5 @@
+#!/bin/bash
+# Runs a heavy command (a browser, a full build) one at a time across every session on this Mac, which has 8 GB.
+#   tools/solo bunx playwright test
+# The system frees the lock when the command ends, however it ends.
+exec /usr/bin/lockf -k /tmp/dynadoro-solo.lockfile "$@"
