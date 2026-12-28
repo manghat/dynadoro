@@ -26,7 +26,7 @@ Bun workspaces and Turborepo. `bun install`, `bun run dev`, `bun run test`, `bun
 
 ## Rules
 - The contract is `packages/core/src/types.ts`. Need a change? Tell the lead; don't fork it.
-- New dependencies need a reason in your report. No animation library, no state library, no component kit beyond what's there. First load of the app: under 250 KB of JavaScript gzipped.
+- New dependencies need a reason in your report. No animation library, no state library, no component kit beyond what's there. First load of the app: under 280 KB of JavaScript gzipped (raised from 250 by the owner, Dec 2026, so the page is there to write on at once).
 - Copy: plain, warm, short. No exclamation marks, no emoji in UI chrome. Reuse the shipped wording where there is some.
 - The words-that-come-alive drawings (`web/fx.js`) are an Easter egg: not in this version, and never mentioned anywhere public.
 - Accessibility is part of done: keyboard for everything, visible focus, names on icon buttons, 44px touch targets, Reduce Motion, WCAG AA contrast in both themes.

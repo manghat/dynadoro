@@ -31,7 +31,7 @@ Read first: `CLAUDE.md`, `docs/WEBAPP.md`, `docs/PRODUCT.md`, `docs/SYNC.md`, `p
 - An old visitor's pages, settings, session and running timer are all there (test with a profile made by the old app).
 - Two browser profiles and the shipped `web/` app sync both ways against a local `server/server.mjs`: text, ticks, settings, a running timer, a live link. Edits made offline on both sides survive.
 - Reload, sleep, and airplane mode lose nothing. It opens with no network.
-- `bun run test`, `check-types`, `lint`, `build`, `node --test tests/sync.test.mjs` and the e2e suite pass. First load under 250 KB of JavaScript gzipped.
+- `bun run test`, `check-types`, `lint`, `build`, `node --test tests/sync.test.mjs` and the e2e suite pass. First load under 280 KB of JavaScript gzipped.
 
 ## Talking to people
 - Builders: `SendMessage` to `web-core`, `web-editor`, `web-shell`, `web-platform` (check names with ListAgents). If that doesn't get through, `rex send` to their tab, then `rex send-key … enter`. Check on them by reading their branch and `rex capture`.
