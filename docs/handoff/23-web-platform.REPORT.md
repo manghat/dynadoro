@@ -32,6 +32,8 @@ Storage, moving in, sync, accounts, installing, offline, sound and notifications
 - **A block that ended while the tab slept** is told with its real time, not chimed.
 - **A chime the browser blocks is dropped**, so it can't sound late at the next tap.
 - **An update waits** until no tab has been used for a minute and no timer is running, or you press Restart. A hidden tab counts as unused.
+- **One place decides which offer shows, and when** (`src/platform/offer.ts`). One whose moment hasn't come is passed over, so it can't hide another. "Not now" to an update holds for that visit; the update still goes in by itself once nobody is using the app.
+- **Whether the server can sync is asked again after no answer**: on coming online, on focus (at most every 5 seconds), and once a minute while the page is in view. A plain "no" isn't asked again by the clock.
 - **An imported `.md` is cleaned** (`cleanPage` in `files.ts`): only the right types, and only numbers and dates every app can write back. Its id isn't used.
 - **`frame-ancestors 'self'`**: our own site may want to show the app, and other sites still can't.
 - **The QR code holds the key and is only shown on screen.** It isn't a web address, so scanning it with a phone's camera sends nothing anywhere.
