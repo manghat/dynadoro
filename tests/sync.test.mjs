@@ -132,7 +132,7 @@ test.after(async () => { http.close(); google.close(); redis?.server.close(); aw
 
 function device(pages = {}) {
   const d = {
-    docs: structuredClone(pages), settings: { pomo: 25, theme: 'dark' }, run: null, notes: [], n: 0, net: true, samples: new Set(), saved: null, lose: 0, // how many writes land without their answer getting here
+    docs: structuredClone(pages), settings: { pomo: 25, theme: 'dark' }, run: null, notes: [], n: 0, net: true, samples: new Set(), saved: null, hang: null, held: [], lose: 0, // how many writes land without their answer getting here
   };
   const host = {
     pages: () => structuredClone(d.docs), order: () => Object.keys(d.docs),
@@ -145,6 +145,7 @@ function device(pages = {}) {
   };
   d.sync = C.createSync({ host, server: base, storage: { get: () => d.saved, set: (s) => { d.saved = s; } }, fetch: async (u, o) => {
     if (!d.net) throw new TypeError('offline');
+    if (d.hang?.(String(u), o)) await new Promise((ok, no) => d.held.push({ ok, no })); // no answer, until a test lets go
     const res = await fetch(u, o);
     if (d.lose && o.method === 'PUT' && res.ok) { d.lose--; throw new TypeError('the answer was lost'); }
     return res;
@@ -534,4 +535,78 @@ test('joining an account with the timer on a sample page: the page stays with it
 test('joining an account that has the same page: one copy, and the timer goes on there', async () => {
   const { b } = await joinWith('twin', { here: { p: page('Same - 20') }, there: { q: page('Same - 20') }, steps: [['here', going('p', 1)]] });
   assert.deepEqual(Object.keys(b.docs), ['q']); assert.deepEqual(b.run, going('q', 1));
+});
+
+// ─── A server that takes a request and never answers ───
+const soon = async (is, what, ms = 4000) => { const end = realNow() + ms; while (!is()) { if (realNow() > end) assert.fail(`still waiting: ${what}`); await new Promise((ok) => setTimeout(ok, 10)); } };
+const letGo = (d, how = 'ok') => { d.hang = null; d.held.splice(0).forEach((h) => h[how](new TypeError('gave up'))); };
+for (const end of ['ok', 'no']) test(`a link that hangs holds up nothing else, then ${end === 'ok' ? 'answers' : 'gives up'}`, async () => {
+  ahead += 61e3; Date.now = () => realNow() + ahead; sub = `hang-link-${end}`;
+  const a = device({ p: page('Stuck'), q: page('Free', 'Free'), r: page('Alone', 'Alone') }), b = device(), c = device();
+  await signIn(a); const key = a.sync.recoveryKey(); await signIn(b); await b.sync.enterKey(key);
+  await a.sync.share('p'); const id = await c.sync.join((await a.sync.share('q')).split('#p=')[1]); await a.sync.sync(); await b.sync.sync();
+  const room = `/api/rooms/${a.sync.linked('p').r}`; a.hang = (u) => u.includes(room);
+  a.docs.p.text = L('Stuck', 'waits'); a.docs.q.text = L('Free', 'one'); a.docs.r.text = L('Alone', 'one');
+  const round = a.sync.sync();
+  await soon(() => a.held.length, 'the link to hang');
+  await soon(() => { c.sync.sync(); return c.docs[id].text === L('Free', 'one'); }, 'the other link');
+  await soon(() => { b.sync.sync(); return b.docs.r.text === L('Alone', 'one'); }, 'the account');
+  assert.equal(b.docs.p.text, 'Stuck', 'words the link hasn’t had wait for it');
+  // And again, with that request still out: what's written next goes too, both ways.
+  a.docs.r.text = L('Alone', 'one', 'two'); a.docs.q.text = L('Free', 'one', 'two'); a.sync.sync();
+  await soon(() => { b.sync.sync(); c.sync.sync(); return b.docs.r.text === a.docs.r.text && c.docs[id].text === a.docs.q.text; }, 'the next edits');
+  b.docs.r.text += '\nfrom b'; await b.sync.sync();
+  await soon(() => { a.sync.sync(); return a.docs.r.text === b.docs.r.text; }, 'b’s edit to arrive');
+  assert.equal(a.held.length, 1, 'one request at a time to a link');
+  letGo(a, end); await round; await a.sync.sync(); await b.sync.sync(); await a.sync.sync();
+  assert.equal(a.docs.p.text, L('Stuck', 'waits')); assert.deepEqual(b.docs, a.docs);
+  assert.equal(a.sync.status().error, ''); assert.deepEqual(JSON.parse(a.saved).sent, {});
+});
+test('an account that hangs doesn’t hold up a live link', async () => {
+  ahead += 61e3; Date.now = () => realNow() + ahead; sub = 'hang-account';
+  const a = device({ p: page('Shared'), r: page('Alone', 'Alone') }), c = device();
+  await signIn(a); const id = await c.sync.join((await a.sync.share('p')).split('#p=')[1]); await a.sync.sync();
+  a.hang = (u) => u.includes('/api/vault');
+  a.docs.r.text = 'Alone now'; const round = a.sync.sync(); await soon(() => a.held.length, 'the account to hang');
+  for (const x of ['one', 'two']) { a.docs.p.text += `\n${x}`; a.sync.sync(); await soon(() => { c.sync.sync(); return c.docs[id].text === a.docs.p.text; }, x); }
+  assert.equal(a.held.length, 1);
+  letGo(a, 'no'); await round; await a.sync.sync(); assert.equal(a.sync.status().error, '');
+});
+test('a link ended while a request to it hangs doesn’t come back', async () => {
+  const a = device({ p: page('x') }); await a.sync.share('p'); const room = a.sync.linked('p').r;
+  a.hang = (u, o) => o.method === 'PUT' && u.includes(room); a.docs.p.text = 'xy';
+  const round = a.sync.sync(); await soon(() => a.held.length, 'the write to hang');
+  a.sync.stop('p'); await soon(() => !a.sync.linked('p'), 'the link to end');
+  letGo(a, 'no'); await round; await a.sync.sync();
+  const st = JSON.parse(a.saved); assert.deepEqual([st.links, st.rooms], [{}, {}]); assert.equal(a.sync.status().error, '');
+});
+test('answers that come late, in any order: nothing is lost or doubled (random edits)', async () => {
+  for (let run = 0; run < 12; run++) {
+    ahead += 61e3; Date.now = () => realNow() + ahead; sub = `late-${run}`;
+    let seed = 101 + run * 7919; const rnd = (n) => (seed = (seed * 16807) % 2147483647) % n;
+    const a = device({ p: page(L('top', 'end')), r: page(L('top', 'end'), 'R') }), b = device();
+    await signIn(a); await signIn(b); await b.sync.enterKey(a.sync.recoveryKey()); await a.sync.share('p'); await a.sync.sync(); await b.sync.sync();
+    const real = globalThis.fetch; let slow = true;
+    globalThis.fetch = async (u, o) => {
+      if (slow && !rnd(3)) await new Promise((ok) => setTimeout(ok, rnd(8) ? rnd(60) : 1700)); // now and then longer than the account waits for a link
+      const res = await real(u, o); if (slow && !rnd(4)) await new Promise((ok) => setTimeout(ok, rnd(60))); return res;
+    };
+    try {
+      const set = (d, pg, i, s) => { const x = d.docs[pg].text.split('\n'); x[x.findIndex((l) => l.startsWith(i))] = s; d.docs[pg].text = x.join('\n'); };
+      const A = 'top by a - 20', B = 'end by b - 30', work = [];
+      for (let k = 4; k <= A.length; k++) { for (const pg of ['p', 'r']) { set(a, pg, 'top', A.slice(0, k)); set(b, pg, 'end', B.slice(0, k)); } work.push(a.sync.sync(), b.sync.sync()); await new Promise((ok) => setTimeout(ok, rnd(40))); }
+      await Promise.all(work); slow = false; for (let i = 0; i < 3; i++) { await a.sync.sync(); await b.sync.sync(); }
+      for (const pg of ['p', 'r']) { assert.equal(a.docs[pg].text, L(A, B), `run ${run}, page ${pg}`); assert.equal(b.docs[pg].text, L(A, B), `run ${run}, page ${pg}`); }
+    } finally { globalThis.fetch = real; }
+  }
+});
+test('with nothing new, a round asks once for the account and once for each link', async () => {
+  ahead += 3601e3; Date.now = () => realNow() + ahead; sub = 'one-each'; // links can only be made so often in an hour
+  const a = device({ p: page('x'), q: page('y', 'Y') }); await signIn(a); await a.sync.share('p'); await a.sync.share('q'); await a.sync.sync(); await a.sync.sync();
+  const real = globalThis.fetch;
+  for (const wait of [0, 40]) {
+    const asked = []; globalThis.fetch = async (u, o) => { if (String(u).startsWith(`${base}/api/`)) asked.push(`${o.method} ${new URL(u).pathname.split('/')[2]}`); if (String(u).includes('/rooms/')) await new Promise((ok) => setTimeout(ok, wait)); return real(u, o); };
+    try { await a.sync.sync(); } finally { globalThis.fetch = real; }
+    assert.deepEqual(asked.sort(), ['GET rooms', 'GET rooms', 'GET vault']);
+  }
 });

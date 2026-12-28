@@ -131,6 +131,8 @@ export function createSyncControl(o: SyncParts): SyncControl {
   function round(): Promise<void> {
     if (!tabs.leading() || !client.active()) return Promise.resolve();
     unsentAt = 0; clearTimeout(timer); if (waitingRound) return Promise.resolve();
+    // Joins the round that's going: whatever isn't waiting for an answer goes on.
+    if (running) { checkedAt = Date.now(); return client.sync(); }
     waitingRound = true; checkedAt = Date.now();
     return queue(async () => {
       waitingRound = false; running = true;
@@ -170,7 +172,7 @@ export function createSyncControl(o: SyncParts): SyncControl {
       on("online", () => { if (!available) void check(); void round(); }); on("focus", () => { usedAt = Date.now(); askAgain(FOCUS_MS); void round(); });
       every = setInterval(() => {
         if (!answered && !document.hidden) askAgain(ASK_MS);
-        if (running || waitingRound || !tabs.leading() || !client.active()) return;
+        if (waitingRound || !tabs.leading() || !client.active()) return;
         const now = Date.now();
         if (now - checkedAt >= syncEvery({
           visible: !document.hidden, sinceHeard: now - heardAt, sinceUsed: now - usedAt, linked: linkedHere(), running: core.state.run?.phase === "running",

@@ -6538,12 +6538,13 @@ Marketing and planning - 3
     host: syncHost,
     server: isNative || !/^https?:$/.test(location.protocol) ? HOSTED : location.origin,
     storage: { get: () => localStorage.getItem(SYNC_STORE), set: (s) => { try { localStorage.setItem(SYNC_STORE, s); } catch (e) {} } },
-    fetch: (url, o) => fetch(url, o),
+    // A server that takes a request and never answers is given up on, as in the web app.
+    fetch: (url, o) => fetch(url, AbortSignal.timeout ? { ...o, signal: AbortSignal.timeout(25e3) } : o),
   });
   const syncQuiet = () => Sync.quiet();
   // How long to leave between checks (docs/SYNC.md, "How often it checks"). Edits, focus and coming back online don't
   // wait for this. Every check costs the server money, and nearly all of them find nothing.
-  let theirsAt = 0, checkedAt = 0, syncing = 0, unsentAt = 0, cameAt = Date.now();
+  let theirsAt = 0, checkedAt = 0, syncing = 0, inRound = false, unsentAt = 0, cameAt = Date.now();
   // Something arrived from elsewhere in the last `ms`. (Typing here is no reason to look: a send is refused if
   // anyone else wrote, and that's when we find out.)
   const heard = (ms) => Date.now() - theirsAt < ms;
@@ -6558,11 +6559,13 @@ Marketing and planning - 3
     if ((!document.hidden && Date.now() - Math.max(lastInput, cameAt, theirsAt) < 3e5) || heard(6e4)) return 1e4;
     return !document.hidden || running ? 3e4 : 12e4;
   }
-  // One round at a time across tabs too, each starting from what the last one saved.
+  // One round at a time across tabs too, each starting from what the last one saved. During a round here, a call joins it:
+  // whatever isn't waiting for an answer goes on (web/sync/client.js).
   function runSync() {
     if (!PRIMARY || !Sync.active()) return Promise.resolve();
     checkedAt = Date.now(); unsentAt = 0; clearTimeout(syncT); syncing++;
-    const go = navigator.locks ? navigator.locks.request('dynadoro-sync', () => { Sync.reload(); return Sync.sync(); }) : Sync.sync();
+    const round = () => { Sync.reload(); inRound = true; return Sync.sync().finally(() => { inRound = false; }); };
+    const go = inRound || !navigator.locks ? Sync.sync() : navigator.locks.request('dynadoro-sync', round);
     return go.finally(() => { syncing--; checkedAt = Date.now(); });
   }
   // Called after every save: note whether a person just changed the timer, then send what's new.
@@ -6704,7 +6707,7 @@ Marketing and planning - 3
     document.addEventListener('compositionstart', () => { composing = true; }, true);
     document.addEventListener('compositionend', () => { composing = false; }, true);
     bindSync();
-    if (PRIMARY) setInterval(() => { if (!syncing && Date.now() - checkedAt >= syncEvery()) runSync(); }, 500);
+    if (PRIMARY) setInterval(() => { if ((!syncing || inRound) && Date.now() - checkedAt >= syncEvery()) runSync(); }, 500);
     if (PRIMARY) setInterval(() => { if (settingsOn) renderSync(); }, 4000);
     addEventListener('online', runSync); addEventListener('focus', () => { cameAt = Date.now(); runSync(); });
     runSync();
