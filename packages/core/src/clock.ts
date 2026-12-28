@@ -27,7 +27,7 @@ export function makeClock(c: Base & Parse & Rollup) {
 
   const fmtTime = (t: number) => { const p = timeParts(t); return p.period ? `${p.clock} ${p.period}` : p.clock; };
 
-  const isActive = (r: LiveRun | null): r is LiveRun => !!r && (r.phase === 'running' || r.phase === 'paused');
+  const isActive = (r: LiveRun | null): r is LiveRun & { phase: 'running' | 'paused' } => !!r && (r.phase === 'running' || r.phase === 'paused');
   // Inside a plan block in pomodoros the run is on part `sub` of its `segs` (focus, break, focus …). `subKey` ties
   // that to the block, so moving to another block (or the text shifting it) starts it from its first part.
   // `subSpent` / `subBreaks`: minutes the earlier parts took (all, and the breaks among them).
@@ -80,7 +80,8 @@ export function makeClock(c: Base & Parse & Rollup) {
     return { mins: es.reduce((a, x) => a + x.mins, 0), planned: es.reduce((a, x) => a + (x.planned || 0), 0) };
   }
   function activeAsk(): OpenAsk | null {
-    const r = c.run, a = r && r.ask ? { ...r.ask, docId: r.docId } : c.askView; if (!a) return null;
+    const r = c.run; if (!r?.ask) return null;
+    const a = { ...r.ask, docId: r.docId };
     const doc = docById(a.docId), l = doc && parseLines(doc.text, doc.kind).find((x) => x.type === 'task' && x.key === a.key);
     return l && !l.done ? { ...a, doc, line: l, kind: doc.kind } : null;
   }

@@ -1,6 +1,5 @@
-import { Switch as BaseSwitch } from "@base-ui/react/switch";
 import { cn } from "@dynadoro/ui/lib/utils";
-import { useId, type ReactNode } from "react";
+import { useId, type CSSProperties, type ReactNode } from "react";
 
 /** Rows that belong together. One surface, hairlines between, no cards inside cards. */
 export function Group({ children, className }: { children: ReactNode; className?: string }) {
@@ -24,9 +23,9 @@ export function SwitchRow({ name, sub, on, onChange }: { name: string; sub?: Rea
   return (
     <div className="flex items-center gap-4 py-3">
       <span className="flex min-w-0 flex-1 flex-col gap-0.5"><span id={id} className="font-medium">{name}</span>{sub && <span className="text-[12.5px] leading-snug text-muted phone:text-[14px]">{sub}</span>}</span>
-      <BaseSwitch.Root checked={on} onCheckedChange={onChange} aria-labelledby={id} className="relative h-6 w-10.5 shrink-0 rounded-full bg-tint/18 transition-colors data-checked:bg-focus-b touch:h-7.5 touch:w-12.5 after:absolute after:-inset-2.5">
-        <BaseSwitch.Thumb className="absolute top-0.5 left-0.5 size-5 rounded-full bg-knob shadow-sm transition-transform data-checked:translate-x-4.5 touch:size-6.5 touch:data-checked:translate-x-5" />
-      </BaseSwitch.Root>
+      <button type="button" role="switch" aria-checked={on} onClick={() => onChange(!on)} aria-labelledby={id} className="group relative h-6 w-10.5 shrink-0 rounded-full bg-tint/18 transition-colors aria-checked:bg-focus-b touch:h-7.5 touch:w-12.5 after:absolute after:-inset-2.5">
+        <span className="absolute top-0.5 left-0.5 size-5 rounded-full bg-knob shadow-sm transition-transform group-aria-checked:translate-x-4.5 touch:size-6.5 touch:group-aria-checked:translate-x-5" />
+      </button>
     </div>
   );
 }
@@ -45,7 +44,7 @@ export function Segments<T extends string>({ label, value, options, onChange, cl
 }
 export function Slider({ id, value, min, max, step = 1, onChange, onDone, label }: { id?: string; value: number; min: number; max: number; step?: number; onChange(v: number): void; onDone?(): void; label: string }) {
   return <input id={id} aria-label={label} type="range" value={value} min={min} max={max} step={step} onChange={(e) => onChange(+e.target.value)} onPointerUp={onDone} onKeyUp={onDone}
-    className="h-6 w-42 accent-(--focus-b) touch:h-11 phone:w-full" />;
+    style={{ "--v": `${((value - min) / (max - min)) * 100}%` } as CSSProperties} className="slider h-6 w-42 touch:h-11 phone:w-full" />;
 }
 export function Section({ id, title, sub, children }: { id: string; title: string; sub: string; children: ReactNode }) {
   return (

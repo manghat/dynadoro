@@ -1,0 +1,101 @@
+// How a line of the page is drawn: its colours, its indentation, and Markdown marks that hide until the caret is in them.
+// Every character stays in the document; nothing here changes the text.
+import type { Kind, Line, Token } from "@dynadoro/core";
+import type { Range as RangeOf } from "@codemirror/state";
+import { StateEffect, StateField } from "@codemirror/state";
+import { Decoration, EditorView, ViewPlugin, WidgetType, type DecorationSet, type ViewUpdate } from "@codemirror/view";
+import type { Controller } from "./controller";
+import { hiddenAt, hiddenField } from "./hidden";
+import { columns, defaultUnit, leadOf } from "./text";
+
+/** Something outside the text changed (the run, a setting, the focus): draw the lines again. */
+export const redraw = StateEffect.define<null>();
+/** One line lifted or slid by a finger or the pointer. */
+export const setMoving = StateEffect.define<{ lines: [number, number] | null; cls: string }>();
+
+const gone = Decoration.replace({});
+const isMark = (cls: string) => /(?:^| )(?:hl-mk|md-mk)(?: |$)/.test(cls), opens = (cls: string) => /(?:^| )(?:md-tok|hl-wiki|hl-mdl)(?: |$)/.test(cls);
+const lead = Decoration.mark({ class: "lg-lead" });
+
+/** The colours of one line. `caret`: where the caret is in it, or -1. */
+function lineMarks(at: number, raw: string, tokens: Token[], kind: Kind, line: Line | undefined, caret: number, fenceOpen: boolean, ink: (tag: string) => string | null, out: RangeOf<Decoration>[]) {
+  for (const t of tokens) {
+    if (t.to <= t.from) continue;
+    let cls = t.cls; const attributes: Record<string, string> = {};
+    if (isMark(cls)) {
+      let host: Token | null = null;
+      for (const p of tokens) if (p !== t && opens(p.cls) && p.from <= t.from && p.to >= t.to && (!host || p.to - p.from <= host.to - host.from)) host = p;
+      if (!host || caret < host.from || caret > host.to) { out.push(gone.range(at + t.from, at + t.to)); continue; }
+    } else if (/md-fence/.test(cls)) { if (fenceOpen) cls += " open"; else if (/beside/.test(cls)) { out.push(gone.range(at + t.from, at + t.to)); continue; } }
+    else if (/md-hr/.test(cls) && caret >= t.from && caret <= t.to) cls += " open";
+    else if (/hl-num/.test(cls)) {
+      // The page's own unit after a bare number: drawn, never in the text.
+      if (/^\d+(?:\.\d+)?\s*$/.test(raw.slice(t.from, t.to))) attributes["data-u"] = defaultUnit(kind, !!line?.isBreak);
+    } else if (t.tag) { const c = ink(t.tag); if (c) attributes.style = `--tag:${c}`; }
+    if (opens(cls) && !(caret >= t.from && caret <= t.to)) cls += " shut";
+    out.push(Decoration.mark({ class: cls, attributes }).range(at + t.from, at + t.to));
+  }
+}
+
+export function lineColours(ctrl: Controller) {
+  return ViewPlugin.fromClass(class {
+    decorations: DecorationSet;
+    constructor(view: EditorView) { this.decorations = this.build(view); }
+    update(u: ViewUpdate) {
+      if (u.docChanged && ctrl.heldHead >= 0) ctrl.heldHead = u.changes.mapPos(ctrl.heldHead);
+      if (u.docChanged || u.viewportChanged || u.selectionSet || u.focusChanged || u.transactions.some((t) => t.effects.length)) this.decorations = this.build(u.view);
+      ctrl.measure();
+    }
+    build(view: EditorView): DecorationSet {
+      const { state } = view, { doc, lines, rows } = ctrl.page(state), h = state.field(hiddenField), moving = state.field(movingField), out: RangeOf<Decoration>[] = [];
+      const head = view.hasFocus && !ctrl.holdMarks ? state.selection.main.head : ctrl.holdMarks ? ctrl.heldHead : -1, headLine = head >= 0 ? state.doc.lineAt(head).number - 1 : -1;
+      const hl = lines[headLine], block = hl?.type === "code" ? (hl.at as number) : -1;
+      const { marks } = ctrl.page(state), { dim, hits } = ctrl.marks(state);
+      for (const { from, to } of view.visibleRanges) for (let pos = from; pos <= to;) {
+        const l = state.doc.lineAt(pos), n = l.number - 1, r = hiddenAt(h, l.from); pos = l.to + 1;
+        if (r) { pos = r.to + 1; continue; }
+        const line = lines[n], row = rows[n], ind = leadOf(l.text), cols = columns(ind), code = line?.type === "code";
+        let cls = marks[n] ?? "";
+        if (dim?.[n]) cls += " ln-quiet";
+        if (hits?.size && !hits.has(n) && line?.type !== "blank") cls += " ln-ctx";
+        if (row && row.parts.length) cls += ctrl.below(n, row) ? " ln-under" : ctrl.wide(row) ? " ln-ans ln-wide" : " ln-ans";
+        if (code) cls += ` ln-code ln-code-${line.fence as string}`;
+        if (moving.lines && n >= moving.lines[0] && n <= moving.lines[1]) cls += ` ${moving.cls}`;
+        out.push(Decoration.line({ class: cls.trim() || undefined, attributes: { style: `--n:${Math.max(0, cols - h.pad)};--c:${cols}` } }).range(l.from));
+        if (ind) out.push(lead.range(l.from, l.from + ind.length));
+        lineMarks(l.from, l.text, ctrl.core.tokens(l.text, doc.kind, line), doc.kind, line, headLine === n ? head - l.from : -1, code && line.at === block, ctrl.ink, out);
+        const hit = hits?.get(n);
+        if (hit) for (const [a, b] of hit) if (b > a) out.push(Decoration.mark({ class: ctrl.props.search?.current === n ? "lg-hit cur" : "lg-hit" }).range(l.from + a, l.from + Math.min(b, l.length)));
+      }
+      return Decoration.set(out, true);
+    }
+  }, { decorations: (v) => v.decorations });
+}
+
+export const movingField = StateField.define<{ lines: [number, number] | null; cls: string }>({
+  create: () => ({ lines: null, cls: "" }),
+  update(v, tr) { for (const e of tr.effects) if (e.is(setMoving)) return e.value; return tr.docChanged && v.lines ? { lines: null, cls: "" } : v; },
+});
+
+// ─── Room under a line: a long answer, or what the line can do (docs/WEBAPP.md "Phone") ───
+export interface Slot { line: number; kind: "answer" | "tray" }
+class SlotWidget extends WidgetType {
+  constructor(readonly id: string, readonly ctrl: Controller) { super(); }
+  eq(o: SlotWidget) { return o.id === this.id; }
+  toDOM() { const el = document.createElement("div"); el.className = "lg-slot"; this.ctrl.slotIn(this.id, el); return el; }
+  destroy(el: HTMLElement) { this.ctrl.slotOut(this.id, el); }
+  get estimatedHeight() { return this.id.startsWith("tray") ? 52 : 26; }
+  ignoreEvent() { return true; }
+}
+export const setSlots = StateEffect.define<Slot[]>();
+export const slotId = (s: Slot) => `${s.kind}:${s.line}`;
+export const slotField = (ctrl: Controller) => StateField.define<DecorationSet>({
+  create: () => Decoration.none,
+  update(v, tr) {
+    for (const e of tr.effects) if (e.is(setSlots)) {
+      return Decoration.set(e.value.filter((s) => s.line < tr.newDoc.lines).map((s) => Decoration.widget({ widget: new SlotWidget(slotId(s), ctrl), block: true, side: 1 }).range(tr.newDoc.line(s.line + 1).to)));
+    }
+    return tr.docChanged ? v.map(tr.changes) : v;
+  },
+  provide: (f) => EditorView.decorations.from(f),
+});
