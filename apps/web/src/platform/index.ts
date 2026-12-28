@@ -26,6 +26,15 @@ export interface Inside {
   say(text: string, action?: { label: string; run(): void }, ms?: number): void;
   signIn(): Promise<void>; finishSignIn(code: string): Promise<boolean>;
 }
+/** `window.DynadoroTest`, only with ?test in the address. */
+export interface TestHook {
+  /** `core.replace(change, "sync")` is a change from another device. */
+  core: Core;
+  /** Everything so far is on disk, so a reload brings it back. */
+  flush(): Promise<void>;
+  /** Show this state (a full disk, sync locked, an offer) until the next call; {} goes back to the truth. */
+  status(p: Partial<PlatformStatus>): void;
+}
 type Said = Parameters<ShellHost["say"]>;
 const DAY = 864e5;
 /** What a first visit opens on: one page that explains itself, in place of the shipped app's two samples. */
@@ -184,15 +193,18 @@ export async function createPlatform(): Promise<Platform & { inside: Inside; sto
       location.assign(url);
     },
   };
+  let pretend: Partial<PlatformStatus> = {}; // tests only
   const compute = (): PlatformStatus => {
     const v = sync.view.get(), h = keeper.health.get();
     const state = !v.account ? (v.links.length && v.error === "offline" ? "offline" : "off") : v.locked ? "locked" : v.error === "offline" ? "offline" : v.error ? "error" : v.busy ? "busy" : "ok";
-    return { storage: h === "failing" ? "full" : h, online: navigator.onLine, sync: { state, ...(v.account ? { email: v.account.email } : {}), ...(v.at ? { at: v.at } : {}), ...(v.error ? { error: v.error } : {}) }, offer: offer() };
+    return { storage: h === "failing" ? "full" : h, online: navigator.onLine, sync: { state, ...(v.account ? { email: v.account.email } : {}), ...(v.at ? { at: v.at } : {}), ...(v.error ? { error: v.error } : {}) }, offer: offer(), ...pretend };
   };
   // The same object while nothing changed, so React can read it.
   let status = compute(), shown = JSON.stringify(status);
   const changed = live(0), refresh = () => { const next = compute(), s = JSON.stringify(next); if (s !== shown) { status = next; shown = s; changed.set(changed.get() + 1); } };
   for (const l of [sync.view, device.view, updates.ready, keeper.health]) l.subscribe(refresh);
+  // With ?test in the address, as in the shipped app: a browser test can read and change pages, and see each trouble.
+  if (new URLSearchParams(location.search).has("test")) Object.assign(window, { DynadoroTest: { core, flush: () => keeper.flush(), status(p: Partial<PlatformStatus>) { pretend = p; refresh(); } } satisfies TestHook });
   core.subscribe(refresh); on("online", refresh); on("offline", refresh);
 
   const syncRows = soon(async () => (await import("./ui/sync-settings")).syncSettings(inside)), deviceRows = soon(async () => (await import("./ui/device-settings")).deviceSettings(inside));

@@ -131,3 +131,12 @@ test("a new number on the running line: the timer follows, here and on the other
   await write(a, "Write - 45\nEmail - 5"); await expect.poll(() => run(a), { timeout: 2500 }).toMatch(/^4[34]:\d\d · Write$/);
   await expect.poll(() => run(b), { timeout: 40_000 }).toMatch(/^4[34]:\d\d · Write$/); await other.close();
 });
+
+test("the hook for tests is only there with ?test, and goes through the real saving", async ({ server, ctx }) => {
+  type T = { DynadoroTest?: import("../src/platform").TestHook }; const p = await open(ctx, server); expect(await p.evaluate(() => "DynadoroTest" in window)).toBe(false);
+  await p.goto(`${server.url}/app/?test`); await expect(box(p)).toBeVisible();
+  await p.evaluate(async () => { const t = (window as T).DynadoroTest!; t.core.replace((s) => { s.docs[0]!.text = "From elsewhere - 5"; }, "sync"); await t.flush(); });
+  await words(p).toBe("From elsewhere - 5"); await p.reload(); await words(p).toBe("From elsewhere - 5");
+  const says = p.getByText("This browser is out of space"); await p.evaluate(() => (window as T).DynadoroTest!.status({ storage: "full" })); await expect(says).toBeVisible();
+  await p.evaluate(() => (window as T).DynadoroTest!.status({})); await expect(says).toBeHidden();
+});
