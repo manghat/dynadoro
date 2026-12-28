@@ -19,7 +19,7 @@ export interface TestServer {
 function fakeRedis() {
   const data = new Map<string, { v: string; until: number }>();
   const live = (k: string) => { const x = data.get(k); if (x?.until && Date.now() > x.until) data.delete(k); return data.get(k); };
-  const run: Record<string, (...a: string[]) => unknown> = {
+  const run: Record<string, (...a: any[]) => unknown> = {
     GET: (k) => live(k!)?.v ?? null,
     SET: (k, v, ...o) => { if (o.includes("NX") && live(k!)) return null; const px = o.indexOf("PX"); data.set(k!, { v: String(v), until: px < 0 ? 0 : Date.now() + +o[px + 1]! }); return "OK"; },
     DEL: (k) => (data.delete(k!) ? 1 : 0),
@@ -27,7 +27,16 @@ function fakeRedis() {
     PEXPIRE: (k, ms) => { const x = live(k!); if (!x) return 0; x.until = Date.now() + +ms!; return 1; },
     GETRANGE: (k, from, to) => { const v = live(k!)?.v ?? "", at = (i: number) => (i < 0 ? Math.max(0, v.length + i) : i); return v.slice(at(+from!), at(+to!) + 1); },
     SCAN: (_c, _m, pattern) => ["0", [...data.keys()].filter((k) => k.startsWith(pattern!.slice(0, -1)))],
-    EVAL: (_s, _n, k, mine) => (live(k!)?.v === mine && data.delete(k!) ? 1 : 0),
+    // The scripts in server/redis.mjs, in JavaScript: swap a record, note a link was used, or release a lock.
+    EVAL: (script: string, _n, k: string, mine, version: number, used, ttl: number, create) => {
+      if (!script.includes("GETRANGE")) return live(k)?.v === mine && data.delete(k) ? 1 : 0;
+      if (script.includes("SETRANGE")) { const x = live(k); if (!x) return "gone"; x.v = JSON.stringify({ ...JSON.parse(x.v), used: +mine }); x.until = Date.now() + version; return "ok"; }
+      const x = live(k), cur = x && (JSON.parse(x.v) as { version: number; owner?: string });
+      if (!cur && (create !== 1 || version)) return ["gone"];
+      if ((cur ? cur.version : 0) !== version) return ["stale", String(cur ? cur.version : 0)];
+      data.set(k, { v: JSON.stringify({ data: mine, version: version + 1, ...(cur?.owner ? { owner: cur.owner } : {}), used }), until: ttl ? Date.now() + ttl : 0 });
+      return ["ok", String(version + 1)];
+    },
   };
   return createServer(async (req, res) => { let s = ""; for await (const c of req) s += c; const [name, ...args] = JSON.parse(s) as string[]; res.end(JSON.stringify({ result: run[name!]!(...args) })); });
 }

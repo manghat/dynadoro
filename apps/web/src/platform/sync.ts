@@ -10,15 +10,21 @@ import type { Tabs } from "@/state/tabs";
 type Json = Record<string, unknown>;
 /** These belong to one machine or one window, so they don't follow you (web/app.js LOCAL_SETTINGS). */
 const LOCAL = new Set(["pal", "popStyle", "barStyle", "barTitle", "autoUpdate", "sideHidden", "zoom"]);
-const SETTLE_MS = 900, HOT_MS = 60_000, LOOK_MS = 4000;
-/** How long to leave between checks. Edits, focus and coming back online don't wait for it. Each check costs the server
- * something and nearly all find nothing, so it only looks often when something is likely to be there. */
-export function syncEvery(o: { sinceChange: number; visible: boolean; sharedPage: boolean; running: boolean; remainingMs: number; rings: boolean }): number {
-  if (o.sinceChange < HOT_MS) return 4000;
-  if (o.visible && o.sharedPage) return 4000; // writing together
+const LOOK_MS = 500;
+/** How long to leave between checks: the shipped app's rules (docs/SYNC.md "How often it checks"). Edits, focus and
+ *  coming back online don't wait for it. Each check costs the server something and nearly all find nothing. */
+export function syncEvery(o: {
+  visible: boolean; /** ms since something arrived from elsewhere */ sinceHeard: number; /** ms since a key, a click or coming back */ sinceUsed: number;
+  /** The page that's open has a live link. */ linked: boolean; running: boolean; remainingMs: number; rings: boolean;
+}): number {
+  if (o.visible && o.sinceHeard < 20_000) return 2000; // someone is at it right now
+  if (o.visible && (o.linked || o.sinceHeard < 60_000)) return 4000;
   if (o.running && o.remainingMs < 45_000 && o.rings) return 4000; // about to ring: a pause elsewhere has to get here first
+  if ((o.visible && Math.min(o.sinceUsed, o.sinceHeard) < 300_000) || o.sinceHeard < 60_000) return 10_000;
   return o.visible || o.running ? 30_000 : 120_000;
 }
+/** How long until an edit is sent: at a pause in the typing, and without one every few seconds. Sooner when someone's likely watching. */
+export const sendIn = (o: { together: boolean; sinceUnsent: number }): number => Math.max(0, Math.min(o.together ? 300 : 900, (o.together ? 1500 : 4000) - o.sinceUnsent));
 const copy = <T,>(v: T): T => (v === undefined ? v : (JSON.parse(JSON.stringify(v)) as T));
 
 export interface SyncView {
@@ -55,7 +61,7 @@ const uid = () => Math.random().toString(36).slice(2, 10);
 const blank = (kind: unknown): Doc => ({ id: uid(), kind: kind === "project" ? "project" : "plan", name: "", text: "", progress: {}, took: {}, folded: {}, zoom: null, created: Date.now(), file: null, meta: [] });
 
 interface RunMark { v: AppState["run"]; at?: number }
-/** Joining an account, the client takes the account's timer over this device's, even when the account has none. There's
+/** Only for joining an account: the client then takes the account's timer over this device's, even when the account has none. There's
  *  one timer, whoever touched it last, so a newer one going here stays. If its page made way for the same page from the
  *  account, it goes on there. Null: the account's is right. */
 function newerRun(mine: { pages: Record<string, Json>; run?: RunMark }, v: { pages: Record<string, Json>; run?: RunMark }): AppState["run"] {
@@ -68,8 +74,11 @@ function newerRun(mine: { pages: Record<string, Json>; run?: RunMark }, v: { pag
 export function createSyncControl(o: SyncParts): SyncControl {
   const { core, keeper, tabs } = o, origin = o.origin ?? location.origin;
   let composing = false, held = false, timer: ReturnType<typeof setTimeout> | undefined, every: ReturnType<typeof setInterval> | undefined;
-  let chain: Promise<unknown> = Promise.resolve(), running = false, trouble = "", available = false, keptRun = false;
+  let chain: Promise<unknown> = Promise.resolve(), running = false, trouble = "", available = false, keptRun = false, heardAt = 0, usedAt = Date.now(), unsentAt = 0;
 
+  // A key and nothing agreed yet. After that a change to the timer is told by what was agreed, never by two devices' clocks:
+  // End on a phone that runs ten seconds slow still ends it here.
+  const joining = () => { try { const st = JSON.parse(keeper.sync.state ?? "{}") as { account?: { key?: string | null } | null; base?: unknown }; return !!st.account?.key && !st.base; } catch { return false; } };
   const host: SyncHost = {
     pages: () => Object.fromEntries(core.state.docs.map((d) => [d.id, syncPage(d)])),
     order: () => core.state.docs.map((d) => d.id),
@@ -79,7 +88,8 @@ export function createSyncControl(o: SyncParts): SyncControl {
     }),
     apply(vault, before) {
       const v = vault as { pages: Record<string, Json>; order: string[]; settings?: Json; wins?: AppState["wins"]; pomoStreak?: number; run?: RunMark };
-      const kept = newerRun(before as { pages: Record<string, Json>; run?: RunMark }, v);
+      heardAt = Date.now();
+      const kept = joining() && newerRun(before as { pages: Record<string, Json>; run?: RunMark }, v);
       core.replace((s) => {
         s.docs = v.order.map((id) => {
           const p = v.pages[id]!, d = s.docs.find((x) => x.id === id);
@@ -95,6 +105,7 @@ export function createSyncControl(o: SyncParts): SyncControl {
     },
     page: (id) => { const d = core.doc(id); return d ? syncPage(d) : null; },
     applyPage(id, p) {
+      heardAt = Date.now();
       core.replace((s) => {
         const d = s.docs.find((x) => x.id === id); if (!d) return;
         // As an edit, so progress, folds and linked checks follow lines that were reworded.
@@ -121,7 +132,7 @@ export function createSyncControl(o: SyncParts): SyncControl {
       get sent() { return keeper.sync.sent; }, set sent(s) { keeper.sync.sent = s; },
       changed: () => keeper.changed(), flush: () => keeper.flush(),
     },
-    fetch: o.fetch ?? ((u, i) => fetch(u, i)), allowed: () => tabs.leading(),
+    fetch: o.fetch ?? ((u, i) => fetch(u, i)), allowed: () => tabs.leading(), ready: () => void round(),
   });
   const client = Sync.createSync({ host, server: origin, storage: wire.storage, fetch: wire.fetch });
 
@@ -135,9 +146,10 @@ export function createSyncControl(o: SyncParts): SyncControl {
 
   /** One thing at a time: rounds, signing in, sharing. */
   const queue = <T,>(fn: () => Promise<T>): Promise<T> => { const p = chain.then(fn, fn); chain = p.catch(() => {}); return p; };
-  let waitingRound = false, checkedAt = 0, changedAt = 0;
+  let waitingRound = false, checkedAt = 0;
   function round(): Promise<void> {
-    if (!tabs.leading() || !client.active() || waitingRound) return Promise.resolve();
+    if (!tabs.leading() || !client.active()) return Promise.resolve();
+    unsentAt = 0; clearTimeout(timer); if (waitingRound) return Promise.resolve();
     waitingRound = true; checkedAt = Date.now();
     return queue(async () => {
       waitingRound = false; running = true;
@@ -145,21 +157,27 @@ export function createSyncControl(o: SyncParts): SyncControl {
         trouble = "";
         if (await wire.settle()) client.reload();
         await client.sync();
-        // The client thinks the account's timer won. Say it's ours, and send it.
-        if (keptRun) { keptRun = false; client.touchedRun(); soon(); }
+        ours();
       } catch { trouble = "offline"; }
-      finally { running = false; show(); }
+      finally { running = false; checkedAt = Date.now(); show(); }
     });
   }
-  const soon = () => { if (tabs.leading() && client.active()) { clearTimeout(timer); timer = setTimeout(() => void round(), SETTLE_MS); } };
+  const linkedHere = () => !document.hidden && !!client.linked(core.state.current);
+  const soon = () => {
+    if (!tabs.leading() || !client.active()) return;
+    const now = Date.now(); unsentAt ||= now; clearTimeout(timer);
+    timer = setTimeout(() => void round(), sendIn({ together: linkedHere() || now - heardAt < 60_000, sinceUnsent: now - unsentAt }));
+  };
+  /** Joining kept this device's timer, but the client thinks the account's won. Say it's ours, and send it. */
+  const ours = () => { if (keptRun) { keptRun = false; client.touchedRun(); soon(); } };
   const act: SyncControl["act"] = async (fn) => {
     await tabs.lead();
-    return queue(async () => { try { return await fn(client); } finally { show(); await keeper.flush().catch(() => {}); } });
+    return queue(async () => { try { return await fn(client); } finally { ours(); show(); await keeper.flush().catch(() => {}); } });
   };
 
   // A person moved the timer here: this device rings from now on, and its timer is the newest.
   keeper.onRun(() => { if (tabs.leading()) client.touchedRun(); else void tabs.lead().then(() => client.touchedRun(), () => {}); });
-  const unsubscribe = core.subscribe((why) => { changedAt = Date.now(); if (why !== "sync") soon(); });
+  const unsubscribe = core.subscribe((why) => { if (why !== "sync") soon(); });
 
   const off = new AbortController(), on = (t: string, f: () => void, target: EventTarget = window) => target.addEventListener(t, f, { capture: true, signal: off.signal });
   return {
@@ -168,17 +186,18 @@ export function createSyncControl(o: SyncParts): SyncControl {
     reload() { client.reload(); show(); },
     recheck: () => { available = false; void check(); },
     start() {
-      on("pointerdown", () => { held = true; });
+      on("pointerdown", () => { held = true; usedAt = Date.now(); }); on("keydown", () => { usedAt = Date.now(); });
       for (const t of ["pointerup", "pointercancel", "blur"]) on(t, () => { held = false; });
       on("compositionstart", () => { composing = true; }, document);
       on("compositionend", () => { composing = false; }, document);
-      on("online", () => void round()); on("focus", () => void round());
+      on("online", () => void round()); on("focus", () => { usedAt = Date.now(); void round(); });
       every = setInterval(() => {
-        const s = core.state, now = Date.now(), wait = syncEvery({
-          sinceChange: now - changedAt, visible: !document.hidden, sharedPage: !!client.linked(s.current), running: s.run?.phase === "running",
+        if (running || waitingRound || !tabs.leading() || !client.active()) return;
+        const now = Date.now();
+        if (now - checkedAt >= syncEvery({
+          visible: !document.hidden, sinceHeard: now - heardAt, sinceUsed: now - usedAt, linked: linkedHere(), running: core.state.run?.phase === "running",
           remainingMs: core.clock()?.remainingMs ?? Infinity, rings: !!client.account() && !client.quiet(),
-        });
-        if (now - checkedAt >= wait - 500) void round(); // some slack, so a turn that comes early isn't put off to the next
+        })) void round();
       }, LOOK_MS);
       void round();
       void check();

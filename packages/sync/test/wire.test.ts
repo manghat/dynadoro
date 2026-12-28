@@ -7,8 +7,9 @@ let server: TestServer;
 
 type Page = { kind: string; name: string; text: string };
 function device(pages: Record<string, Page>, wired = true) {
-  const d = { docs: pages, lose: false as boolean | string, down: "", wire: null as Wire | null, disk: { state: null as string | null, sent: null as string | null, changed() {}, flush: async () => {} } };
-  const net = (async (u: string, o: RequestInit) => { if (d.down && u.includes(d.down)) throw new TypeError("no connection"); const r = await fetch(u, o); if (o.method === "PUT" && (d.lose === true || (d.lose && u.includes(d.lose)))) throw new TypeError("connection lost"); return r; }) as typeof fetch;
+  const d = { docs: pages, lose: false as boolean | string, down: "", wire: null as Wire | null, hang: "", letGo: () => {}, ready: 0, disk: { state: null as string | null, sent: null as string | null, changed() {}, flush: async () => {} } };
+  const held: (() => void)[] = []; d.letGo = () => held.splice(0).forEach((f) => f());
+  const net = (async (u: string, o: RequestInit) => { if (d.hang && u.includes(d.hang)) await new Promise<void>((ok) => held.push(ok)); if (d.down && u.includes(d.down)) throw new TypeError("no connection"); const r = await fetch(u, o); if (o.method === "PUT" && (d.lose === true || (d.lose && u.includes(d.lose)))) throw new TypeError("connection lost"); return r; }) as typeof fetch;
   const host: SyncHost = {
     pages: () => structuredClone(d.docs) as never, order: () => Object.keys(d.docs), extras: () => ({ settings: {}, wins: { day: "", n: 0 }, pomoStreak: 0, run: null }),
     apply: (v) => { d.docs = structuredClone(v.pages) as never; }, page: (id) => (d.docs[id] ? { ...d.docs[id] } : null), applyPage: (id, p) => { Object.assign(d.docs[id]!, p); },
@@ -16,7 +17,7 @@ function device(pages: Record<string, Page>, wired = true) {
   };
   // A new client each time: what a killed tab comes back with is only what's on disk.
   const start = () => {
-    const wire = createWire({ disk: d.disk, fetch: net, allowed: () => true }); d.wire = wire;
+    const wire = createWire({ disk: d.disk, fetch: net, allowed: () => true, ready: () => { d.ready++; } }); d.wire = wire;
     const client = Sync.createSync({ host, server: server.url, storage: wire.storage, fetch: wired ? wire.fetch : net });
     return { client, async round() { if (wired && (await wire.settle())) client.reload(); await client.sync(); } };
   };
@@ -33,13 +34,16 @@ describe.each([["files", false], ["redis", true]] as const)("on %s", (_name, red
 beforeAll(async () => { server = await startServer({ redis }); });
 afterAll(() => server.close());
 
-for (const wired of [false, true]) test(`account: an edit after a lost answer ${wired ? "is one line" : "(the shipped client alone: twice)"}`, async () => {
-  server.who.sub = `lost-${wired}`;
+const LANDED: [string, string, string, string][] = [
+  ["more typed on the line", "Write - 20\nEmail", "Write - 20\nEmail the whole team about it", "Write - 20\nEmail the whole team about it"], // the client joins these by itself
+  ["the line deleted", "Write - 20\nEmail", "Write - 20", "Write - 20\nEmail"],
+  ["its number changed", "Write - 20\nEmail - 10", "Write - 20\nEmail - 25", "Write - 20\nEmail - 25\nEmail - 10"],
+];
+for (const [what, landed, now, alone] of LANDED) for (const wired of [false, true]) test(`account: a write landed, its answer didn't, then ${what}${wired ? "" : " (the shipped client alone)"}`, async () => {
+  server.who.sub = `lost-${what}-${wired}`;
   const a = device({ p: text("Write - 20") }, wired), first = a.start(); await signIn(first.client);
-  a.docs.p!.text += "\nEmail"; a.lose = true; await first.round(); a.lose = false;
-  a.docs.p!.text = "Write - 20\nEmail the whole team about it";
-  await a.start().round();
-  expect(a.docs.p!.text.split("\n")).toHaveLength(wired ? 2 : 3);
+  a.docs.p!.text = landed; a.lose = true; await first.round(); a.lose = false; a.docs.p!.text = now;
+  await a.start().round(); expect(a.docs.p!.text).toBe(wired ? now : alone);
 });
 test("live link: the same", async () => {
   const a = device({ p: text("Write - 20") }), first = a.start(), code = (await first.client.share("p")).split("#p=")[1]!;
@@ -113,5 +117,16 @@ test("a note from before signing out doesn't stop someone unlocking", async () =
   const { a, first, key } = await both("unlock"); add(a, "q", "Call"); a.lose = "/api/vault"; await first.round(); a.lose = false;
   const st = JSON.parse(a.disk.state!); st.account.key = null; a.disk.state = JSON.stringify(st);
   expect(await a.start().client.enterKey(key)).toBe(true);
+});
+for (const hang of ["/api/rooms/", "/api/vault"]) test(`${hang} hangs after an unanswered write: the other's words go out without waiting for it, and its answer is used when it comes`, async () => {
+  const { a, first, code, key } = await both(`hang-${hang}`), dead = hang === "/api/vault" ? "q" : "p", up = dead === "p" ? "q" : "p";
+  add(a, dead, "Email"); a.lose = hang; await first.round(); a.lose = false; add(a, dead, "Call Sam instead"); add(a, up, "One");
+  a.hang = hang; const again = a.start(); let t = Date.now(); await again.round(); expect(Date.now() - t).toBeLessThan(1600); // one second, once
+  add(a, up, "One and more"); t = Date.now(); await again.round(); expect(Date.now() - t).toBeLessThan(500);
+  if (up === "q") { const b = device({}), bc = b.start(); await signIn(bc.client); await bc.client.enterKey(key); expect(b.docs.q!.text).toContain("One and more"); }
+  else { const c = device({}); await c.start().client.join(code); expect(c.docs.got!.text).toContain("One and more"); }
+  a.hang = ""; a.letGo(); await expect.poll(() => a.ready).toBe(1); await again.round(); await again.round();
+  expect(a.docs[dead]!.text.split("\n").slice(1)).toEqual(["Call Sam instead"]); expect(a.disk.sent).toBeNull();
+  const all = await elsewhere(code, key); expect(all[dead].split("\n").slice(1)).toEqual(["Call Sam instead"]); expect(all.link).toBe(all.p);
 });
 });

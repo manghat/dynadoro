@@ -8,7 +8,7 @@ import { moveIn, OLD } from "../movein";
 import { mergePacks, pack, unpack } from "../pack";
 import { memoryStore, openStore, type Store } from "../store";
 import { createTabs } from "../tabs";
-import { syncEvery } from "../../platform/sync";
+import { sendIn, syncEvery } from "../../platform/sync";
 import { createCore, migrate } from "@dynadoro/core";
 
 class Notes { m = new Map<string, string>(); getItem(k: string) { return this.m.get(k) ?? null; } setItem(k: string, v: string) { this.m.set(k, v); (this as Record<string, unknown>)[k] = v; } removeItem(k: string) { this.m.delete(k); delete (this as Record<string, unknown>)[k]; } }
@@ -239,9 +239,13 @@ test("the browser cleared the disk under an open tab: its pages come back", asyn
   expect(unpack((await other.read())!.pack).docs.map((d) => d.text)).toContain("still here");
 });
 
-test("how often it checks", () => {
-  const idle = { sinceChange: 1e6, visible: false, sharedPage: false, running: false, remainingMs: 9e5, rings: true };
-  const every = (o: Partial<typeof idle>) => syncEvery({ ...idle, ...o }) / 1000;
-  expect([every({}), every({ sinceChange: 5e4 }), every({ visible: true }), every({ running: true }), every({ visible: true, sharedPage: true }), every({ sharedPage: true })]).toEqual([120, 4, 30, 30, 4, 120]);
-  expect([every({ running: true, remainingMs: 4e4 }), every({ running: true, remainingMs: 4e4, rings: false })]).toEqual([4, 30]);
+test("how often it checks, and when an edit is sent: the shipped app's rules, first match wins", () => {
+  const far = 1e7, idle = { visible: false, sinceHeard: far, sinceUsed: far, linked: false, running: false, remainingMs: 9e5, rings: true };
+  const every = (o: Partial<typeof idle>) => syncEvery({ ...idle, ...o }) / 1000, seen = { visible: true };
+  expect([every({ ...seen, sinceHeard: 19e3 }), every({ ...seen, sinceHeard: 21e3 }), every({ ...seen, linked: true }), every({ linked: true })]).toEqual([2, 4, 4, 120]);
+  expect([every({ running: true, remainingMs: 44e3 }), every({ running: true, remainingMs: 46e3 }), every({ running: true, remainingMs: 44e3, rings: false })]).toEqual([4, 30, 30]);
+  expect([every({ ...seen, sinceUsed: 299e3 }), every({ ...seen, sinceHeard: 299e3 }), every({ sinceHeard: 59e3 }), every({ sinceUsed: 1e3 })]).toEqual([10, 10, 10, 120]);
+  expect([every(seen), every({}), every({ sinceHeard: 61e3 })]).toEqual([30, 120, 120]);
+  const send = (together: boolean, sinceUnsent: number) => sendIn({ together, sinceUnsent });
+  expect([send(false, 0), send(false, 3500), send(false, 5000), send(true, 0), send(true, 1400), send(true, 9000)]).toEqual([900, 500, 0, 300, 100, 0]);
 });

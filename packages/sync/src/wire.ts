@@ -24,7 +24,7 @@ export interface Wire {
    *  its own addresses wait. */
   settle(): Promise<boolean>;
 }
-const TIMEOUT = 25_000;
+const TIMEOUT = 25_000, GRACE = 1000; // how long a round waits for word of an earlier write
 const KEPT = /\/api\/(vault|rooms\/[\w-]+)$/;
 function readNotes(sent: string | null): Notes {
   try {
@@ -39,8 +39,14 @@ function ownerOf(st: State, url: string): { key: string; page?: string } | null 
   return page ? { key: st.links![page]!.k, page } : null;
 }
 
-export function createWire(o: { disk: WireStorage; fetch: typeof fetch; /** False once another tab has taken over. */ allowed(): boolean }): Wire {
+type Said = { base: unknown; version: number } | "stale" | null;
+export function createWire(o: {
+  disk: WireStorage; fetch: typeof fetch; /** False once another tab has taken over. */ allowed(): boolean;
+  /** A slow server has said what became of an earlier write: time for a round. */ ready?(): void;
+}): Wire {
   const { disk } = o, answered = new Set<string>();
+  // Questions about earlier writes, by address. One that hangs goes on by itself, and a later round uses its answer.
+  const asked = new Map<string, { data: string; said?: Said; done: Promise<void> }>();
   const state = (): State => { try { return JSON.parse(disk.state ?? "{}") as State; } catch { return {}; } };
   const keep = (n: Notes) => { disk.sent = Object.keys(n).length ? JSON.stringify(n) : null; };
   const send = async (url: string, init: RequestInit = {}) => {
@@ -52,7 +58,7 @@ export function createWire(o: { disk: WireStorage; fetch: typeof fetch; /** Fals
     return new Response(res.status === 204 ? null : body, { status: res.status, headers: res.headers });
   };
   /** What this address and this device last agreed on, "stale" if the note says nothing any more, null if it can't be known yet. */
-  async function ask(url: string, data: string, st: State): Promise<{ base: unknown; version: number } | "stale" | null> {
+  async function ask(url: string, data: string, st: State): Promise<Said> {
     const owner = ownerOf(st, url); if (!owner) return "stale";
     try {
       const res = await send(`${url}?v=0`, { cache: "no-store", headers: owner.page ? {} : { authorization: `Bearer ${st.account!.token}` } });
@@ -88,16 +94,25 @@ export function createWire(o: { disk: WireStorage; fetch: typeof fetch; /** Fals
     }) as typeof fetch,
     async settle() {
       const open = Object.entries(readNotes(disk.sent)).filter(([url]) => !answered.has(url)); if (!open.length) return false;
-      const was = state(), said = await Promise.all(open.map(async ([url, data]) => ({ url, data, got: await ask(url, data, was) })));
+      const was = state(); let late = false; const fresh: Promise<void>[] = [];
+      for (const [url, data] of open) {
+        if (asked.get(url)?.data === data) continue; // already waiting: this round doesn't wait again
+        const q: { data: string; said?: Said; done: Promise<void> } = { data, done: Promise.resolve() };
+        q.done = ask(url, data, was).then((said) => { q.said = said; if (late && asked.get(url) === q) o.ready?.(); });
+        asked.set(url, q); fresh.push(q.done);
+      }
+      if (fresh.length) { let t: ReturnType<typeof setTimeout> | undefined; await Promise.race([Promise.all(fresh), new Promise((ok) => { t = setTimeout(ok, GRACE); })]); clearTimeout(t); }
+      late = true;
       if (!o.allowed()) return false; // another tab has it now
       // Read again: the state may have changed while they were asked.
       const n = readNotes(disk.sent), st = state(); let agreed = false, settled = false;
-      for (const { url, data, got } of said) {
-        if (!got || n[url] !== data) continue;
+      for (const [url, { data, said }] of asked) {
+        if (said === undefined) continue;
+        asked.delete(url); if (!said || n[url] !== data) continue; // no answer: asked again next round
         delete n[url]; settled = true;
-        const owner = got === "stale" ? null : ownerOf(st, url); if (!owner || got === "stale") continue;
-        if (owner.page) (st.rooms ??= {})[owner.page] = { base: got.base, version: got.version };
-        else { st.base = got.base; st.version = got.version; }
+        const owner = said === "stale" ? null : ownerOf(st, url); if (!owner || said === "stale") continue;
+        if (owner.page) (st.rooms ??= {})[owner.page] = { base: said.base, version: said.version };
+        else { st.base = said.base; st.version = said.version; }
         agreed = true;
       }
       if (agreed) disk.state = JSON.stringify(st);

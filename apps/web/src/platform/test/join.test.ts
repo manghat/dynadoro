@@ -1,5 +1,5 @@
 // Joining an account that already has pages, from a first visit whose timer is running: the real client and server.
-import { afterEach, expect, test } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 import { createCore } from "@dynadoro/core";
 import { startServer, type TestServer } from "../../../../../packages/sync/test/server";
 import { createKeeper } from "../../state/keeper";
@@ -9,15 +9,16 @@ import { FIRST_PAGE } from "../../shell/first-page";
 import { firstVisit, isSample } from "../first";
 import { createSyncControl } from "../sync";
 
+vi.stubGlobal("document", { hidden: false });
 let server: TestServer; const ends: (() => void)[] = [];
 afterEach(async () => { for (const f of ends.splice(0)) f(); await server.close(); });
-function device() {
+function device(net?: typeof fetch) {
   const core = createCore(firstVisit(), { now: Date.now }), store = memoryStore();
   const keeper = createKeeper({ core, store, memory: true, stored: null, tab: "t", saved() {}, lostLead() {} });
   const tabs: Tabs = { id: "t", leading: () => true, lead: async () => {}, saved() {}, stepDown() {}, close() {} };
-  const sync = createSyncControl({ core, keeper, tabs, store, isSample, say() {}, origin: server.url }); ends.push(() => { sync.stop(); keeper.close(); });
+  const sync = createSyncControl({ core, keeper, tabs, store, isSample, say() {}, origin: server.url, ...(net ? { fetch: net } : {}) }); ends.push(() => { sync.stop(); keeper.close(); });
   return {
-    core, sync, start: () => core.dispatch({ do: "start", docId: core.state.current }),
+    core, sync, store, start: () => core.dispatch({ do: "start", docId: core.state.current }),
     async signIn(key?: string) {
       let at = await sync.act((c) => c.signInUrl("web"));
       while (!at.includes("#auth=")) at = (await fetch(at, { redirect: "manual" })).headers.get("location")!;
@@ -59,4 +60,17 @@ test("both are running: the timer someone touched last stays, whichever side it'
   server = await startServer(); const c = device(); c.start(); await nap(20);
   const d = device(); d.core.dispatch({ do: "text", docId: d.core.state.current, text: "Theirs - 20" }); d.start(); const theirs = d.core.state.run!.segStart, key = await d.signIn();
   await c.signIn(key); expect(c.core.state.run!.segStart).toBe(theirs); expect(c.core.state.docs.map((x) => x.text)).toContain(FIRST_PAGE.text);
+});
+for (const what of ["end", "toggle"] as const) test(`${what === "end" ? "End" : "Pause"} on a second device whose clock is ten seconds behind holds here too`, async () => {
+  const { a, key } = await account("Theirs - 20"), b = device(); await b.signIn(key); await b.sync.round();
+  a.start(); await a.sync.round(); await b.sync.round(); expect(b.core.state.run).toMatchObject({ phase: "running" });
+  const real = Date.now, slow = vi.spyOn(Date, "now").mockImplementation(() => real() - 10_000);
+  try { b.core.dispatch({ do: what }); if (what === "end") b.core.dispatch({ do: "end" }); } finally { slow.mockRestore(); }
+  await b.sync.round(); await a.sync.round(); await a.sync.round(); await b.sync.round();
+  for (const d of [a, b]) if (what === "end") expect(d.core.state.run).toBeNull(); else expect(d.core.state.run?.phase).toBe("paused");
+});
+test("a server that hangs doesn't hold up saving what's written here", async () => {
+  let hang = false; server = await startServer(); const a = device((async (u: string, o: RequestInit) => (hang ? new Promise(() => {}) : fetch(u, o))) as typeof fetch); await a.signIn();
+  hang = true; void a.sync.round(); await nap(20); a.core.dispatch({ do: "text", docId: a.core.state.current, text: "Written while it hangs" }); await nap(400);
+  expect(JSON.stringify((await a.store.read())!.pack)).toContain("Written while it hangs");
 });
