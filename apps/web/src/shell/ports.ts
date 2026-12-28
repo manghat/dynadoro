@@ -72,7 +72,7 @@ export interface ShellHost {
 }
 export type SettingsSection = "timer" | "sound" | "look" | "writing" | "pages" | "sync" | "device";
 
-/** The one quiet offer the platform would like made now. The shell decides whether this is the moment. */
+/** The one quiet offer to make now. The platform decides which and when (platform/offer.ts); the shell only waits until nothing is open over it. */
 export interface Offer { id: "install" | "notify" | "sync" | "update"; text: string; label: string; run(): void; dismiss(): void }
 
 export interface PlatformStatus {
