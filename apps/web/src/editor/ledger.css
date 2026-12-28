@@ -37,7 +37,7 @@
 .lg-caret.blink { animation: lgBlink 1.1s ease-in-out infinite; }
 @keyframes lgBlink { 0%, 45% { opacity: 1; } 60%, 88% { opacity: 0; } 100% { opacity: 1; } }
 .lg-ph { margin: calc(var(--pad) * -1) 0; color: var(--muted); display: inline-block; vertical-align: top; } .lg-ph > span { display: block; min-height: var(--row); padding: var(--pad) 0 var(--pad) calc(var(--n) * var(--fs) * .8); }
-.lg .cm-placeholder { color: var(--muted); }
+.lg .cm-placeholder { color: var(--muted); font-style: italic; } .lg-ph .lg-eg { font-family: var(--sans); font-style: normal; } .lg-drawn .lg-eg { padding-left: calc(var(--fs) * .8) !important; } .lg-ph > span:not(.lg-eg) { margin-left: 2px; border-left: 2px solid rgb(var(--rule) / .16); padding-left: calc(16px + var(--n) * var(--fs) * .8); }
 .ln-done { opacity: .45; } .ln-ctx { opacity: .55; } .ln-quiet { opacity: .28; } .ln-quiet:hover { opacity: .6; }
 .lg .cm-line.ln-lift { opacity: .28; }
 .lg .cm-line.ln-slide { transform: translateX(var(--sx, 0)); }

@@ -29,18 +29,23 @@ function Dots({ c, p, big }: { c: Controller; p: Extract<RowPart, { k: "dots" }>
 const toggle = (paused: boolean): ActionPart => ({ k: "action", cmd: { do: "toggle" }, label: paused ? "Resume" : "Pause", icon: paused ? "play" : "pause", title: paused ? "Resume" : "Pause" });
 const others = (a: ActionPart[]) => a.filter((x) => x.cmd.do !== "toggle");
 
-function Ask({ c, p }: { c: Controller; p: Extract<RowPart, { k: "ask" }> }) {
-  // Focused (⌘T): Y done, + not yet, Esc later, arrows between them.
-  const keys = (e: KeyboardEvent<HTMLElement>) => {
-    if (e.metaKey || e.ctrlKey || e.altKey) return;
-    const bs = [...e.currentTarget.querySelectorAll<HTMLElement>(".aq-b")], i = bs.indexOf(document.activeElement as HTMLElement), k = e.key.toLowerCase();
-    const ans = k === "y" || k === "d" ? "done" : k === "+" || k === "=" || k === "m" ? "more" : k === "escape" || k === "l" ? "later" : null;
-    if (ans) { e.preventDefault(); e.stopPropagation(); c.run({ do: "answer", docId: c.docId, key: p.key, with: ans }); c.view.focus(); }
-    else if (k === "arrowleft" || k === "arrowright") { e.preventDefault(); bs[(i + (k === "arrowleft" ? -1 : 1) + bs.length) % bs.length]?.focus(); }
-  };
-  return <span className={`aq${p.open ? " open" : ""}`} title={p.title} onKeyDown={keys}>
+type AskPart = Extract<RowPart, { k: "ask" }>;
+/** With an answer focused (⌘T): Y done, + not yet, Esc later, arrows between them, Enter for the one you're on. */
+const askKeys = (c: Controller, p: AskPart, line: number) => (e: KeyboardEvent<HTMLElement>) => {
+  if (e.metaKey || e.ctrlKey || e.altKey) return;
+  const bs = [...e.currentTarget.querySelectorAll<HTMLElement>(".ask-b")], i = bs.indexOf(document.activeElement as HTMLElement), k = e.key.toLowerCase(); if (i < 0) return;
+  const how = k === "y" || k === "d" ? "done" : k === "+" || k === "=" || k === "m" ? "more" : k === "escape" || k === "l" ? "later" : null;
+  if (k === "arrowleft" || k === "arrowright") bs[(i + (k === "arrowleft" ? -1 : 1) + bs.length) % bs.length]?.focus();
+  else if (how || k === "enter" || k === " ") {
+    const a = how ? p.actions.find((x) => x.cmd.do === "answer" && x.cmd.with === how) : p.actions[i];
+    if (a) c.answer(a.cmd, line); else if (how === "later") c.focusLine(line); else return;
+  } else return;
+  e.preventDefault(); e.stopPropagation();
+};
+function Ask({ c, p, line }: { c: Controller; p: AskPart; line: number }) {
+  return <span className={`aq${p.open ? " open" : ""}`} title={p.title} data-ask={line} onKeyDown={askKeys(c, p, line)}>
     <span className="aq-q">{p.label}</span>
-    <span className="aq-acts"><span className="aq-in">{p.actions.map((a) => <Action key={a.label} c={c} a={a} cls={`aq-b aq-${a.cmd.do === "answer" ? a.cmd.with : "more"}`} />)}</span></span>
+    <span className="aq-acts"><span className="aq-in">{p.actions.map((a) => <Action key={a.label} c={c} a={a} cls={`ask-b aq-b aq-${a.cmd.do === "answer" ? a.cmd.with : "more"}`} />)}</span></span>
   </span>;
 }
 function Clock({ c, p }: { c: Controller; p: Extract<RowPart, { k: "clock" }> }) {
@@ -48,13 +53,13 @@ function Clock({ c, p }: { c: Controller; p: Extract<RowPart, { k: "clock" }> })
     {p.prefix}<span data-clock>{c.core.clock()?.text}</span>{p.suffix}
   </button>;
 }
-function Part({ c, p }: { c: Controller; p: RowPart }): ReactNode {
+function Part({ c, p, line }: { c: Controller; p: RowPart; line: number }): ReactNode {
   switch (p.k) {
     case "text": return <span className={`${TONE[p.tone]}${p.rest ? " b" : ""}`} title={p.title}>{p.text}</span>;
     case "dots": return <Dots c={c} p={p} />;
     case "bar": return <span className="a-bar"><i style={{ transform: `scaleX(${Math.max(0, Math.min(1, p.frac))})` }} /></span>;
     case "clock": return <Clock c={c} p={p} />;
-    case "ask": return <Ask c={c} p={p} />;
+    case "ask": return <Ask c={c} p={p} line={line} />;
     case "goto": return <button type="button" className="a-goto" title={p.title} aria-label={p.title} onMouseDown={keepCaret} onClick={() => c.goTo(p)}>{p.text}</button>;
     case "controls": return <span className={`rc${p.paused ? " paused" : ""}${p.lastMinute ? " last" : ""}`}>
       <span className="rc-acts"><span className="rc-in">{others(p.actions).map((a) => <Action key={a.cmd.do} c={c} a={a} bare cls={`rc-b${a.icon ? "" : " rc-t"} rc-${a.cmd.do}`} />)}</span></span>
@@ -86,7 +91,7 @@ interface AnsProps { c: Controller; row: Row; sig: string; line: number; title: 
 const same = (a: AnsProps, b: AnsProps) => a.sig === b.sig && a.line === b.line && a.title === b.title && a.top === b.top && a.at === b.at && a.phone === b.phone && a.open === b.open;
 export const Answer = memo(function Answer({ c, row, line, title, top, at, phone, open }: AnsProps) {
   return <div className={`ans ${row.cls} ${at}`} style={{ transform: `translateY(${top}px)` }} role="group" aria-label={`${title}: ${say(row)}`} data-line={line}>
-    {phone ? <Small c={c} row={row} line={line} open={open} /> : row.parts.map((p, i) => <Part key={i} c={c} p={p} />)}
+    {phone ? <Small c={c} row={row} line={line} open={open} /> : row.parts.map((p, i) => <Part key={i} c={c} p={p} line={line} />)}
   </div>;
 }, same);
 
@@ -95,10 +100,10 @@ const extras = (row: Row) => row.parts.some((p) => p.k === "action" || p.k === "
 function Small({ c, row, line, open }: { c: Controller; row: Row; line: number; open: boolean }) {
   const top: ReactNode[] = [], under: ReactNode[] = [];
   row.parts.forEach((p, i) => {
-    if (p.k === "text") (p.tone === "time" || p.tone === "over" || p.tone === "early" || p.tone === "wait" || p.tone === "muted" ? under : top).push(<Part key={i} c={c} p={p} />);
+    if (p.k === "text") (p.tone === "time" || p.tone === "over" || p.tone === "early" || p.tone === "wait" || p.tone === "muted" ? under : top).push(<Part key={i} c={c} p={p} line={line} />);
     else if (p.k === "clock") { top.push(<span key={i} className={`a-live${p.rest ? " b" : ""}`}><span data-clock>{c.core.clock()?.text}</span></span>); const what = `${p.prefix ?? ""}${p.suffix ?? ""}`.trim(); if (what && what !== "left") under.push(<span key={`${i}w`} className={p.rest ? "a-ok" : "a-t"}>{what}</span>); }
     else if (p.k === "ask") top.unshift(<span key={i} className="aq"><span className="aq-q">{p.label}</span></span>);
-    else if (p.k === "bar") under.push(<Part key={i} c={c} p={p} />);
+    else if (p.k === "bar") under.push(<Part key={i} c={c} p={p} line={line} />);
     else if (p.k === "goto") under.push(<span key={i} className="a-t">{p.text}</span>);
     else if (p.k === "action" && p.primary && !row.band) top.push(<span key={i} className={`a-go small${p.rest ? " b" : ""}`}><Icon of="play" size={10} /></span>);
   });
@@ -108,15 +113,15 @@ function Small({ c, row, line, open }: { c: Controller; row: Row; line: number; 
 /** What a line can do, opened under it: its dots at a size you can hit, and its buttons. One is the obvious next thing and
  *  has its name; the rest are their marks, so a running line's all fit on one row. */
 export function Tray({ c, row, l }: { c: Controller; row: Row; l: Line }) {
-  const ctl = row.parts.some((p) => p.k === "controls"), acts: ReactNode[] = [], dots: ReactNode[] = [], add = (a: ActionPart, k: string) => acts.push(<Action key={k} c={c} a={a} big bare={!a.primary && !!a.icon} cls={`t-b${a.cmd.do === "toggle" && ctl ? " t-pause" : ""}`} />), live = !!row.band || row.parts.some((p) => p.k === "ask");
+  const ctl = row.parts.some((p) => p.k === "controls"), acts: ReactNode[] = [], dots: ReactNode[] = [], ask = row.parts.find((p): p is AskPart => p.k === "ask"), add = (a: ActionPart, k: string, cls = "") => acts.push(<Action key={k} c={c} a={a} big bare={!a.primary && !!a.icon} cls={`t-b${a.cmd.do === "toggle" && ctl ? " t-pause" : ""}${cls}`} />), live = !!row.band || !!ask;
   row.parts.forEach((p, i) => {
     if (p.k === "dots" && p.key != null) dots.push(<Dots key={i} c={c} p={p} big />);
     else if (p.k === "controls") { add({ ...toggle(p.paused), primary: true }, "t"); [...others(p.actions)].sort((a, b) => +(a.cmd.do === "end") - +(b.cmd.do === "end")).forEach((a, j) => add(a, `${i}.${j}`)); /* End goes last, away from Pause */ }
-    else if (p.k === "ask") p.actions.forEach((a, j) => add({ ...a, primary: j === 0 }, `${i}.${j}`));
+    else if (p.k === "ask") p.actions.forEach((a, j) => add({ ...a, primary: j === 0 }, `${i}.${j}`, " ask-b"));
     else if (p.k === "goto") acts.push(<button type="button" key={i} className="t-b" onMouseDown={keepCaret} onClick={() => c.goTo(p)}>{p.title?.split(". ").pop() ?? p.text}</button>);
     else if (p.k === "action") { const starts = p.cmd.do === "start" || p.cmd.do === "startStep"; add({ ...p, primary: starts || p.primary, label: starts && !p.primary ? "Start" : p.cmd.do === "split" ? (p.cmd.atEnd ? "Add a step" : "Split") : p.label }, String(i)); }
   });
-  return <div className={`tray${ctl ? " live" : ""}`}>{dots}{acts}
+  return <div className={`tray${ctl ? " live" : ""}`} data-ask={ask ? l.line : undefined} onKeyDown={ask && askKeys(c, ask, l.line)}>{dots}{acts}
     {!live && c.core.lists(c.docId, l.line).length > 0 && <button type="button" className="t-b" onMouseDown={keepCaret} onClick={(e) => c.props.onPlanFor(l.line, e.currentTarget.getBoundingClientRect())}>Plan for</button>}
     {!live && !!l.kids && <button type="button" className="t-b" onMouseDown={keepCaret} onClick={() => c.zoom(l.key)}>Open</button>}</div>;
 }
