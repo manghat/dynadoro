@@ -3,6 +3,7 @@
 import { readFileSync } from "node:fs";
 import { expect, test as base, type BrowserContext, type Page } from "@playwright/test";
 import { startServer, type TestServer } from "../../../packages/sync/test/server";
+import { openOld, signInOld, typeOld } from "./platform-old";
 
 const live = JSON.parse(readFileSync(new URL("../../../vercel.json", import.meta.url), "utf8")) as { headers: { source: string; headers: { key: string; value: string }[] }[] };
 const headers = Object.fromEntries(live.headers.find((h) => h.source === "/app/(.*)")!.headers.map((h) => [h.key.toLowerCase(), h.value]));
@@ -75,4 +76,45 @@ test("a running timer: reloads carry on, another device shows it, and only the o
   await expect.poll(() => run(a), { timeout: 15_000 }).toMatch(/Break$/); await expect.poll(() => run(b)).toMatch(/Break$/); await b.waitForTimeout(500);
   expect((await rang(b)) - was[1]!).toBe(0); expect((await rang(a)) - was[0]!).toBeGreaterThan(0);
   await a.reload(); await expect.poll(() => run(a)).toMatch(/^04:\d\d · Break$/); await other.close();
+});
+
+test("a full disk is said, nothing on the page is lost, and it saves once there's room", async ({ server, ctx }) => {
+  test.setTimeout(60_000); // Chromium's own quota override does nothing to IndexedDB here, so the write itself fails.
+  await ctx.addInitScript(`const put = IDBObjectStore.prototype.put; IDBObjectStore.prototype.put = function (...a) { if (window.full) throw new DOMException("no room", "QuotaExceededError"); return put.apply(this, a); };`);
+  const p = await open(ctx, server), says = p.getByText("This browser is out of space"), full = (on: boolean) => p.evaluate((v) => { (window as { full?: boolean }).full = v; }, on);
+  await box(p).fill("before - 5"); await p.waitForTimeout(400); await full(true);
+  await box(p).fill("before - 5\nafter - 5"); await expect(says).toBeVisible(); await expect(box(p)).toHaveValue("before - 5\nafter - 5");
+  await box(p).fill("before - 5\nafter - 5\nmore - 5"); await full(false); await expect(says).toBeHidden({ timeout: 15_000 });
+  await p.reload(); await expect(box(p)).toHaveValue("before - 5\nafter - 5\nmore - 5");
+});
+
+test("behind another window a block's end is a notification; in focus mode the screen stays on while a block runs in view", async ({ server, ctx }) => {
+  test.skip(test.info().project.name !== "desktop", "WebKit here has no wake lock"); test.setTimeout(60_000);
+  await ctx.grantPermissions(["screen-wake-lock"], { origin: server.url });
+  // With no window Chromium refuses every notification, so this hears what the app asks it to show.
+  await ctx.addInitScript(`Object.defineProperty(Notification, "permission", { get: () => "granted" }); window.told = []; ServiceWorkerRegistration.prototype.showNotification = async (title, o) => { window.told.push([title, o.body, o.silent]); }; window.locks = []; const q = WakeLock.prototype.request; WakeLock.prototype.request = async function (t) { const l = await q.call(this, t); window.locks.push(l); return l; };`);
+  const p = await open(ctx, server); await ready(p); await box(p).fill("Write - 0.3\nEmail - 5");
+  const held = () => p.evaluate(() => (window as unknown as { locks: WakeLockSentinel[] }).locks.filter((l) => !l.released).length);
+  expect(await held()).toBe(0); await p.goto(`${server.url}/app/#/start`); await expect.poll(() => run(p)).toMatch(/· Write$/);
+  expect(await held()).toBe(0); // only in focus mode, as the setting says
+  await p.getByRole("button", { name: "View", exact: true }).click(); await p.getByRole("menuitemcheckbox", { name: /Focus mode/ }).or(p.getByRole("switch", { name: /Focus mode/ })).first().click(); await expect.poll(held).toBe(1);
+  await p.evaluate(() => { Object.defineProperty(document, "hidden", { get: () => true, configurable: true }); document.dispatchEvent(new Event("visibilitychange")); });
+  await expect.poll(held).toBe(0);
+  const told = () => p.evaluate(() => (window as unknown as { told: unknown[][] }).told);
+  await expect.poll(told, { timeout: 30_000 }).toHaveLength(1); const [title, body, silent] = (await told())[0]!;
+  expect(title).toMatch(/Email/); expect(body).toBeTruthy(); expect(silent).toBe(true);
+});
+
+test("a timer goes back and forth with the shipped app", async ({ server, ctx, browser }) => {
+  test.setTimeout(120_000);
+  const theirs = await browser.newContext(), o = await openOld(theirs, server); await typeOld(o, "Write - 20\nEmail - 10"); await signInOld(o); const key = await o.locator(".sync-key").innerText();
+  const n = await open(ctx, server); await n.goto(`${server.url}/app/#/settings/sync`); await n.getByRole("button", { name: "Sign in with Google" }).click();
+  await n.getByRole("textbox", { name: "Recovery key" }).fill(key); await n.getByRole("button", { name: "Unlock" }).click(); await expect(n.getByRole("button", { name: "Show code" })).toBeVisible();
+  type T = { TempoTest: any }; const theirRun = () => o.evaluate(() => { const r = (window as unknown as T).TempoTest.state().run; return r ? [r.phase, r.segStart] : null; });
+  await o.evaluate(() => { const t = (window as unknown as T).TempoTest; t.restartPlan(t.state().docs[0].id); });
+  await expect.poll(() => run(n), { timeout: 40_000 }).toMatch(/^(20:00|19:\d\d) · Write$/);
+  await n.keyboard.press("ControlOrMeta+p"); await expect.poll(() => run(n)).toMatch(/^❙❙ /);
+  await expect.poll(async () => (await theirRun())?.[0], { timeout: 40_000 }).toBe("paused");
+  await o.evaluate(() => (window as unknown as T).TempoTest.cmd("toggle"));
+  await expect.poll(() => run(n), { timeout: 40_000 }).toMatch(/^19:\d\d · Write$/); await theirs.close();
 });

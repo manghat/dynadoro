@@ -1,6 +1,7 @@
 // Keeping, syncing and moving in, in real browsers against the real server: this app with itself, and with the shipped one.
 import { expect, test as base, type Browser, type BrowserContext, type Page } from "@playwright/test";
 import { startServer, type TestServer } from "../../../packages/sync/test/server";
+import { oldText, oldTexts, openOld, signInOld, typeOld } from "./platform-old";
 
 const BACK = "/app/e2e/platform.html";
 const test = base.extend<{ server: TestServer; profile: (init?: string) => Promise<BrowserContext> }>({
@@ -21,22 +22,6 @@ async function signIn(p: Page) {
 }
 const keyOf = (p: Page) => p.evaluate(() => (window as unknown as W).P.inside.sync.client.recoveryKey() as string);
 async function unlock(p: Page, key: string) { await p.getByRole("textbox", { name: "Recovery key" }).fill(key); await p.getByRole("button", { name: "Unlock" }).click(); await expect(p.getByRole("button", { name: "Show code" })).toBeVisible(); }
-
-// ─── The shipped app, driven through its own hooks ───
-async function openOld(c: BrowserContext, s: TestServer, hash = "") { const p = await c.newPage(); await p.goto(`${s.url}/old/?test${hash}`); await p.waitForFunction(() => !!(window as unknown as W).TempoTest); return p; }
-const oldText = (p: Page, text?: string) => p.evaluate((t) => { const T = (window as unknown as W).TempoTest, d = T.curDoc(); if (t != null) { d.text = t; T.renderAll(); T.cmd("noop"); } return d.text as string; }, text ?? null);
-const oldTexts = (p: Page) => p.evaluate(() => (window as unknown as W).TempoTest.state().docs.map((d: any) => d.text) as string[]);
-async function typeOld(p: Page, text: string) { await p.locator("#ledger").click(); await p.keyboard.press("ControlOrMeta+a"); await p.keyboard.insertText(text); await p.waitForTimeout(300); }
-/** Sign the shipped app in. The server sends sign-ins back to the new app, so the trip to Google is made out here. */
-async function signInOld(p: Page) {
-  await p.route("**/api/auth/google*", async (r) => {
-    let at = r.request().url();
-    while (!at.includes("#auth=")) at = (await fetch(at, { redirect: "manual" })).headers.get("location")!;
-    await r.fulfill({ contentType: "text/html", body: `<script>location.href = "/old/?test#auth=${at.split("#auth=")[1]}"</script>` });
-  });
-  await p.evaluate(() => { document.querySelector<HTMLElement>('[data-act="settings"]')?.click(); });
-  await p.locator('[data-sync="in"]').click(); await expect(p.locator("#syncRows")).toContainText("someone@example.com", { timeout: 10_000 });
-}
 
 test("what you type survives the tab being closed at once, every time", async ({ server, profile }) => {
   const c = await profile();
