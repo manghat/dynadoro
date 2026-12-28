@@ -132,7 +132,7 @@ export async function createPlatform(): Promise<Platform & { inside: Inside; sto
     // The same page twice is still one page.
     const same = core.state.docs.find((d) => d.kind === p.kind && d.name === p.name && d.text === p.text);
     const id = same?.id ?? core.dispatch({ do: "newDoc", kind: p.kind, name: p.name, text: p.text }).docId;
-    say(`Someone sent you ${p.name ? `“${p.name}”` : "a page"}. It’s yours now.`, inMac(code), 12_000);
+    say(`${p.name ? `“${p.name}”` : "The page"} is in your pages now. It’s your own copy.`, inMac(code), 12_000);
     return id;
   }
   async function finishSignIn(code: string): Promise<boolean> {
