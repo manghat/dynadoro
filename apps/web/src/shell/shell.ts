@@ -1,6 +1,6 @@
 // The shell's one controller: what buttons, keys, gestures and notifications call. It holds no pages and no timer
 // (that's the core); it knows where you are, what's open around the page, and what to say.
-import { createHashHistory, type AnyRouter } from "@tanstack/react-router";
+import { createBrowserHistory, type AnyRouter } from "@tanstack/react-router";
 import type { Command, CommandResult, Kind, LineKey } from "@dynadoro/core";
 import { createContext, use, useSyncExternalStore, type ComponentType } from "react";
 import { closeOnBack } from "./closing";
@@ -37,7 +37,15 @@ export function createShell(platform: Platform, Ledger: ComponentType<LedgerProp
   // before the router does means it only ever sees numbered places.
   let now = { key: "", index: 0 };
   addEventListener("popstate", () => { if (now.key && window.history.state == null) { const key = Math.random().toString(36).slice(2, 10); window.history.replaceState({ key, __TSR_key: key, __TSR_index: now.index + 1 }, ""); } });
-  const history = createHashHistory();
+  // Places are in the hash, and only there. The router's own hash history adds the address's query to the place's, so
+  // arriving by `/app/?ref=x` would break every zoom and search.
+  const history = createBrowserHistory({
+    parseLocation: () => {
+      const href = `/${location.hash.slice(1).replace(/^\/+/, "")}`, q = href.indexOf("?");
+      return { href, pathname: q < 0 ? href : href.slice(0, q), search: q < 0 ? "" : href.slice(q), hash: "", state: window.history.state ?? { key: "", __TSR_key: "", __TSR_index: 0 } };
+    },
+    createHref: (href) => `${location.pathname}${location.search}#${href}`,
+  });
   window.history.scrollRestoration = "manual"; // settle() does it, once the page is drawn
   const ui = createStore<Around>({ sheet: null, palette: false, keys: false, menu: null, early: "", find: null, planFor: null, notes: [], win: null, runSeen: true, askSeen: false, mini: null, places: 0 });
   const ledger: { current: LedgerHandle | null } = { current: null };

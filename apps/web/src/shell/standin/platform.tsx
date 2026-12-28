@@ -5,24 +5,23 @@ import { Row, SwitchRow } from "@dynadoro/ui/components/settings";
 import type { Platform, PlatformStatus, ShellHost } from "../ports";
 import { FIRST_PAGE } from "../first-page";
 
-const LAUNCH = "Competitive research #deep - 3\n  pricing pages, app store reviews\nOne page pitch - 2\nMVP scoping #essential - 4\n  Core flows - 2\n  Cut list - 1\nBuild - 5\nEmail Priya about the logo #work/clients - 15m\n\n? left\n";
-
 export async function createPlatform(): Promise<Platform> {
   let host: ShellHost | null = null;
   const subs = new Set<() => void>(), q = new URLSearchParams(location.search), KEY = "standin";
   const status: PlatformStatus = { storage: (q.get("storage") as "full") ?? "ok", online: navigator.onLine, sync: { state: (q.get("sync") as "off") ?? "off" }, offer: null };
   if (q.get("offer")) status.offer = { id: "notify", text: "Hear it when a block ends, even in another tab.", label: "Allow notifications", run: () => drop(), dismiss: () => drop() };
-  const say = () => subs.forEach((f) => f());
-  const drop = () => { status.offer = null; snap = { ...status }; say(); };
-  let snap = { ...status };
+  let snap = { ...status }, pretend: Partial<PlatformStatus> = {}; // tests only
+  const look = () => { snap = { ...status, ...pretend }; subs.forEach((f) => f()); };
+  const drop = () => { status.offer = null; look(); };
   let saved: AppState | null = null;
   try { saved = JSON.parse(sessionStorage.getItem(KEY) ?? "null"); } catch { /* nothing saved */ }
   const core = createCore(saved, { now: () => Date.now(), celebrate: (w) => host?.celebrate(w), cue: (c) => host?.cue(c) });
-  if (!saved) core.replace((s) => { Object.assign(s.docs[0]!, FIRST_PAGE); s.docs[1]!.text = LAUNCH; });
+  if (!saved) core.replace((s) => { s.docs = [{ ...s.docs[0]!, ...FIRST_PAGE }]; s.current = s.docs[0]!.id; });
   core.subscribe(() => sessionStorage.setItem(KEY, JSON.stringify(core.state)));
   setInterval(() => core.tick(), 250);
-  Object.assign(window, { standin: core }); // tests make changes "from another device" with it
-  for (const t of ["online", "offline"]) addEventListener(t, () => { status.online = navigator.onLine; snap = { ...status }; say(); });
+  // The same hook as the platform's own `TestHook`.
+  if (q.has("test")) Object.assign(window, { DynadoroTest: { core, flush: async () => {}, status(p: Partial<PlatformStatus>) { pretend = p; look(); } } });
+  for (const t of ["online", "offline"]) addEventListener(t, () => { status.online = navigator.onLine; look(); });
   return {
     core, status: () => snap, subscribe: (f) => { subs.add(f); return () => subs.delete(f); },
     attach: (h) => { host = h; return () => { host = null; }; },

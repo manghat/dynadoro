@@ -5,6 +5,18 @@ const isPhone = (page: Page) => (page.viewportSize()?.width ?? 0) < 700;
 test.use({ serviceWorkers: "block" });
 const hash = (page: Page) => decodeURIComponent(new URL(page.url()).hash);
 const title = (page: Page) => page.getByRole("textbox", { name: "Page name" });
+/** The platform's own hook (`TestHook`), there with ?test in the address. */
+type Hook = { core: { state: { docs: { id: string; name: string; text: string }[]; current: string }; replace(f: (s: { docs: object[] }) => void, why?: "sync"): void }; flush(): Promise<void>; status(p: object): void };
+type Tested = { DynadoroTest: Hook };
+const LAUNCH = "Competitive research #deep - 3\n  pricing pages, app store reviews\nOne page pitch - 2\nMVP scoping #essential - 4\n  Core flows - 2\n  Cut list - 1\nBuild - 5\nEmail Priya about the logo #work/clients - 15m\n\n? left\n";
+/** A first visit has one page. These tests want a project beside it. */
+async function open(page: Page) {
+  await page.goto("./?test"); await expect(title(page)).toHaveValue("Today");
+  await page.evaluate(async (text) => { const t = (window as unknown as Tested).DynadoroTest; t.core.replace((s) => { s.docs.push({ ...s.docs[0], id: "launch", kind: "project", name: "Launch", text }); }); await t.flush(); }, LAUNCH);
+}
+/** Once everything is on disk. */
+const reload = async (page: Page, how?: Parameters<Page["reload"]>[0]) => { await page.evaluate(() => (window as unknown as Tested).DynadoroTest.flush()); await page.reload(how); };
+const text = (page: Page, name: string) => page.evaluate((n) => (window as unknown as Tested).DynadoroTest.core.state.docs.find((d) => d.name === n)!.text, name);
 /** To the project, the way each size gets there. */
 async function toLaunch(page: Page) {
   if (isPhone(page)) await page.getByRole("button", { name: "Pages", exact: true }).click();
@@ -18,7 +30,7 @@ test.beforeEach(async ({ page }) => {
   const errors: string[] = []; page.on("pageerror", (e) => { const at = e.stack ?? e.message; if (!at.includes("expectHitTarget")) errors.push(at); }); // that one is Playwright's own check of where a click lands, in WebKit
   test.info().annotations.push({ type: "errors", description: "" }); (page as Page & { errors: string[] }).errors = errors;
   if (test.info().tags.includes("@held")) return; // `without` opens it: a chunk that has been here once can come from WebKit's cache
-  await page.goto("./"); await expect(title(page)).toHaveValue("Today");
+  await open(page);
 });
 test.afterEach(async ({ page }) => { expect((page as Page & { errors: string[] }).errors).toEqual([]); });
 
@@ -35,7 +47,7 @@ test("places: Back and Forward, a reload, a typed address and a page that isn't 
   await page.goBack(); await expect(title(page)).toHaveValue("Launch");
   await page.goBack(); await expect(title(page)).toHaveValue("Today");
   await page.goForward(); await expect(title(page)).toHaveValue("Launch");
-  await page.reload(); await expect(title(page)).toHaveValue("Launch"); expect(hash(page)).toBe(launch);
+  await reload(page); await expect(title(page)).toHaveValue("Launch"); expect(hash(page)).toBe(launch);
   await page.evaluate(() => { location.hash = "#/p/nothere"; });
   await expect(title(page)).toHaveValue("Launch");
 });
@@ -52,24 +64,29 @@ test("zooming into a line is a place", async ({ page }) => {
 test("the zoomed heading is the line: writing in it renames the line, and you stay on it", async ({ page }) => {
   await toLaunch(page);
   await page.evaluate(() => { location.hash += `?at=${encodeURIComponent("mvp scoping #essential")}`; });
-  const name = page.getByRole("textbox", { name: "Line", exact: true }), text = () => page.evaluate(() => (JSON.parse(sessionStorage.standin).docs as { name: string; text: string }[]).find((d) => d.name === "Launch")!.text);
+  const name = page.getByRole("textbox", { name: "Line", exact: true }), words = () => text(page, "Launch");
   await expect(name).toHaveValue(/^MVP scoping #essential/); const was = await name.inputValue(), places = await page.evaluate(() => history.length);
   await name.press("Home"); await name.pressSequentially("The  first and by some way the longest ", { delay: 2 });
   await expect(name).toBeFocused(); await expect(name).toHaveValue(`The  first and by some way the longest ${was}`);
-  await expect.poll(text).toContain(`The first and by some way the longest ${was}`); await expect.poll(() => hash(page)).toContain("at=the");
+  await expect.poll(words).toContain(`The first and by some way the longest ${was}`); await expect.poll(() => hash(page)).toContain("at=the");
   expect(await page.evaluate(() => history.length)).toBe(places); // one place, however much you type
   if (isPhone(page)) expect(await page.getByRole("button", { name: /^Start The first/ }).evaluate((b) => b.scrollHeight <= b.clientHeight)).toBe(true); // a long name stays inside the button
-  await name.fill(""); await expect.poll(text).toContain(`The first and by some way the longest ${was}`); // an empty name isn't written
+  await name.fill(""); await expect.poll(words).toContain(`The first and by some way the longest ${was}`); // an empty name isn't written
   await name.press("Enter"); await expect(name).not.toBeFocused(); await expect(name).toHaveValue(`The first and by some way the longest ${was}`);
   await expect(page.getByRole("textbox", { name: "Page", exact: true })).toBeFocused();
   await page.getByRole("button", { name: "Up one level" }).click(); await expect(title(page)).toHaveValue("Launch");
 });
 
+test("whatever is in the address before the #, a line and a search are still found", async ({ page }) => {
+  await page.goto("./?test&ref=a%20friend#/search?q=words"); await expect(page.getByText("1 match on 1 page")).toBeVisible();
+  await page.evaluate(() => { location.hash = `#/p/${(window as unknown as Tested).DynadoroTest.core.state.docs[0]!.id}?at=${encodeURIComponent("the one thing that matters")}`; });
+  await expect(page.getByRole("heading", { name: "The one thing that matters" })).toBeVisible(); expect(new URL(page.url()).search).toBe("?test&ref=a%20friend");
+});
 test("nothing you wrote is ever in a request", async ({ page }) => {
   const asked: string[] = []; page.on("request", (r) => asked.push(r.url()));
   await page.evaluate(() => { location.hash = "#/search?q=pitch"; });
   await expect(page.getByText("1 match on 1 page")).toBeVisible();
-  await page.reload(); await expect(page.getByText("1 match on 1 page")).toBeVisible();
+  await reload(page); await expect(page.getByText("1 match on 1 page")).toBeVisible();
   expect(asked.filter((u) => u.split("#")[0]!.includes("pitch"))).toEqual([]);
 });
 
@@ -86,7 +103,7 @@ test("a theme holds, and settings close back to the page", async ({ page }) => {
   await page.evaluate(() => { location.hash = "#/settings/look"; });
   await page.getByRole("radiogroup", { name: "Theme" }).getByText("Light").click();
   const bg = () => page.evaluate(() => getComputedStyle(document.body).backgroundColor), light = await bg();
-  await page.reload(); await expect.poll(bg).toBe(light);
+  await reload(page); await expect.poll(bg).toBe(light);
   await page.getByRole("radiogroup", { name: "Theme" }).getByText("Dark").click(); await expect.poll(bg).not.toBe(light);
 });
 
@@ -133,7 +150,7 @@ test("the keyboard gets everywhere", async ({ page }) => {
 
 test("a menu pressed before its code is here still opens", async ({ page }) => {
   test.skip(isPhone(page));
-  await page.reload({ waitUntil: "commit" });
+  await reload(page, { waitUntil: "commit" });
   await page.getByRole("button", { name: "View" }).click();
   await expect(page.getByRole("menuitemcheckbox", { name: /Hide done lines/ })).toBeVisible();
 });
@@ -181,19 +198,30 @@ test("with Reduce Motion, nothing moves for long", async ({ page }) => {
 });
 
 test("the timer's question follows you to another page, and can be answered there", async ({ page }) => {
-  await page.clock.install(); await page.reload(); await expect(title(page)).toHaveValue("Today");
+  await page.clock.install(); await reload(page); await expect(title(page)).toHaveValue("Today");
   await start(page).click(); await page.clock.runFor(1000); await page.clock.fastForward(121_000); await page.clock.runFor(1000);
   await toLaunch(page); await page.clock.runFor(500);
   if (isPhone(page)) await thumbRun(page).click();
   const ask = isPhone(page) ? page.getByRole("region", { name: "Is it done?" }) : page.getByRole("group", { name: /^Read this page/ });
   await expect(ask).toContainText("Read this page"); await page.clock.runFor(500);
   await ask.getByRole("button", { name: "\u2713 done" }).click(); await expect(ask).toHaveCount(0);
-  expect(await page.evaluate(() => JSON.parse(sessionStorage.standin).docs[0].text)).toMatch(/^✓ Read this page/);
+  expect(await text(page, "Today")).toMatch(/^✓ Read this page/);
 });
 
 // ─── Changes from another device, and Back ───
-const synced = (page: Page, change: string) => page.evaluate((c) => { (window as unknown as { standin: { replace(f: (s: unknown) => void, why: "sync"): void } }).standin.replace(new Function("s", c) as (s: unknown) => void, "sync"); }, change);
+const synced = (page: Page, change: string) => page.evaluate((c) => { (window as unknown as Tested).DynadoroTest.core.replace(new Function("s", c) as (s: unknown) => void, "sync"); }, change);
 
+test("trouble says what it is and what to do, and goes when it's over", async ({ page }) => {
+  const show = (p: object) => page.evaluate((x) => (window as unknown as Tested).DynadoroTest.status(x), p);
+  for (const [state, says, act] of [
+    [{ storage: "full" }, "This browser is out of space", "Export your pages"], [{ storage: "memory" }, "This window doesn’t keep anything", "Export your pages"],
+    [{ sync: { state: "error" } }, "Sync isn’t getting through", "Look"], [{ sync: { state: "locked" } }, "This device needs your recovery key", "Enter it"],
+  ] as const) {
+    await show(state); await expect(page.getByText(says)).toBeVisible(); await expect(page.getByRole("button", { name: act, exact: true })).toBeVisible();
+    await show({}); await expect(page.getByText(says)).toHaveCount(0);
+  }
+  await show({ sync: { state: "locked" } }); await page.getByRole("button", { name: "Enter it" }).click(); await expect.poll(() => hash(page)).toContain("/settings/sync");
+});
 test("a page deleted somewhere else makes way for another, and says so", async ({ page }) => {
   await toLaunch(page); const places = await page.evaluate(() => history.length);
   await synced(page, 's.docs = s.docs.filter((d) => d.name !== "Launch")');
@@ -239,12 +267,12 @@ test("Back at the first place closes a sheet on Android, with CloseWatcher and w
     w.CloseWatcher = class extends EventTarget { constructor() { super(); all.push(this); } destroy() { drop(this); } };
     w.systemBack = () => { const x = all.at(-1); if (!x) throw new Error("nothing is watching: Back would leave"); if (x.dispatchEvent(new Event("cancel", { cancelable: true }))) { drop(x); x.dispatchEvent(new Event("close")); } };
   });
-  await page.reload(); await expect(title(page)).toHaveValue("Today"); const places = await page.evaluate(() => history.length);
+  await reload(page); await expect(title(page)).toHaveValue("Today"); const places = await page.evaluate(() => history.length);
   await show(); await expect(sheet).toBeVisible(); await back(); await expect(sheet).toHaveCount(0);
   await page.keyboard.press("ControlOrMeta+k"); await expect(palette).toBeVisible(); await back(); await expect(palette).toHaveCount(0); await expect(title(page)).toHaveValue("Today");
   expect(await page.evaluate(() => history.length)).toBe(places);
   await page.addInitScript(() => { delete (window as { CloseWatcher?: unknown }).CloseWatcher; });
-  await page.reload(); await expect(title(page)).toHaveValue("Today");
+  await reload(page); await expect(title(page)).toHaveValue("Today");
   await show(); await expect(sheet).toBeVisible(); await page.goBack(); await expect(sheet).toHaveCount(0); await expect(title(page)).toHaveValue("Today");
 });
 test("a timer that ends takes its sheet with it", async ({ page }) => {
@@ -256,12 +284,12 @@ test("a timer that ends takes its sheet with it", async ({ page }) => {
 
 // ─── Before its code is here ───
 const mod = process.platform === "darwin" ? "Meta" : "Control";
-const pageText = (page: Page) => page.evaluate(() => (window as unknown as { standin: { state: { docs: { text: string }[] } } }).standin.state.docs.map((d) => d.text).join("\n--\n"));
+const pageText = (page: Page) => page.evaluate(() => (window as unknown as Tested).DynadoroTest.core.state.docs.map((d) => d.text).join("\n--\n"));
 /** The page as it is before a chunk arrives: `let go` lets it through, or it never comes. */
 async function without(page: Page, chunk: string, fail = false) {
   let letGo = () => {}; const held = new Promise<void>((r) => { letGo = r; });
   await page.route(new RegExp(`/shell/${chunk}\\.tsx|/assets/${chunk}-[^/]+\\.js`), async (r) => { if (fail) return r.abort(); await held; await r.continue(); });
-  await page.goto("./"); await expect(title(page)).toHaveValue("Today");
+  await open(page);
   await page.getByText("Read this page").first().click(); await page.keyboard.press("End"); await expect(page.getByRole("textbox", { name: "Page", exact: true })).toBeFocused();
   return letGo;
 }
@@ -290,7 +318,7 @@ for (const [name, chunk, keys, open] of [["the shortcuts", "keys-dialog", "/", "
   for (const fail of [false, true]) test(`${name}: typing ${fail ? "when it can't be fetched" : "before it's here"} never reaches the page`, { tag: "@held" }, async ({ page }) => {
     test.skip(chunk === "sheets" ? !isPhone(page) : isPhone(page));
     const letGo = await without(page, chunk, fail);
-    if (chunk === "plan-for") { await page.evaluate(() => { location.hash = "#/p/" + (window as unknown as { standin: { state: { docs: { id: string; name: string }[] } } }).standin.state.docs.find((d) => d.name === "Launch")!.id; }); await expect(title(page)).toHaveValue("Launch"); await page.getByText("One page pitch").click(); }
+    if (chunk === "plan-for") { await page.evaluate(() => { location.hash = "#/p/" + (window as unknown as Tested).DynadoroTest.core.state.docs.find((d) => d.name === "Launch")!.id; }); await expect(title(page)).toHaveValue("Launch"); await page.getByText("One page pitch").click(); }
     if (!keys) await page.evaluate(() => (document.activeElement as HTMLElement).blur()); // the key row is over the thumb bar while you write
     const was = await pageText(page), caret = await lineAt(page), press = () => (keys ? page.keyboard.press(`${mod}+${keys}`) : page.getByRole("button", { name: "Pages", exact: true }).click());
     const it = page.getByRole(chunk === "plan-for" ? "menu" : "dialog", { name: open });
@@ -364,7 +392,7 @@ test("Back closes a menu", async ({ page }) => {
 
 test("going to the question puts its answers under the keys", async ({ page }) => {
   test.skip(isPhone(page), "keys belong to a desk");
-  await page.clock.install(); await page.reload(); await expect(title(page)).toHaveValue("Today");
+  await page.clock.install(); await reload(page); await expect(title(page)).toHaveValue("Today");
   await start(page).click(); await page.clock.runFor(1000); await page.clock.fastForward(121_000); await page.clock.runFor(1000);
   await toLaunch(page); await page.clock.runFor(500); await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
   await page.getByRole("group", { name: /^Read this page/ }).getByTitle("Go to the line").click(); await page.clock.runFor(800);
