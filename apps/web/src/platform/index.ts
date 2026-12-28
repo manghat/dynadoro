@@ -1,17 +1,17 @@
 // Everything under the app: `createPlatform()` finds or moves in the pages, makes the core and keeps it saved, synced,
 // on time and heard. The shell gets it through src/shell/ports.ts and never sees the parts.
-import { createCore, isSample as isShippedSample, migrate, type AppState, type Core, type Doc } from "@dynadoro/core";
+import { createCore, migrate, type Core } from "@dynadoro/core";
 import { createKeeper, finishLeft } from "@/state/keeper";
 import { live, type LiveValue } from "@/state/live";
 import { moveIn, unpack } from "@/state/movein";
 import { pack } from "@/state/pack";
 import { memoryStore, openStore, type Store, type Stored } from "@/state/store";
 import { createTabs } from "@/state/tabs";
-import { FIRST_PAGE } from "@/shell/first-page";
 import type { Offer, Platform, PlatformStatus, SettingsSection, ShellHost } from "@/shell/ports";
 import { createClock, type Clock } from "./clock";
 import { createDevice, type Device } from "./device";
 import { exportPages, importFiles } from "./files";
+import { firstVisit, isSample } from "./first";
 import { cleanText, copyText, packPage, SHARE_AT, unpackPage } from "./links";
 import { createSound, type Sound } from "./sound";
 import { createSyncControl, type SyncControl } from "./sync";
@@ -37,13 +37,6 @@ export interface TestHook {
 }
 type Said = Parameters<ShellHost["say"]>;
 const DAY = 864e5;
-/** What a first visit opens on: one page that explains itself, in place of the shipped app's two samples. */
-function firstVisit(): AppState {
-  const s = migrate(null), page = { ...s.docs[0]!, ...FIRST_PAGE };
-  return { ...s, docs: [page], current: page.id };
-}
-/** Nobody has touched it: sync leaves it behind when this device joins an account. */
-const isSample = (d: Doc) => isShippedSample(d) || (d.name === FIRST_PAGE.name && d.text === FIRST_PAGE.text && !Object.keys(d.progress ?? {}).length);
 
 export async function createPlatform(): Promise<Platform & { inside: Inside; stop(): void }> {
   // ─── The shell, once it's there; until then what's said waits ───

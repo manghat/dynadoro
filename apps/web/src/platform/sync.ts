@@ -54,10 +54,21 @@ const pageFields = (p: Json): Partial<Doc> => copy({ kind: p.kind, name: p.name,
 const uid = () => Math.random().toString(36).slice(2, 10);
 const blank = (kind: unknown): Doc => ({ id: uid(), kind: kind === "project" ? "project" : "plan", name: "", text: "", progress: {}, took: {}, folded: {}, zoom: null, created: Date.now(), file: null, meta: [] });
 
+interface RunMark { v: AppState["run"]; at?: number }
+/** Joining an account, the client takes the account's timer over this device's, even when the account has none. There's
+ *  one timer, whoever touched it last, so a newer one going here stays. If its page made way for the same page from the
+ *  account, it goes on there. Null: the account's is right. */
+function newerRun(mine: { pages: Record<string, Json>; run?: RunMark }, v: { pages: Record<string, Json>; run?: RunMark }): AppState["run"] {
+  const run = mine.run?.v; if (!run || run.phase === "done" || !v.run || Merge.same(run, v.run.v) || (mine.run!.at ?? 0) <= (v.run.at ?? 0)) return null;
+  const was = mine.pages[run.docId], twin = (p: Json) => !!was && p.kind === was.kind && p.name === was.name && p.text === was.text;
+  const docId = v.pages[run.docId] ? run.docId : Object.keys(v.pages).find((id) => twin(v.pages[id]!));
+  return docId ? { ...copy(run), docId } : null;
+}
+
 export function createSyncControl(o: SyncParts): SyncControl {
   const { core, keeper, tabs } = o, origin = o.origin ?? location.origin;
   let composing = false, held = false, timer: ReturnType<typeof setTimeout> | undefined, every: ReturnType<typeof setInterval> | undefined;
-  let chain: Promise<unknown> = Promise.resolve(), running = false, trouble = "", available = false;
+  let chain: Promise<unknown> = Promise.resolve(), running = false, trouble = "", available = false, keptRun = false;
 
   const host: SyncHost = {
     pages: () => Object.fromEntries(core.state.docs.map((d) => [d.id, syncPage(d)])),
@@ -66,8 +77,9 @@ export function createSyncControl(o: SyncParts): SyncControl {
       settings: copy(Object.fromEntries(Object.entries(core.state.settings).filter(([k]) => !LOCAL.has(k)))),
       wins: copy(core.state.wins) as unknown as Json, pomoStreak: core.state.pomoStreak || 0, run: copy(core.state.run),
     }),
-    apply(vault) {
-      const v = vault as { pages: Record<string, Json>; order: string[]; settings?: Json; wins?: AppState["wins"]; pomoStreak?: number; run?: { v: AppState["run"] } };
+    apply(vault, before) {
+      const v = vault as { pages: Record<string, Json>; order: string[]; settings?: Json; wins?: AppState["wins"]; pomoStreak?: number; run?: RunMark };
+      const kept = newerRun(before as { pages: Record<string, Json>; run?: RunMark }, v);
       core.replace((s) => {
         s.docs = v.order.map((id) => {
           const p = v.pages[id]!, d = s.docs.find((x) => x.id === id);
@@ -77,8 +89,9 @@ export function createSyncControl(o: SyncParts): SyncControl {
         for (const [k, x] of Object.entries(v.settings ?? {})) if (!LOCAL.has(k)) s.settings[k] = copy(x);
         if (v.wins) s.wins = copy(v.wins);
         if (v.pomoStreak !== undefined) s.pomoStreak = v.pomoStreak;
-        if (v.run) s.run = copy(v.run.v) || null;
+        if (kept) s.run = kept; else if (v.run) s.run = copy(v.run.v) || null;
       }, "sync");
+      if (kept) keptRun = true;
     },
     page: (id) => { const d = core.doc(id); return d ? syncPage(d) : null; },
     applyPage(id, p) {
@@ -94,7 +107,8 @@ export function createSyncControl(o: SyncParts): SyncControl {
       core.replace((s) => { s.docs.push(d); }, "sync");
       return d.id;
     },
-    untouched: (id) => { const d = core.doc(id); return !!d && !Object.keys(d.progress || {}).length && o.isSample(d); },
+    // A page whose timer runs isn't untouched, even with every word as it was.
+    untouched: (id) => { const d = core.doc(id); return !!d && core.state.run?.docId !== id && !Object.keys(d.progress || {}).length && o.isSample(d); },
     // Mid-composition or mid-drag, nothing is changed underneath you. Nor once another tab has taken over.
     busy: () => composing || held || !tabs.leading(),
     backup: () => { void o.store.set("backup-before-sync", copy(core.state)).catch(() => {}); },
@@ -131,6 +145,8 @@ export function createSyncControl(o: SyncParts): SyncControl {
         trouble = "";
         if (await wire.settle()) client.reload();
         await client.sync();
+        // The client thinks the account's timer won. Say it's ours, and send it.
+        if (keptRun) { keptRun = false; client.touchedRun(); soon(); }
       } catch { trouble = "offline"; }
       finally { running = false; show(); }
     });

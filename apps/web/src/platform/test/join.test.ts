@@ -1,0 +1,62 @@
+// Joining an account that already has pages, from a first visit whose timer is running: the real client and server.
+import { afterEach, expect, test } from "vitest";
+import { createCore } from "@dynadoro/core";
+import { startServer, type TestServer } from "../../../../../packages/sync/test/server";
+import { createKeeper } from "../../state/keeper";
+import { memoryStore } from "../../state/store";
+import type { Tabs } from "../../state/tabs";
+import { FIRST_PAGE } from "../../shell/first-page";
+import { firstVisit, isSample } from "../first";
+import { createSyncControl } from "../sync";
+
+let server: TestServer; const ends: (() => void)[] = [];
+afterEach(async () => { for (const f of ends.splice(0)) f(); await server.close(); });
+function device() {
+  const core = createCore(firstVisit(), { now: Date.now }), store = memoryStore();
+  const keeper = createKeeper({ core, store, memory: true, stored: null, tab: "t", saved() {}, lostLead() {} });
+  const tabs: Tabs = { id: "t", leading: () => true, lead: async () => {}, saved() {}, stepDown() {}, close() {} };
+  const sync = createSyncControl({ core, keeper, tabs, store, isSample, say() {}, origin: server.url }); ends.push(() => { sync.stop(); keeper.close(); });
+  return {
+    core, sync, start: () => core.dispatch({ do: "start", docId: core.state.current }),
+    async signIn(key?: string) {
+      let at = await sync.act((c) => c.signInUrl("web"));
+      while (!at.includes("#auth=")) at = (await fetch(at, { redirect: "manual" })).headers.get("location")!;
+      await sync.act((c) => c.redeem(at.split("#auth=")[1]!)); if (key) await sync.act((c) => c.enterKey(key)); await sync.round();
+      return sync.client.recoveryKey();
+    },
+  };
+}
+const nap = (ms: number) => new Promise((ok) => setTimeout(ok, ms));
+/** An account made on another device, whose first page says `text`. */
+async function account(text: string, start = false) {
+  server = await startServer(); const a = device();
+  a.core.dispatch({ do: "text", docId: a.core.state.current, text }); if (start) a.start();
+  return { a, key: await a.signIn() };
+}
+
+test("press Start on a first visit, then join: the page and its timer are still there, and the other device gets them", async () => {
+  const { a, key } = await account("Theirs - 20"), b = device(); b.start(); const run = b.core.state.run!, page = run.docId;
+  await b.signIn(key);
+  expect(b.core.state.docs.map((d) => d.text).sort()).toEqual([FIRST_PAGE.text, "Theirs - 20"].sort());
+  expect(b.core.state.run).toMatchObject({ docId: page, phase: "running", segStart: run.segStart }); expect(b.sync.quiet()).toBe(false);
+  await b.sync.round(); await a.sync.round();
+  expect(a.core.state.run).toMatchObject({ docId: page, phase: "running", segStart: run.segStart }); expect(a.core.doc(page)?.text).toBe(FIRST_PAGE.text); expect(a.sync.quiet()).toBe(true);
+});
+test("the account has the same first page: one copy stays, and the timer runs on it", async () => {
+  const { a, key } = await account(FIRST_PAGE.text), b = device(); b.start(); const run = b.core.state.run!;
+  await b.signIn(key); expect(b.core.state.docs).toHaveLength(1);
+  expect(b.core.state.run).toMatchObject({ docId: a.core.state.docs[0]!.id, phase: "running", segStart: run.segStart });
+  await b.sync.round(); await a.sync.round(); expect(a.core.state.run).toMatchObject({ phase: "running", segStart: run.segStart });
+});
+test("a first page nobody started still makes way, and the account's timer comes over", async () => {
+  const { a, key } = await account("Theirs - 20", true), b = device(); await b.signIn(key);
+  expect(b.core.state.docs.map((d) => d.text)).toEqual(["Theirs - 20"]); expect(b.core.state.run).toMatchObject({ phase: "running", segStart: a.core.state.run!.segStart });
+});
+test("both are running: the timer someone touched last stays, whichever side it's on", async () => {
+  const one = await account("Theirs - 20", true); await nap(20); const b = device(); b.start(); const mine = b.core.state.run!.segStart; await b.signIn(one.key);
+  expect(b.core.state.run!.segStart).toBe(mine); await b.sync.round(); await one.a.sync.round(); expect(one.a.core.state.run!.segStart).toBe(mine);
+  for (const f of ends.splice(0)) f(); await server.close();
+  server = await startServer(); const c = device(); c.start(); await nap(20);
+  const d = device(); d.core.dispatch({ do: "text", docId: d.core.state.current, text: "Theirs - 20" }); d.start(); const theirs = d.core.state.run!.segStart, key = await d.signIn();
+  await c.signIn(key); expect(c.core.state.run!.segStart).toBe(theirs); expect(c.core.state.docs.map((x) => x.text)).toContain(FIRST_PAGE.text);
+});
