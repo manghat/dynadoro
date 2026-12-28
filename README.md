@@ -174,10 +174,13 @@ More: `docs/PRODUCT.md` (direction and decisions), `docs/ARCHITECTURE.md` (how t
 
 ## Launch page
 
-`site/` is a single static page with a live, editable ledger demo. No build step, no external requests, no trackers. To view it:
+`site/` is a static front page with two live pages you can edit. No external requests, no trackers. Those pages run on `packages/core`, the app's own parser and timer, bundled into `site/demo.js`. That file and the app at `site/app/` are built at deploy (`buildCommand` in `vercel.json`) and aren't in git, so build them before looking at the page here:
 
 ```bash
-python3 -m http.server 4217 -d site   # then open http://localhost:4217/
+bun install
+bun run --cwd apps/web build --outDir ../../site/app --emptyOutDir
+bun build site/demo.ts --minify --outfile site/demo.js
+node site/serve.mjs 4217   # then open http://localhost:4217/
 ```
 
-`site/demo.js` is a small copy of the app's parser and answer rules (not the app itself), so keep it in step if the syntax changes. `site/sounds/` holds copies of the focus and break cues from `web/sounds/`; `site/icon.png` comes from the app icon.
+The font and sounds come from the app (`/app/fonts/`, `/app/sounds/`). `site/shots.mjs` takes the page's pictures from the built app. `site/icon.png` comes from the app icon.

@@ -68,8 +68,9 @@ suite('samples', [
 ]);
 // The outline example from docs/OUTLINE.md and the site demo's pages.
 const outlineDoc = readFileSync(new URL('../docs/OUTLINE.md', import.meta.url), 'utf8').match(/```\n(Launch the website[\s\S]*?)```/);
-const demo = readFileSync(new URL('../site/demo.js', import.meta.url), 'utf8');
-const demoTexts = [...demo.matchAll(/`([^`]*\n[^`]*)`/g)].map((m) => m[1]).filter((t) => !t.includes('${'));
+const front = readFileSync(new URL('../site/index.html', import.meta.url), 'utf8');
+const demoTexts = [...front.matchAll(/<textarea\b[^>]*>([\s\S]*?)<\/textarea>/g)].map((m) => m[1]);
+if (!demoTexts.length) throw new Error('No example pages found in site/index.html');
 suite('docs and site', [
   ...(outlineDoc ? [page('plan', 'Outline example', outlineDoc[1])] : []),
   ...demoTexts.map((t, i) => page(i % 2 ? 'project' : 'plan', `Demo ${i + 1}`, t)),
