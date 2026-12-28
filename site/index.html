@@ -2,229 +2,252 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="color-scheme" content="dark">
-  <meta name="theme-color" content="#0e0d0c">
-  <title>Dynadoro · write your day like a note</title>
-  <meta name="description" content="Dynadoro is a macOS timer you drive with plain text. Write your day or your project like a note; each line is answered on the right and the timer runs it, block after block.">
-  <link rel="icon" type="image/png" href="favicon.png">
-  <link rel="stylesheet" href="site.css">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="dark light">
+  <meta name="theme-color" content="#0e0d0c" media="(prefers-color-scheme: dark)">
+  <meta name="theme-color" content="#faf7f2" media="(prefers-color-scheme: light)">
+  <title>Dynadoro: write your day like a note, and it runs itself</title>
+  <meta name="description" content="A page you write on that keeps time. Type what you're doing and for how long, press Start, and it counts down line by line. On the web, on your phone and on your Mac.">
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://www.dynadoro.app/">
+  <meta property="og:title" content="Write your day like a note. It runs itself.">
+  <meta property="og:description" content="A page you write on that keeps time. On the web, on your phone and on your Mac.">
+  <meta property="og:image" content="https://www.dynadoro.app/shots/card.png">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="icon" type="image/png" href="/favicon.png">
+  <link rel="apple-touch-icon" href="/icon.png">
+  <link rel="preload" href="/app/fonts/JetBrainsMono-latin.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/site.css">
+  <script src="/site.js" defer></script>
 </head>
 <body>
   <a class="skip" href="#main">Skip to content</a>
 
   <header class="top">
-    <a class="brand" href="#" aria-label="Dynadoro, back to top"><span class="mark" aria-hidden="true"></span>dynadoro</a>
-    <nav class="top-nav" aria-label="Sections">
-      <a href="#modes">How it works</a>
-      <a href="#timer">Timer</a>
-      <a href="#keys">Keys</a>
-      <a href="/app/">Try it</a>
-      <a class="top-cta" href="#get">Get Dynadoro</a>
+    <a class="brand" href="/" aria-label="Dynadoro"><span class="mark" aria-hidden="true"></span>dynadoro</a>
+    <nav aria-label="Main">
+      <a href="#phone">Phone</a>
+      <a href="#sync">Sync</a>
+      <a href="#get">Mac app</a>
+      <a class="btn small main" href="/app/">Open Dynadoro</a>
     </nav>
   </header>
 
   <main id="main">
-    <!-- ───────────── Hero ───────────── -->
-    <section class="hero" aria-labelledby="hero-title">
-      <p class="eyebrow">A timer for macOS</p>
-      <h1 id="hero-title">Write your day like a note.<br><span class="grad">It runs itself.</span></h1>
-      <p class="lede">Type what you're doing and for how long. Dynadoro answers each line on the right, then walks the page block by block: a countdown on the line that's running, a chime when it's time to move on.</p>
-      <div class="ctas">
-        <a class="btn btn-main" href="/app/">Try it in your browser</a>
-        <a class="btn" href="#get">Get it for Mac</a>
+    <section class="hero">
+      <h1>Write your day like a note. <span class="line">It runs itself.<span class="pill" id="pill" aria-hidden="true">2:00</span><i aria-hidden="true"></i></span></h1>
+      <div class="hero-side">
+        <p class="lede">Type what you’re doing and for how long. Dynadoro answers each line with when it starts, then counts down on the page, one line after the next.</p>
+        <p class="go"><a class="btn main" href="/app/">Open Dynadoro</a><a class="btn wide-only" href="#get">Get the Mac app</a><a class="btn phone-only" href="#install">Put it on your phone</a></p>
+        <p class="small">Opens in your browser. No account needed.</p>
       </div>
-      <p class="cta-note">The whole app, free, no sign-up. Your pages stay in your browser.</p>
-
-      <figure class="window" aria-label="A live Dynadoro page you can edit">
-        <div class="win-bar" aria-hidden="true"><i></i><i></i><i></i><span class="win-title">Today</span><span class="win-hint">numbers are minutes</span></div>
-        <div class="win-body">
-          <div class="ledger hero-ledger" id="heroLedger" data-kind="plan"></div>
-          <div class="dock" id="heroDock"></div>
-        </div>
-        <figcaption class="try">This is a real page. Click it and change a number, add a line, or press <kbd>⌘↵</kbd>. The clock here runs 60× fast, so a minute passes every second.</figcaption>
-      </figure>
+      <picture class="phone-only hero-shot">
+        <source srcset="/shots/run-light.webp" media="(prefers-color-scheme: light)">
+        <img src="/shots/run-dark.webp" width="780" height="1560" loading="lazy" alt="Dynadoro on a phone: today’s plan, with the running line counting down and the timer in a bar at the bottom.">
+      </picture>
     </section>
 
-    <!-- ───────────── Two modes ───────────── -->
-    <section class="sec" id="modes" aria-labelledby="modes-title">
-      <h2 id="modes-title">Two jobs, one page</h2>
-      <p class="sec-lede">The same notepad does both. The only difference is what a number means, and Dynadoro tells you under the title.</p>
+    <section class="try" aria-labelledby="try-title">
+      <article class="pg" data-page data-kind="plan" data-name="Today">
+        <header>
+          <div><h2 id="try-title">Today</h2><p class="pg-sum">Numbers are minutes.</p></div>
+          <button type="button" class="btn main pg-go" hidden>Start</button>
+        </header>
+        <div class="lg">
+          <div class="lg-ink" aria-hidden="true"></div>
+          <textarea rows="11" spellcheck="false" autocomplete="off" autocapitalize="sentences" aria-label="Today, a plan you can edit. A line with a number is a block of that many minutes.">Write the proposal - 45
+  reuse last quarter’s outline
+break (walk) - 10
+Design review - 30
+Launch
+  Write the email - 25
+  Send it - 5
+lunch - 40
 
-      <div class="cards">
-        <article class="card">
-          <header class="card-head">
-            <h3>Day plan</h3>
-            <span class="tag">numbers are minutes</span>
-          </header>
-          <p>Blocks run back to back with live start and end times. Words like break, lunch, walk or coffee make a rest block. Edit while it runs; the timer picks up the change a second after you stop typing.</p>
-          <div class="ledger card-ledger" id="planLedger" data-kind="plan"></div>
-        </article>
+? finish
+? focus</textarea>
+          <div class="lg-ans"></div>
+        </div>
+        <footer><p>A real page. Change a number, add a line, press Start. While a block runs, this clock goes 60 times too fast.</p><a class="pg-keep" href="/app/">Open this page in the app</a></footer>
+      </article>
+    </section>
 
-        <article class="card">
-          <header class="card-head">
-            <h3>Project</h3>
-            <span class="tag">numbers are pomodoros</span>
-          </header>
-          <p>A breakdown you fill in over days. Each number is an estimate in pomodoros; click a dot to log one, or start the next one from the play button. Going over shows in gold. Information, not failure.</p>
-          <div class="ledger card-ledger" id="projectLedger" data-kind="project"></div>
-          <div class="dock compact" id="projectDock"></div>
-        </article>
+    <section class="sec" id="devices" aria-labelledby="devices-title">
+      <h2 id="devices-title">One page, wherever you are</h2>
+      <p class="lede">Plan the day at your desk, then carry it with you. It’s the same app in any browser, on a phone and on the Mac.</p>
+      <div class="desk">
+        <picture class="desk-wide">
+          <source srcset="/shots/desk-light.webp 1280w, /shots/desk-light@2x.webp 2560w" sizes="(max-width: 1180px) 92vw, 1080px" media="(prefers-color-scheme: light)">
+          <img src="/shots/desk-dark.webp" srcset="/shots/desk-dark.webp 1280w, /shots/desk-dark@2x.webp 2560w" sizes="(max-width: 1180px) 92vw, 1080px" width="1280" height="800" loading="lazy" alt="Dynadoro in a desktop browser. Pages and tags are on the left; the plan is in the middle, with each line’s start time and length on the right and one line counting down.">
+        </picture>
+        <picture class="desk-phone wide-only">
+          <source srcset="/shots/run-light.webp" media="(prefers-color-scheme: light)">
+          <img src="/shots/run-dark.webp" width="780" height="1560" loading="lazy" alt="The same plan on a phone, with the same line counting down.">
+        </picture>
       </div>
+      <ul class="facts">
+        <li><b>Nothing to install.</b> It opens in the browser you have. Installing it gives it its own icon and window.</li>
+        <li><b>Works with no connection.</b> Once it has opened, it opens again on a plane.</li>
+        <li><b>Your pages are yours.</b> They’re plain text, kept on your device. Export them all as Markdown whenever you like.</li>
+      </ul>
+    </section>
 
-      <dl class="syntax">
-        <div><dt><code>Task - 20</code></dt><dd>A task needs a separator or a unit, so "read chapter 5" stays a note.</dd></div>
-        <div><dt><code>1.5h</code> <code>20m</code> <code>2p</code></dt><dd>Hours, minutes, pomodoros. In a project, minutes become pomodoros.</dd></div>
-        <div><dt><code>(note)</code> <code># comment</code></dt><dd>Detail in brackets rides along with the task. Anything else is just text, links included.</dd></div>
-        <div><dt><code>? finish</code></dt><dd>Ask the page. Plans: finish, left, focus, breaks, next. Projects: left, days, done, next.</dd></div>
-        <div><dt><code>✓ Task - 20</code></dt><dd>Checked off. <kbd>⌘⇧↵</kbd> toggles it.</dd></div>
+    <section class="sec split" id="phone" aria-labelledby="phone-title">
+      <div>
+        <h2 id="phone-title">Made for one thumb</h2>
+        <p class="lede">The timer sits at the bottom, where your thumb is. The keys you need for writing a plan sit right above the keyboard.</p>
+        <dl class="pairs">
+          <div><dt>Swipe right</dt><dd>Check a line off</dd></div>
+          <div><dt>Swipe left</dt><dd>Start it, plan it for another day, or open it</dd></div>
+          <div><dt>Hold a line</dt><dd>Lift it and move it</dd></div>
+          <div><dt>Drag a number</dt><dd>Turn it like a dial</dd></div>
+        </dl>
+        <div class="install" id="install">
+          <h3>Put it on your Home Screen</h3>
+          <div data-os="ios">
+            <h4>iPhone</h4>
+            <ol>
+              <li><a href="/app/">Open Dynadoro</a> in Safari.</li>
+              <li>Tap <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V3.5M8 7l4-3.5L16 7M7 11H5.5v9.5h13V11H17"/></svg> Share, then Add to Home Screen.</li>
+              <li>Open it from there. Do this before you write much: the Home Screen app keeps its own pages, apart from Safari’s. Sync brings them together.</li>
+            </ol>
+            <p class="small">On an iPhone, notifications only work from the Home Screen.</p>
+          </div>
+          <div data-os="android">
+            <h4>Android</h4>
+            <ol>
+              <li><a href="/app/">Open Dynadoro</a> in Chrome.</li>
+              <li>Open the browser’s menu and choose Install app or Add to Home screen.</li>
+              <li>Your pages come along.</li>
+            </ol>
+          </div>
+        </div>
+      </div>
+      <div class="phones">
+        <picture>
+          <source srcset="/shots/write-light.webp" media="(prefers-color-scheme: light)">
+          <img src="/shots/write-dark.webp" width="780" height="1560" loading="lazy" alt="A project on a phone. A line is open, showing its pomodoros as dots big enough to tap.">
+        </picture>
+        <picture>
+          <source srcset="/shots/sheet-light.webp" media="(prefers-color-scheme: light)">
+          <img src="/shots/sheet-dark.webp" width="780" height="1560" loading="lazy" alt="The timer opened on a phone: the time left, pause, five more minutes, done and what comes next.">
+        </picture>
+      </div>
+    </section>
+
+    <section class="sec split flip" id="modes" aria-labelledby="modes-title">
+      <div>
+        <h2 id="modes-title">A day, or a whole project</h2>
+        <p class="lede">In a plan, numbers are minutes. In a project they’re pomodoros, 25 minutes of focus each, and you fill them in over days.</p>
+        <dl class="pairs">
+          <div><dt><code>Task - 20</code></dt><dd>A line with a number is something to do. Anything else is a note.</dd></div>
+          <div><dt><code>1.5h</code> <code>20m</code> <code>2p</code></dt><dd>Hours, minutes or pomodoros, on any page</dd></div>
+          <div><dt>Indent</dt><dd>Lines underneath are steps, and the parent adds them up. What you haven’t split yet shows as spare; too much shows in gold.</dd></div>
+          <div><dt><code>? left</code></dt><dd>Ask the page. Also finish, focus, breaks, next, days and done.</dd></div>
+          <div><dt><code>#deep</code> <code>[[Launch]]</code></dt><dd>Tag a line, or link to another page</dd></div>
+        </dl>
+      </div>
+      <article class="pg" data-page data-kind="project" data-name="Newsletter" data-progress='{"first issue › pick a subject":1,"first issue › write it":1,"talk to three readers":2}'>
+        <header>
+          <div><h3>Newsletter</h3><p class="pg-sum">Numbers are pomodoros.</p></div>
+          <button type="button" class="btn main pg-go" hidden>Start</button>
+        </header>
+        <div class="lg">
+          <div class="lg-ink" aria-hidden="true"></div>
+          <textarea rows="10" spellcheck="false" autocomplete="off" autocapitalize="sentences" aria-label="Newsletter, a project you can edit. A line with a number is a step of that many pomodoros.">First issue - 6
+  Pick a subject - 1
+  Write it - 3
+    one idea, not three
+Sign-up page - 2
+  Words - 1
+  Build it - 2
+Talk to three readers - 2
+
+? left</textarea>
+          <div class="lg-ans"></div>
+        </div>
+        <footer><p>Tap a dot to log a pomodoro.</p><a class="pg-keep" href="/app/">Open this page in the app</a></footer>
+      </article>
+    </section>
+
+    <section class="sec split" id="sync" aria-labelledby="sync-title">
+      <div>
+        <h2 id="sync-title">In step, and still private</h2>
+        <p class="lede">Sign in with Google on each device and your pages, settings and running timer stay the same on all of them. Pause on your phone and your Mac follows.</p>
+        <p>Everything is encrypted on your device before it’s sent, with a key we never get. Sync and live links are optional. Without them, what you write stays on your device.</p>
+        <p>To work on a page with someone else, send them a live link. No account needed on either side. Anyone who has the link can read and edit that page.</p>
+      </div>
+      <div class="limits">
+        <h3>What to know first</h3>
+        <dl>
+          <dt>Keep your recovery key</dt>
+          <dd>A new device needs it, by scanning a code from a device you’re signed in on or by typing it. If you lose the key and every signed-in device, the synced copy can’t be opened again, by you or by us.</dd>
+          <dt>What we can see</dt>
+          <dd>Your email address, how much you’ve stored and when it changes. Never the words.</dd>
+          <dt>What encryption can’t do here</dt>
+          <dd>In a browser, the code that does the encrypting comes from this site, so you’re trusting us to serve it honestly. It’s <a href="https://github.com/manghat/dynadoro">all public</a>, and you can run your own server.</dd>
+        </dl>
+        <p class="small"><a href="/privacy">The whole privacy page</a> is short.</p>
+      </div>
+    </section>
+
+    <section class="sec" id="sound" aria-labelledby="sound-title">
+      <h2 id="sound-title">You can hear which way you’re going</h2>
+      <p class="lede">Going into focus, the sound falls and settles. Coming out, it rises and opens. Pick one of four, or none.</p>
+      <ul class="sounds" id="sounds">
+        <li><b>Singing bowl</b><button type="button" data-snd="bowl-focus">Focus</button><button type="button" class="b" data-snd="bowl-break">Break</button></li>
+        <li><b>Kalimba</b><button type="button" data-snd="kalimba-focus">Focus</button><button type="button" class="b" data-snd="kalimba-break">Break</button></li>
+        <li><b>Glass</b><button type="button" data-snd="glass-focus">Focus</button><button type="button" class="b" data-snd="glass-break">Break</button></li>
+        <li><b>Tide</b><button type="button" data-snd="tide-focus">Focus</button><button type="button" class="b" data-snd="tide-break">Break</button></li>
+      </ul>
+    </section>
+
+    <section class="sec keys-sec" id="keys" aria-labelledby="keys-title">
+      <h2 id="keys-title">Your hands stay on the keyboard</h2>
+      <dl class="keys" id="keylist">
+        <div><dt><kbd>⌘↵</kbd></dt><dd>Start the line you’re on</dd></div>
+        <div><dt><kbd>⌘P</kbd></dt><dd>Pause, even while typing</dd></div>
+        <div><dt><kbd>⌘D</kbd></dt><dd>Done with this one</dd></div>
+        <div><dt><kbd>⇧⌘F</kbd></dt><dd>Dim everything but the running line</dd></div>
+        <div><dt><kbd>⌘K</kbd></dt><dd>Go to a page, a line or a command</dd></div>
+        <div><dt><kbd>⌘.</kbd></dt><dd>Open a line as its own page</dd></div>
       </dl>
     </section>
 
-    <!-- ───────────── Outline ───────────── -->
-    <section class="sec split" id="outline" aria-labelledby="outline-title">
-      <div class="split-copy">
-        <h2 id="outline-title">Go deeper by indenting</h2>
-        <p class="sec-lede">A line belongs to the line above it that's indented less. That's the whole rule.</p>
-        <ul class="points">
-          <li><b>Parents add up their steps.</b> Give a parent its own number and it's the estimate: it counts in full until you've split it into steps, the part not split yet shows as spare (in a plan, only the steps run), and steps that add up to more show in gold.</li>
-          <li><b>Fold and zoom.</b> Click a bullet to fold. <kbd>⌘.</kbd> zooms into one branch so only it exists, and Start runs just that branch.</li>
-          <li><b>Small nudges.</b> A big step offers <em>split</em>. A goal with nothing runnable under it asks for a first step. A branch glows when its last step is done.</li>
-          <li><b>Keys that know the structure.</b> Tab indents a line with everything under it, Enter keeps your depth, <kbd>⌥⇧↑</kbd> <kbd>⌥⇧↓</kbd> move a line with its children, and <kbd>⌘Z</kbd> undoes all of it.</li>
+    <section class="sec split" id="get" aria-labelledby="get-title">
+      <div>
+        <h2 id="get-title">On a Mac, it lives in the menu bar</h2>
+        <p class="lede">The Mac app does what the web app does, and is there when no window is.</p>
+        <ul class="facts stack">
+          <li><b>The time left, in the menu bar.</b> As a clock, a pie, a moon, words, or nothing at all.</li>
+          <li><b>Your page from anywhere.</b> <kbd>⌃⌥Space</kbd> opens a small panel with the timer and the page to type on.</li>
+          <li><b>A timer that floats.</b> <kbd>⇧⌘M</kbd> keeps a small one above your other windows.</li>
+          <li><b>Pages as files.</b> Each is a Markdown file in a folder you choose. Edit one elsewhere and it changes here.</li>
         </ul>
       </div>
-      <div class="split-demo">
-        <div class="ledger card-ledger" id="outlineLedger" data-kind="plan"></div>
-        <p class="demo-note">Try it: change <code>3h</code> to <code>4h</code>. The gold goes away and the extra 10 minutes show as spare. Tab and Enter work here too.</p>
-      </div>
-    </section>
-
-    <!-- ───────────── Tags & links ───────────── -->
-    <section class="sec split" id="connect" aria-labelledby="connect-title">
-      <div class="split-copy">
-        <h2 id="connect-title">Notes that connect</h2>
-        <p class="sec-lede">Tag a line, link a page. Your plans and projects become a web you can walk through.</p>
-        <ul class="points">
-          <li><b>Tags that nest.</b> Type <code>#work/clients</code> and the tag sits under <code>#work</code>. The sidebar lists every tag; click one to see each line that has it, on every page. <kbd>⌘</kbd>-click a tag to show only those lines on this page.</li>
-          <li><b>Wiki links.</b> Put a title in double brackets: <code>[[Launch]]</code> opens that page, <code>[[Launch › Pricing]]</code> opens that line on its own. Type <code>[[</code> and Dynadoro suggests pages and lines. Link to a page that doesn't exist yet and it's made when you open it.</li>
-          <li><b>Linked from.</b> Under every page, the lines elsewhere that point to it.</li>
-          <li><b>Light or dark, and type you tune.</b> A warm paper theme next to the dark one, or follow macOS. Pick the font, weight, line spacing and letter spacing until the page feels like yours.</li>
+      <div class="install-mac">
+        <h3>Paste this into Terminal</h3>
+        <div class="cmd"><code id="cmd">curl -fsSL https://dynadoro.app/install.sh | bash</code><button type="button" id="copy" hidden>Copy</button></div>
+        <p class="small">Any Mac on macOS 13 or later.</p>
+        <h3>Or</h3>
+        <ul>
+          <li><b>Homebrew:</b> <code>brew install --cask manghat/dynadoro/dynadoro</code></li>
+          <li><b>Download</b> <a href="https://github.com/manghat/dynadoro/releases/latest/download/Dynadoro.zip">Dynadoro.zip</a> and drag it to Applications. It isn’t notarised by Apple, so the first time, macOS says it can’t check it: go to System Settings, Privacy &amp; Security, and click Open Anyway.</li>
+          <li><b>Build it</b> from the <a href="https://github.com/manghat/dynadoro">source</a>. It’s open, under the MIT licence.</li>
         </ul>
-      </div>
-      <div class="split-demo">
-        <div class="ledger card-ledger" id="notesLedger" data-kind="plan"></div>
-        <p class="demo-note">Plain Markdown on disk: <code>[[links]]</code> and <code>#tags</code> read the same in Obsidian or any editor.</p>
+        <p class="small">Already writing in the browser? Sign in on both to bring your pages over, or use Export all in Settings and import them on the Mac.</p>
       </div>
     </section>
 
-    <!-- ───────────── Timer & menu bar ───────────── -->
-    <section class="sec" id="timer" aria-labelledby="timer-title">
-      <h2 id="timer-title">A calm timer, and the menu bar</h2>
-      <p class="sec-lede">The page is the timer. The running line counts down and fills, the bar along the bottom keeps the time with pause and skip, and focus mode quiets everything else. Leave it and it keeps going; the menu bar keeps count.</p>
-
-      <div class="timer-grid">
-        <div class="focus-mock" aria-label="The mini timer">
-          <div class="fm-eyebrow">Focus · 2 of 6</div>
-          <div class="fm-path">Launch the website › Write the copy</div>
-          <div class="fm-title">Hero and pricing</div>
-          <div class="fm-note">less setup, more doing</div>
-          <div class="fm-ring">
-            <svg viewBox="0 0 200 200" aria-hidden="true">
-              <defs><linearGradient id="fmGrad" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ff7657"/><stop offset="1" stop-color="#ffb35c"/></linearGradient></defs>
-              <circle class="fm-track" cx="100" cy="100" r="92"/>
-              <circle class="fm-prog" id="fmProg" cx="100" cy="100" r="92"/>
-            </svg>
-            <div class="fm-inner"><div class="fm-time" id="fmTime">25:00</div><div class="fm-sub">until <span id="fmUntil"></span></div></div>
-          </div>
-          <div class="fm-ctl" aria-hidden="true">
-            <span><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg></span>
-            <span class="main"><svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor"><rect x="6" y="5" width="4" height="14" rx="1.2"/><rect x="14" y="5" width="4" height="14" rx="1.2"/></svg></span>
-            <span><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 5l10 7-10 7z"/><path d="M19 5v14"/></svg></span>
-          </div>
-        </div>
-
-        <div class="bar-side">
-          <div class="menubar" aria-label="Menu bar preview">
-            <span class="mb-item mb-dynadoro" id="mbItem" aria-live="off"></span>
-            <span class="mb-item mb-clock" id="mbClock"></span>
-          </div>
-          <div class="bar-styles" role="group" aria-label="Menu bar style" id="barStyles"></div>
-          <ul class="points">
-            <li><b>Eight ways to show time.</b> Clock, Minutes, Pie, Bar, Dots, Moon, Words, or nothing at all.</li>
-            <li><b>A panel from anywhere.</b> Click the menu bar item or press <kbd>⌃⌥Space</kbd>: the running block, pause and skip, and the same page to type on.</li>
-            <li><b>Mini timer.</b> <kbd>⇧⌘M</kbd> shrinks the timer into a small window that floats above everything.</li>
-            <li><b>Exact through sleep.</b> Timers run on timestamps, so closing the lid or quitting never loses a minute.</li>
-          </ul>
-        </div>
-      </div>
-    </section>
-
-    <!-- ───────────── Sound ───────────── -->
-    <section class="sec" id="sound" aria-labelledby="sound-title">
-      <h2 id="sound-title">Sound that tells you which way you're going</h2>
-      <p class="sec-lede">Four packs, synthesised for Dynadoro. Going into focus falls and settles; coming out rises and opens. A soft heads-up a minute before a block ends, and optional ambience (brown noise, rain, waves) that fades in as you start and thins out at the end.</p>
-      <div class="sounds" id="sounds"></div>
-    </section>
-
-    <!-- ───────────── Keys ───────────── -->
-    <section class="sec" id="keys" aria-labelledby="keys-title">
-      <h2 id="keys-title">Keys</h2>
-      <p class="sec-lede">Everything has a key. These are the ones you'll use daily.</p>
-      <div class="keys">
-        <div><span class="k"><kbd>⌘↵</kbd></span><span class="d">Start the plan, or the next pomodoro</span></div>
-        <div><span class="k"><kbd>⌥⌘↵</kbd></span><span class="d">Start the line you're on</span></div>
-        <div><span class="k"><kbd>⌘P</kbd></span><span class="d">Pause and resume, even while you type</span></div>
-        <div><span class="k"><kbd>⌘]</kbd></span><span class="d">Finish the block</span></div>
-        <div><span class="k"><kbd>⇧⌘F</kbd></span><span class="d">Focus mode: only the running step stays lit</span></div>
-        <div><span class="k"><kbd>⌘\</kbd></span><span class="d">Fold the sidebar away</span></div>
-        <div><span class="k"><kbd>Tab</kbd> <kbd>⇧Tab</kbd></span><span class="d">Indent and outdent with everything under it</span></div>
-        <div><span class="k"><kbd>⌥⇧↑</kbd> <kbd>⌥⇧↓</kbd></span><span class="d">Move a line with its children</span></div>
-        <div><span class="k"><kbd>⌘.</kbd> <kbd>⌘⇧.</kbd></span><span class="d">Zoom into a branch, and back out</span></div>
-        <div><span class="k"><kbd>⌘⇧↵</kbd></span><span class="d">Check off</span></div>
-        <div><span class="k"><kbd>⌘</kbd>-click</span><span class="d">Open a link, or show only a tag's lines</span></div>
-        <div><span class="k"><kbd>⌘1</kbd>…<kbd>9</kbd></span><span class="d">Jump to a plan or project</span></div>
-        <div><span class="k"><kbd>⌃⌥Space</kbd></span><span class="d">Menu bar panel, from anywhere</span></div>
-      </div>
-    </section>
-
-    <!-- ───────────── Get it ───────────── -->
-    <section class="sec get" id="get" aria-labelledby="get-title">
-      <img class="get-icon" src="icon.png" width="128" height="128" alt="" loading="lazy">
-      <h2 id="get-title">Get Dynadoro</h2>
-      <p class="sec-lede">Free and open source. Paste this into Terminal and Dynadoro installs itself in a few seconds:</p>
-      <pre class="cmd get-cmd"><code>curl -fsSL https://dynadoro.app/install.sh | bash</code></pre>
-
-      <div class="get-grid">
-        <div class="get-steps">
-          <h3>Other ways</h3>
-          <ul>
-            <li><b>Homebrew.</b> <code>brew install --cask manghat/dynadoro/dynadoro</code></li>
-            <li><b>Download.</b> <a href="https://github.com/manghat/dynadoro/releases/latest/download/Dynadoro.zip">Dynadoro.zip</a>, then drag Dynadoro to Applications. Dynadoro isn't notarised by Apple, so the first time macOS will say it can't check it: open System Settings, then Privacy &amp; Security, and click Open Anyway.</li>
-            <li><b>Build it yourself.</b> Get the <a href="https://github.com/manghat/dynadoro">source on GitHub</a> and run <code>./build.sh --install</code>. You need the Xcode Command Line Tools.</li>
-          </ul>
-          <p class="demo-note">Any Mac on macOS 13 or later, Apple silicon or Intel. Then find the ring in your menu bar, or press <kbd>⌃⌥Space</kbd>.</p>
-          <p class="demo-note">Not ready to install? <a href="/app/">Try Dynadoro in your browser</a> first. When you switch, Settings → Pages → Export all saves your pages as Markdown, and the Mac app imports them.</p>
-        </div>
-        <div class="get-facts">
-          <h3>Good to know</h3>
-          <ul>
-            <li><b>Private.</b> Works offline with no account, and no tracking. Sharing and sync are optional and encrypted. <a href="/privacy">Privacy</a>.</li>
-            <li><b>Markdown files.</b> Each page is a <code>.md</code> file you can open, edit, sync or back up anywhere. Edits made elsewhere show up in Dynadoro.</li>
-            <li><b>Small.</b> A native shell around one web page. No frameworks.</li>
-            <li><b>Free.</b> MIT licensed. <a href="https://github.com/manghat/dynadoro">Read the code</a>.</li>
-            <li><b>Plain text.</b> What you write is what's saved. Nothing hidden behind it.</li>
-          </ul>
-        </div>
-      </div>
+    <section class="last">
+      <p class="ask">? next</p>
+      <p><a class="btn main" href="/app/">Open Dynadoro</a></p>
     </section>
   </main>
 
   <footer class="foot">
-    <span class="brand sm"><span class="mark" aria-hidden="true"></span>dynadoro</span>
-    <span>A page you write on. It keeps time.</span>
-    <a href="/privacy">Privacy</a>
+    <span class="brand"><span class="mark" aria-hidden="true"></span>dynadoro</span>
+    <nav aria-label="More"><a href="/privacy">Privacy</a><a href="https://github.com/manghat/dynadoro">Source</a></nav>
   </footer>
-
-  <script src="demo.js"></script>
 </body>
 </html>
