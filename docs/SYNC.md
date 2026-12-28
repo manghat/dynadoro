@@ -27,7 +27,7 @@ Google says who you are but gives no secret to encrypt with. So:
 ## What syncs
 | Data | How two devices' changes combine |
 |---|---|
-| Page text and ticks | Three-way merge by line. Same line changed twice: keep both |
+| Page text and ticks | Three-way merge by line. Same words changed twice: keep both |
 | New, renamed, deleted pages | Deletions are recorded, so an offline device doesn't bring a page back. An edit beats a deletion |
 | Progress, folds, zoom | Per line; if both changed, the device that syncs last wins (counts: the higher) |
 | Settings | Per setting; if both changed, the device that syncs last wins |
@@ -43,20 +43,30 @@ Proposed, for the owner to confirm:
 A link holds a room ID and a key after the `#`. It shares one page (text and ticks), never settings or the timer. Needs: stop sharing, expiry, size and rate limits. Anyone with the link can edit. The current "copy" link stays.
 
 ## What a check costs
-A device asks "anything since version v?" far more often than it writes. On Redis, "no" takes 3 commands for an account (rate limit, session, the end of the vault's record) and 2 for a live link, plus one to set an expiry in each rate-limit window. The version is read from the record itself (`peek` in `server/redis.mjs`): it comes after `data`, so keep it, `owner` and `used` last, in that order. If they move, checks still work but read the whole blob again. No second key holds the version, so an older server writing the same record can't make a change look like none. Upstash bills a script as one command plus one per call inside it (checked Dec 2026), so scripts don't save anything here.
+A device asks "anything since version v?" far more often than it writes. On Redis, "no" takes 3 commands for an account (rate limit, session, the end of the vault's record) and 2 for a live link, plus one to set an expiry in each rate-limit window. The version is read from the record itself (`peek` in `server/redis.mjs`): it comes after `data`, so keep it, `owner` and `used` last, in that order. If they move, checks still work but read the whole blob again. A send is 5 commands for an account and 4 for a live link: `swap` compares the version and replaces the record in one script. No second key holds the version, so an older server writing the same record can't make a change look like none. Upstash bills a script as one command plus one per call inside it (checked Dec 2026), so a script wouldn't make a check cheaper.
 
 ## How often it checks
-`syncEvery` in `web/app.js`. Edits (after 0.9s), focus and coming back online sync at once. Otherwise, the first that fits:
+`syncEvery` in `web/app.js`. Focus and coming back online sync at once. Otherwise, the first that fits:
 
 | When | Every |
 |---|---|
-| Within a minute of a change, here or arriving from elsewhere | 4s |
-| The open page has a live link and the window is visible | 4s |
+| Visible, and something arrived from elsewhere in the last 20s | 2s |
+| Visible, and the open page has a live link, or something arrived in the last minute | 4s |
 | Under 45s left in a running block, on the signed-in device that will ring | 4s |
-| Visible, or a block is running | 30s |
+| Visible, or something arrived in the last minute | 10s |
+| Hidden, a block is running | 30s |
 | Hidden, nothing running | 2 min |
 
-The 45s rule lets a pause made on another device arrive before this one rings. Mid-block, a pause can take up to 30s to show on another idle device. With the Mac window hidden and nothing running, the menu bar panel can be up to 2 minutes behind another device.
+Edits go out 0.9s after a pause in the typing, or every 4s without one. On a page with a live link, or if something arrived in the last minute, that's 0.3s and 1.5s. Typing is no reason to check: a send goes straight to the server, which refuses it if anyone else wrote, and only then does the device look. That saving pays for the quicker checks.
+
+The 45s rule lets a pause made on another device arrive before this one rings. With the Mac window hidden and nothing running, the menu bar panel can be up to 2 minutes behind another device.
+
+## When edits overlap
+- Two changes to one line join if they're in different places (words, or the estimate). If one side is the other with more typed, the longer one stays. The same words changed two ways: both lines are kept.
+- What arrived becomes "last agreed" the moment it's in the app, even if this device's own send is then refused. Otherwise the other person's words look like this device's edit on the next try, and come back as a second line.
+- A page with a live link also syncs through the account. The link decides its words; the account carries what the link last agreed on.
+- Page order: only a side that moved something puts its order first.
+- The one thing this gives up: if two people each add a line in the same place at the same moment, and one line is exactly the start of the other ("Email", "Email Bob"), only the longer stays.
 
 ## Risks to settle first
 - **Two sync systems.** Mac pages sync through iCloud Drive today. The owner will drop that once our sync works (Dec 2026). Until then, treat a change that arrives twice as one change. When dropping it: back up, move pages to a local folder, and note that `~/Documents` itself syncs through iCloud if "Desktop & Documents Folders" is on. People with no account lose the Mac-to-Mac sync they get now.
@@ -89,4 +99,4 @@ Not built: Apple sign-in; approval from a signed-in device; a menu item for live
 
 Not tested: Google sign-in on the live site; two Macs; phones.
 
-Known limits: moving a line on one device while another edits it can leave both copies. Two tabs or devices typing in the same line keep both versions. Deleting an account leaves its live links until they expire.
+Known limits: moving a line on one device while another edits it can leave both copies. Two devices changing the same words of a line keep both versions. Deleting an account leaves its live links until they expire.

@@ -115,27 +115,50 @@
       return { local, base: { pages: {}, settings: mine.settings, run: mine.run, wins: mine.wins, pomoStreak: mine.pomoStreak, links: {} } };
     }
 
-    async function syncAccount() {
+    // A page with a live link reaches this account's devices twice: through the link, and in here. Merging it on both
+    // routes would take the slower one's older text for someone else's edit. So the link decides its words, and in
+    // here goes only what the link last agreed on (for links that answered this round: `fresh`).
+    function roomText(v, fresh) {
+      if (!v || !fresh.size) return v;
+      const pages = { ...v.pages };
+      for (const id of fresh) if (pages[id] && st.rooms[id]) pages[id] = { ...pages[id], text: st.rooms[id].base.text, name: st.rooms[id].base.name };
+      return { ...v, pages };
+    }
+
+    async function syncAccount(fresh) {
       const a = st.account; if (!a || !a.key) return;
-      for (let tries = 0; tries < 4; tries++) {
-        const got = await call(a.server, 'GET', `/api/vault?v=${st.version}`, null, a.token);
+      for (let tries = 0; tries < 5; tries++) {
+        // Something to send: send it straight away. The server refuses it if anyone wrote since, and then we look.
+        const direct = !tries && !!st.base && st.version > 0 && !host.busy() && !M.same(roomText(copy(snapshot()), fresh), roomText(st.base, fresh));
+        const got = direct ? { version: st.version } : await call(a.server, 'GET', `/api/vault?v=${st.version}`, null, a.token);
         const theirs = got.data ? await open(a.key, got.data) : got.version && got.version === st.version ? st.base : null;
         if (st.account !== a) return; // signed out while waiting
         if (host.busy()) return;
         const mine = copy(snapshot());
-        let local = mine, base = st.base;
+        let local = roomText(mine, fresh), base = roomText(st.base, fresh);
         // Every page this device knew about is gone at once: that's lost storage, not a decision. Join afresh.
         const known = base ? Object.keys(base.pages || {}) : [];
         if (known.length > 1 && !known.some((id) => mine.pages[id])) base = null;
-        if (!base && theirs) ({ local, base } = firstJoin(mine, theirs));
-        const merged = M.mergeVault(base, local, theirs);
+        if (!base && theirs) ({ local, base } = firstJoin(local, theirs));
+        const merged = M.mergeVault(base, local, roomText(theirs, fresh));
+        // A link that arrived through the account: the page came with it, so that's where this device starts from.
+        for (const id of Object.keys(merged.links || {})) if (!st.links[id] && !st.rooms[id] && theirs && theirs.pages[id]) st.rooms[id] = { base: shared(theirs.pages[id]), version: 0 };
         st.links = copy(merged.links || {}); // a copy: the base must not move when a link is added or removed
-        if (!M.same(withoutLinks(merged), withoutLinks(mine))) {
-          host.apply(merged, mine);
+        // What's on screen stays as it is where the link decides.
+        const show = { ...merged, pages: { ...merged.pages } };
+        for (const id of fresh) if (show.pages[id] && mine.pages[id]) show.pages[id] = { ...show.pages[id], text: mine.pages[id].text, name: mine.pages[id].name };
+        if (!M.same(withoutLinks(show), withoutLinks(mine))) {
+          host.apply(show, mine);
           st.runAt = merged.run ? merged.run.at : st.runAt; st.ringer = merged.run ? merged.run.by : st.ringer;
         }
         if (theirs && M.same(merged, theirs)) { st.base = theirs; st.version = got.version; keep(); return; }
-        const put = await call(a.server, 'PUT', '/api/vault', { data: await seal(a.key, merged), version: got.version || 0 }, a.token);
+        // Theirs is in the app now, so it's what the next round starts from, even if this write is refused. Otherwise
+        // their words would look like ours next time, and come back beside their newer ones.
+        if (theirs) { st.base = theirs; st.version = got.version; keep(); }
+        let put;
+        try { put = await call(a.server, 'PUT', '/api/vault', { data: await seal(a.key, merged), version: got.version || 0 }, a.token); }
+        catch (e) { if (direct && e.status === 404) { keep(); continue; } throw e; }
+        if (st.account !== a) return;
         if (put.status !== 409) { st.base = copy(merged); st.version = put.version; keep(); return; }
         keep(); // someone else wrote first: go round again
       }
@@ -148,10 +171,11 @@
         if (link.o) { try { await call(link.s, 'DELETE', `/api/rooms/${link.r}`, null, link.o); } catch (e) { if (e.status !== 404) return; } }
         delete st.links[id]; delete st.rooms[id]; keep(); return;
       }
-      for (let tries = 0; tries < 4; tries++) {
+      for (let tries = 0; tries < 5; tries++) {
         const room = st.rooms[id] || { base: null, version: 0 };
+        const direct = !tries && !!room.base && room.version > 0 && !host.busy() && !M.same({ ...shared(host.page(id)), kind: '' }, { ...room.base, kind: '' });
         let got;
-        try { got = await call(link.s, 'GET', `/api/rooms/${link.r}?v=${room.version}`); }
+        try { got = direct ? { version: room.version } : await call(link.s, 'GET', `/api/rooms/${link.r}?v=${room.version}`); }
         catch (e) {
           if (e.status !== 404) throw e;
           delete st.links[id]; delete st.rooms[id]; keep(); host.note('That live link has ended. Your copy of the page stays.'); host.changed(); return;
@@ -163,7 +187,10 @@
         merged.kind = mine.kind;
         if (!M.same(merged, mine)) host.applyPage(id, merged);
         if (M.same(merged, theirs)) { st.rooms[id] = { base: theirs, version: got.version }; keep(); return; }
-        const put = await call(link.s, 'PUT', `/api/rooms/${link.r}`, { data: await seal(link.k, merged), version: got.version });
+        st.rooms[id] = { base: theirs, version: got.version }; keep(); // as in syncAccount: theirs is in the page now
+        let put;
+        try { put = await call(link.s, 'PUT', `/api/rooms/${link.r}`, { data: await seal(link.k, merged), version: got.version }); }
+        catch (e) { if (direct && e.status === 404) continue; throw e; } // looking says properly that it has ended
         if (put.status !== 409) { st.rooms[id] = { base: merged, version: put.version }; keep(); return; }
       }
     }
@@ -176,15 +203,21 @@
         do {
           again = false;
           let error = '';
-          try { await syncAccount(); }
+          // Links first: what the account carries for a shared page is what its link last agreed on.
+          const fresh = new Set();
+          const rooms = async (ids) => {
+            for (const id of ids) {
+              try { await syncRoom(id); if (st.links[id] && st.rooms[id]) fresh.add(id); } catch (e) { error = error || (e.status ? e.message : 'offline'); }
+            }
+          };
+          const before = Object.keys(st.links); await rooms(before);
+          try { await syncAccount(fresh); }
           catch (e) {
             if (e.status === 401) { signOutHere(); host.note('You’ve been signed out. Your pages are still on this device.'); }
             else if (e.wrongKey) { st.account.key = null; keep(); }
             else error = e.status ? e.message : 'offline';
           }
-          for (const id of Object.keys(st.links)) {
-            try { await syncRoom(id); } catch (e) { error = error || (e.status ? e.message : 'offline'); }
-          }
+          await rooms(Object.keys(st.links).filter((id) => !before.includes(id)));
           status = { at: Date.now(), error }; host.changed();
         } while (again);
       })().finally(() => { running = null; });

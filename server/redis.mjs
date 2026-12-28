@@ -2,6 +2,24 @@
 // API with fetch: a command is a JSON array, the answer is { result }. Same shape as the file store in server.mjs.
 import { randomBytes } from 'node:crypto';
 
+// The record is written by hand, fields in the order `peek` reads: data, version, owner (links only), used.
+const SWAP = `
+local tail = redis.call('GETRANGE', KEYS[1], -200, -1)
+local version, owner = 0, ''
+if tail == '' then
+  if ARGV[5] ~= '1' then return {'gone'} end
+  if ARGV[2] ~= '0' then return {'gone'} end
+else
+  version, owner = string.match(tail, '"version":(%d+),("owner":"[%w_-]*",)"used":%d+}$')
+  if not version then version = string.match(tail, '"version":(%d+),"used":%d+}$'); owner = '' end
+  if not version then return {'odd'} end
+end
+if tonumber(version) ~= tonumber(ARGV[2]) then return {'stale', version} end
+local nextVersion = string.format('%d', tonumber(version) + 1)
+local record = '{"data":"' .. ARGV[1] .. '","version":' .. nextVersion .. ',' .. owner .. '"used":' .. ARGV[3] .. '}'
+if ARGV[4] == '0' then redis.call('SET', KEYS[1], record) else redis.call('SET', KEYS[1], record, 'PX', ARGV[4]) end
+return {'ok', nextVersion}`;
+
 export function redisStore(url, token, prefix = 'dyna') {
   async function cmd(...args) {
     const res = await fetch(url, { method: 'POST', headers: { authorization: `Bearer ${token}` }, body: JSON.stringify(args) });
@@ -26,6 +44,13 @@ export function redisStore(url, token, prefix = 'dyna') {
       const head = at(kind, ''), keys = new Set(); let cursor = '0';
       do { const [next, found] = await cmd('SCAN', cursor, 'MATCH', `${head}*`, 'COUNT', 500); cursor = String(next); found.forEach((k) => keys.add(k.slice(head.length))); } while (cursor !== '0');
       return [...keys];
+    },
+    // Replace a blob if it's still at `version`, in one step: the record's tail is checked and the new record set by a
+    // script (3 commands, where lock, read, write, unlock is 6). → the version it's at now, null if there's no record
+    // (one is made for `create`), or undefined if the record's shape is unknown (use the lock).
+    async swap(kind, key, data, version, ttl, create) {
+      const r = await cmd('EVAL', SWAP, 1, at(kind, key), data, version, Date.now(), ttl || 0, create ? 1 : 0);
+      return r[0] === 'gone' ? null : r[0] === 'odd' ? undefined : { ok: r[0] === 'ok', version: +r[1] };
     },
     // Many function instances run at once, so the lock lives in Redis. It expires, in case one dies holding it.
     async lock(key, fn) {

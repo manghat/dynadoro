@@ -117,11 +117,18 @@ export async function createApp(options = {}) {
   }
 
   // Compare-and-swap on a versioned blob: the write lands only if it was made against the current version.
-  const swap = (kind, key, data, version, extra) => store.lock(`${kind}/${key}`, async () => {
+  // `data` has only base64url characters (see `blob`), so a store may put it in a record as it is.
+  async function swap(kind, key, data, version) {
+    const r = store.swap ? await store.swap(kind, key, data, version, kind === 'rooms' ? ROOM_IDLE : 0, kind === 'vaults') : undefined;
+    if (r === undefined) return lockedSwap(kind, key, data, version);
+    if (!r) throw fail(404, 'gone');
+    return { code: r.ok ? 200 : 409, out: { version: r.version } };
+  }
+  const lockedSwap = (kind, key, data, version) => store.lock(`${kind}/${key}`, async () => {
     const cur = await store.get(kind, key);
-    if (!cur && version) throw fail(404, 'gone');
+    if (!cur && (version || kind === 'rooms')) throw fail(404, 'gone');
     if ((cur ? cur.version : 0) !== version) return { code: 409, out: { version: cur.version } };
-    await store.put(kind, key, { ...cur, ...extra, data, version: version + 1, used: Date.now() }, kind === 'rooms' ? ROOM_IDLE : 0);
+    await store.put(kind, key, { ...cur, data, version: version + 1, used: Date.now() }, kind === 'rooms' ? ROOM_IDLE : 0);
     return { code: 200, out: { version: version + 1 } };
   });
 
@@ -141,13 +148,15 @@ export async function createApp(options = {}) {
     const r = /^\/api\/rooms\/([\w-]{10,40})$/.exec(path);
     if (r) {
       if (m === 'GET' && (await unchanged('rooms', r[1], url))) return { out: { version: +url.searchParams.get('v') } };
+      const write = async () => { const b = await body(req, ROOM_MAX); return swap('rooms', r[1], blob(b, ROOM_MAX), b.version | 0); };
+      if (m === 'PUT' && store.swap) return write(); // it finds out for itself whether the link is still there
       const room = await store.get('rooms', r[1]);
       if (!room || Date.now() - room.used > ROOM_IDLE) throw fail(404, 'gone');
       if (m === 'GET') {
         if (Date.now() - room.used > DAY) await store.lock(`rooms/${r[1]}`, async () => { const c = await store.get('rooms', r[1]); if (c) await store.put('rooms', r[1], { ...c, used: Date.now() }, ROOM_IDLE); });
         return { out: +url.searchParams.get('v') === room.version ? { version: room.version } : { version: room.version, data: room.data } };
       }
-      if (m === 'PUT') { const b = await body(req, ROOM_MAX); return swap('rooms', r[1], blob(b, ROOM_MAX), b.version | 0); }
+      if (m === 'PUT') return write();
       if (m === 'DELETE') {
         if (!equal(sha(bearer(req)), room.owner)) throw fail(403, 'only the person who made the link can end it');
         await store.lock(`rooms/${r[1]}`, () => store.del('rooms', r[1]));
@@ -160,6 +169,13 @@ export async function createApp(options = {}) {
       const known = await signedIn(req);
       // Deleting an account deletes its vault first, so a vault that's there answers for the account too.
       if (m === 'GET' && (await unchanged('vaults', known.s.account, url))) return { out: { version: +url.searchParams.get('v') } };
+      // The same goes for replacing a vault. A first write (version 0) checks the account like everything else.
+      if (m === 'PUT' && store.swap) {
+        const b = await body(req, VAULT_MAX);
+        if (!(b.version | 0)) await session(req, known);
+        try { return await swap('vaults', known.s.account, blob(b, VAULT_MAX), b.version | 0); }
+        catch (e) { if (e.status === 404) await session(req, known); throw e; }
+      }
       const { account } = await session(req, known);
       if (m === 'GET') {
         const v = await store.get('vaults', account.id);
