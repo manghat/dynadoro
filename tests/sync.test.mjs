@@ -68,6 +68,7 @@ const onRedis = process.env.STORE === 'redis';
 function fakeRedis() {
   const data = new Map();
   const live = (k) => { const x = data.get(k); if (x && x.until && Date.now() > x.until) data.delete(k); return data.get(k); };
+  const release = (k, mine) => (live(k)?.v === mine && data.delete(k) ? 1 : 0);
   const run = {
     GET: (k) => live(k)?.v ?? null,
     SET: (k, v, ...o) => { if (o.includes('NX') && live(k)) return null; const px = o.indexOf('PX'); data.set(k, { v: String(v), until: px < 0 ? 0 : Date.now() + +o[px + 1] }); return 'OK'; },
@@ -76,16 +77,29 @@ function fakeRedis() {
     PEXPIRE: (k, ms) => { const x = live(k); if (!x) return 0; x.until = Date.now() + +ms; return 1; },
     GETRANGE: (k, from, to) => { const s = live(k)?.v ?? '', n = s.length, at = (i) => (i < 0 ? Math.max(0, n + i) : i); return s.slice(at(+from), at(+to) + 1); },
     SCAN: (_c, _m, pattern) => ['0', [...data.keys()].filter((k) => k.startsWith(pattern.slice(0, -1)))],
-    EVAL: (_script, _n, k, mine) => (live(k)?.v === mine && data.delete(k) ? 1 : 0),
+    // The scripts in server/redis.mjs, in JavaScript (tests can't run Lua): swap a record, or release a lock.
+    EVAL: (script, _n, k, mine, version, used, ttl, create) => {
+      if (!script.includes('GETRANGE')) return release(k, mine);
+      if (script.includes('SETRANGE')) { // touch: ARGV are the time and the expiry
+        const x = live(k); if (!x) return 'gone';
+        x.v = JSON.stringify({ ...JSON.parse(x.v), used: +mine }); x.until = Date.now() + version; return 'ok';
+      }
+      const cur = live(k) && JSON.parse(live(k).v);
+      if (!cur && (create !== 1 || version)) return ['gone'];
+      if ((cur ? cur.version : 0) !== version) return ['stale', String(cur ? cur.version : 0)];
+      data.set(k, { v: JSON.stringify({ data: mine, version: version + 1, ...(cur?.owner ? { owner: cur.owner } : {}), used }), until: ttl ? Date.now() + ttl : 0 });
+      return ['ok', String(version + 1)];
+    },
   };
-  const log = [];
+  const log = [], hook = { before: null };
   const server = createServer(async (req, res) => {
     let s = ''; for await (const c of req) s += c;
     const [name, ...args] = JSON.parse(s);
     log.push([name, ...args]);
+    if (hook.before) await hook.before(name, args);
     res.end(JSON.stringify({ result: run[name](...args) }));
   });
-  return { server, data, log };
+  return { server, data, log, hook };
 }
 test.before(async () => {
   google = createServer(async (req, res) => {
@@ -118,18 +132,23 @@ test.after(async () => { http.close(); google.close(); redis?.server.close(); aw
 
 function device(pages = {}) {
   const d = {
-    docs: structuredClone(pages), settings: { pomo: 25, theme: 'dark' }, run: null, notes: [], n: 0, net: true, samples: new Set(), saved: null,
+    docs: structuredClone(pages), settings: { pomo: 25, theme: 'dark' }, run: null, notes: [], n: 0, net: true, samples: new Set(), saved: null, lose: 0, // how many writes land without their answer getting here
   };
   const host = {
     pages: () => structuredClone(d.docs), order: () => Object.keys(d.docs),
     extras: () => structuredClone({ settings: d.settings, wins: { day: '', n: 0 }, pomoStreak: 0, run: d.run }),
-    apply: (v) => { d.docs = structuredClone(v.pages); d.settings = { ...v.settings }; d.run = structuredClone(v.run.v); },
+    apply: (v) => { d.docs = Object.fromEntries(v.order.map((id) => [id, structuredClone(v.pages[id])])); d.settings = { ...v.settings }; d.run = structuredClone(v.run.v); },
     page: (id) => (d.docs[id] ? { ...d.docs[id] } : null),
     applyPage: (id, p) => { Object.assign(d.docs[id], p); },
     addPage: (p) => { const id = `got${d.n++}${Math.random()}`; d.docs[id] = { ...p }; return id; },
     untouched: (id) => d.samples.has(id), busy: () => false, backup: () => {}, changed: () => {}, note: (t) => d.notes.push(t),
   };
-  d.sync = C.createSync({ host, server: base, storage: { get: () => d.saved, set: (s) => { d.saved = s; } }, fetch: (...a) => (d.net ? fetch(...a) : Promise.reject(new TypeError('offline'))) });
+  d.sync = C.createSync({ host, server: base, storage: { get: () => d.saved, set: (s) => { d.saved = s; } }, fetch: async (u, o) => {
+    if (!d.net) throw new TypeError('offline');
+    const res = await fetch(u, o);
+    if (d.lose && o.method === 'PUT' && res.ok) { d.lose--; throw new TypeError('the answer was lost'); }
+    return res;
+  } });
   return d;
 }
 const page = (text, name = 'Today') => ({ kind: 'plan', name, text });
@@ -308,3 +327,168 @@ test('checks: every request counts towards the limit', { skip: !onRedis }, async
   assert.ok(codes[0] === 429 || new Date().getSeconds() < 2);
   redis.data.forEach((_x, k) => { if (k.includes(':hits:')) redis.data.delete(k); });
 });
+
+// ─── Overlapping edits ───
+test('overlap: changes to different parts of one line join', () => {
+  const m = M.mergeText;
+  assert.equal(m('Write', 'Write the', 'Write - 20'), 'Write the - 20');
+  assert.equal(m('Write report - 20', 'Write big report - 20', 'Write report - 30'), 'Write big report - 30');
+  assert.equal(m('one two three', 'ONE two three', 'one two THREE'), 'ONE two THREE');
+  assert.equal(m(L('a', 'b'), L('a', '  b'), L('a', 'b more')), L('a', '  b more'));
+  assert.equal(m('Write', 'Write the', 'Write big'), L('Write the', 'Write big'), 'the same words changed twice: both kept');
+});
+test('overlap: a half-typed line gives way to the finished one, either way round', () => {
+  for (const [b, x, y, out] of [
+    ['a', L('a', 'Ema'), L('a', 'Email bob'), L('a', 'Email bob')], ['', 'Hel', 'Hello', 'Hello'],
+    ['Write', 'Write the', 'Write the report', 'Write the report'], ['Write', 'Write - 2', 'Write - 20', 'Write - 20'],
+  ]) { assert.equal(M.mergeText(b, x, y), out); assert.equal(M.mergeText(b, y, x), out); }
+  assert.equal(M.mergeText('Ema', 'Email', 'Email bob'), 'Email bob');
+});
+test('overlap: the caret keeps its place in the line', () => {
+  assert.equal(M.followCol('Write - 20', 'Write big - 20', 5), 5);
+  assert.equal(M.followCol('report - 20', 'big report - 20', 6), 10);
+  assert.equal(M.followCol('Write', 'Write more', 5), 5);
+});
+test('overlap: two devices that each add a page settle on one order', async () => {
+  sub = 'person-7';
+  const a = device({ x: page('x', 'X') }), b = device();
+  await signIn(a); await signIn(b); await b.sync.enterKey(a.sync.recoveryKey());
+  a.docs.a = page('a', 'A'); b.docs.b = page('b', 'B');
+  for (let i = 0; i < 3; i++) { await a.sync.sync(); await b.sync.sync(); }
+  const v = JSON.parse(a.saved).version;
+  for (let i = 0; i < 3; i++) { await a.sync.sync(); await b.sync.sync(); }
+  assert.equal(JSON.parse(a.saved).version, v, 'still writing with nothing to say');
+  assert.deepEqual(Object.keys(a.docs), Object.keys(b.docs));
+});
+test('overlap: one person typing on a page that is shared and in the account never sees doubles', async () => {
+  sub = 'person-8';
+  const a = device({ p: page('plan') }), b = device();
+  await signIn(a); await signIn(b); await b.sync.enterKey(a.sync.recoveryKey());
+  await a.sync.share('p'); await a.sync.sync(); await b.sync.sync();
+  let seed = 11; const rnd = (n) => (seed = (seed * 16807) % 2147483647) % n;
+  const drafts = ['plan', 'plan\nWrite', 'plan\nWrite x', 'plan\nDraft', 'plan\nDraft it - 5', 'plan\nSend - 5', 'plan\nSend it - 10', 'Plan B\nSend it - 10', 'Plan C\nPost - 10'];
+  for (let round = 0; round < 6; round++) {
+    const work = [];
+    for (const text of drafts) { a.docs.p.text = `${text} ${round}`; work.push(a.sync.sync(), b.sync.sync()); await new Promise((ok) => setTimeout(ok, rnd(12))); }
+    await Promise.all(work); for (let i = 0; i < 3; i++) { await a.sync.sync(); await b.sync.sync(); }
+    assert.equal(a.docs.p.text, `${drafts.at(-1)} ${round}`); assert.equal(b.docs.p.text, a.docs.p.text);
+  }
+  const v = JSON.parse(a.saved).version; await a.sync.sync(); await b.sync.sync();
+  assert.equal(JSON.parse(a.saved).version, v);
+});
+test('overlap: two people typing on different lines at once lose and double nothing', async () => {
+  const a = device({ p: page(L('top', 'middle', 'end')) }), b = device();
+  const id = await b.sync.join((await a.sync.share('p')).split('#p=')[1]);
+  const set = (d, k, i, s) => { const x = d.docs[k].text.split('\n'); const at = x.findIndex((l) => l.startsWith(i)); x[at] = s; d.docs[k].text = x.join('\n'); };
+  const A = 'top is being written by a - 20', B = 'end is being written by b - 30', work = [];
+  for (let n = 4; n <= A.length; n++) { set(a, 'p', 'top', A.slice(0, n)); set(b, id, 'end', B.slice(0, n)); work.push(a.sync.sync(), b.sync.sync()); await new Promise((ok) => setTimeout(ok, 3)); }
+  await Promise.all(work); for (let i = 0; i < 2; i++) { await a.sync.sync(); await b.sync.sync(); }
+  assert.equal(a.docs.p.text, L(A, 'middle', B)); assert.equal(b.docs[id].text, a.docs.p.text);
+});
+test('overlap: a shared page keeps its words when the link fails part of the time', async () => {
+  sub = 'person-10';
+  const a = device({ p: page(L('top', 'end')) }), b = device();
+  await signIn(a); await signIn(b); await b.sync.enterKey(a.sync.recoveryKey());
+  await a.sync.share('p'); await a.sync.sync(); await b.sync.sync();
+  const real = globalThis.fetch; let n = 0, down = true;
+  globalThis.fetch = (u, o) => (down && String(u).includes('/api/rooms/') && ++n % 3 === 0 ? Promise.reject(new TypeError('down')) : real(u, o));
+  try {
+    const A = 'top by a - 20', B = 'end by b - 30', work = [];
+    const set = (d, i, s) => { const x = d.docs.p.text.split('\n'); x[x.findIndex((l) => l.startsWith(i))] = s; d.docs.p.text = x.join('\n'); };
+    for (let k = 4; k <= A.length; k++) { set(a, 'top', A.slice(0, k)); set(b, 'end', B.slice(0, k)); work.push(a.sync.sync(), b.sync.sync()); await new Promise((ok) => setTimeout(ok, 3)); }
+    await Promise.all(work); down = false; for (let i = 0; i < 3; i++) { await a.sync.sync(); await b.sync.sync(); }
+    assert.equal(a.docs.p.text, L(A, B)); assert.equal(b.docs.p.text, L(A, B));
+  } finally { globalThis.fetch = real; }
+});
+test('overlap: words an older version put in the account before the link are never written over', async () => {
+  sub = 'person-11';
+  const a = device({ p: page('Write') }), b = device();
+  await signIn(a); await signIn(b); await b.sync.enterKey(a.sync.recoveryKey());
+  await a.sync.share('p'); await a.sync.sync(); await b.sync.sync();
+  // Up to 2.9 a device sent to the account first and the link second. Here is the moment in between.
+  const st = JSON.parse(b.saved), head = { authorization: `Bearer ${st.account.token}` };
+  const vault = async () => { const v = await (await ask('/api/vault?v=0', st.account.token)).json(); return { version: v.version, v: await C.open(st.account.key, v.data) }; };
+  const now = await vault(); now.v.pages.p.text = L('Write', 'Call mom');
+  await fetch(`${base}/api/vault`, { method: 'PUT', headers: head, body: JSON.stringify({ version: now.version, data: await C.seal(st.account.key, now.v) }) });
+  a.docs.p.text = 'Write more';
+  for (let i = 0; i < 3; i++) await a.sync.sync();
+  assert.equal((await vault()).v.pages.p.text, L('Write', 'Call mom'), 'still there for the device that wrote it');
+  // Then the link gets them, and the account's copy catches up.
+  b.docs.p.text = L('Write', 'Call mom');
+  for (let i = 0; i < 3; i++) { await b.sync.sync(); await a.sync.sync(); }
+  assert.equal(a.docs.p.text, L('Write more', 'Call mom')); assert.equal(b.docs.p.text, a.docs.p.text);
+  assert.equal((await vault()).v.pages.p.text, a.docs.p.text);
+});
+test('overlap: state saved by 2.9 carries over, words the account lacks included', async () => {
+  sub = 'person-12';
+  const a = device({ p: page('one') }), b = device();
+  await signIn(a); await signIn(b); await b.sync.enterKey(a.sync.recoveryKey());
+  await a.sync.share('p'); await a.sync.sync(); await b.sync.sync();
+  // As 2.9 leaves it when it sent to the link but not yet to the account: only { base, version }.
+  a.docs.p.text = L('one', 'two'); await a.sync.sync();
+  const st = JSON.parse(a.saved); st.rooms.p = { base: st.rooms.p.base, version: st.rooms.p.version }; st.base.pages.p.text = 'one';
+  const v = await (await ask('/api/vault?v=0', st.account.token)).json(), old = await C.open(st.account.key, v.data); old.pages.p.text = 'one';
+  await fetch(`${base}/api/vault`, { method: 'PUT', headers: { authorization: `Bearer ${st.account.token}` }, body: JSON.stringify({ version: v.version, data: await C.seal(st.account.key, old) }) });
+  a.saved = JSON.stringify({ ...st, version: v.version + 1 }); a.sync.reload();
+  await a.sync.sync(); await b.sync.sync();
+  assert.equal(a.docs.p.text, L('one', 'two')); assert.equal(b.docs.p.text, a.docs.p.text);
+  const after = await (await ask('/api/vault?v=0', st.account.token)).json();
+  assert.equal((await C.open(st.account.key, after.data)).pages.p.text, L('one', 'two'), 'the account has them now');
+});
+test('checks on Redis: noting that an idle link was used never undoes a write', { skip: !onRedis }, async () => {
+  const a = device({ p: page('old words') }); await a.sync.share('p');
+  const link = a.sync.linked('p'), room = `/api/rooms/${link.r}`, key = `dyna-preview:rooms:${link.r}`, words = 'n'.repeat(40);
+  const x = redis.data.get(key); x.v = JSON.stringify({ ...JSON.parse(x.v), used: Date.now() - 2 * 864e5 });
+  // Someone else's write lands at the last moment before the visit is noted.
+  let put = null;
+  redis.hook.before = async (name, args) => {
+    if (put || name.startsWith('GET') || !args.includes(key)) return;
+    put = {}; put = await fetch(base + room, { method: 'PUT', body: JSON.stringify({ data: words, version: 1 }) });
+  };
+  try { await ask(`${room}?v=0`); } finally { redis.hook.before = null; }
+  assert.equal(put?.status, 200);
+  const now = JSON.parse(redis.data.get(key).v);
+  assert.equal(now.version, 2); assert.equal(now.data, words); assert.ok(now.used > Date.now() - 6e4);
+});
+test('writes on Redis: one trip and few commands', { skip: !onRedis }, async () => {
+  sub = 'person-9';
+  const a = device({ p: page('one'), q: page('two', 'Q') });
+  await signIn(a); await a.sync.share('q'); await a.sync.sync();
+  const cost = () => redis.log.reduce((n, c) => n + (c[0] === 'PEXPIRE' ? 0 : c[0] === 'EVAL' ? 3 : 1), 0);
+  const st = JSON.parse(a.saved);
+  const put = async (path, version, token) => { redis.log.length = 0; const r = await fetch(base + path, { method: 'PUT', headers: token ? { authorization: `Bearer ${token}` } : {}, body: JSON.stringify({ data: 'x'.repeat(40), version }) }); return [r.status, cost()]; };
+  assert.deepEqual(await put('/api/vault', st.version, st.account.token), [200, 5]);
+  assert.deepEqual(await put(`/api/rooms/${st.links.q.r}`, 1), [200, 4]);
+  assert.equal((await put('/api/vault', st.version, st.account.token))[0], 409);
+  assert.equal((await put('/api/rooms/nosuchroom12', 0))[0], 404);
+  const room = JSON.parse(redis.data.get(`dyna-preview:rooms:${st.links.q.r}`).v);
+  assert.deepEqual(Object.keys(room), ['data', 'version', 'owner', 'used']);
+});
+
+// ─── A write that lands while its answer is lost, then another edit ───
+const START = L('Write - 10', 'Read - 5');
+const TWICE = {
+  'a number changed twice': [L('Write - 15', 'Read - 5'), L('Write - 25', 'Read - 5')],
+  'a line added, then deleted': [L(START, 'Call Sam - 5'), START],
+  'a line reworded twice': [L('Write - 10', 'Skim notes - 5'), L('Write - 10', 'Study maps - 5')],
+};
+for (const via of ['live link', 'account']) for (const lost of [1, 2]) {
+  test(`${via}, ${lost === 1 ? 'an answer lost' : 'two answers lost'}: what you wrote last stays, and so does theirs`, async () => {
+    sub = `lost-${via}-${lost}`;
+    const a = device({ p: page(START) }), b = device(); let id = 'p';
+    if (via === 'account') { await signIn(a); const key = a.sync.recoveryKey(); await signIn(b); await b.sync.enterKey(key); }
+    else id = await b.sync.join((await a.sync.share('p')).split('#p=')[1]);
+    for (const [what, [first, second]] of Object.entries(TWICE)) {
+      a.docs.p.text = START; await a.sync.sync(); await b.sync.sync(); assert.equal(b.docs[id].text, START);
+      a.lose = lost;
+      for (const text of lost === 2 ? [L('Warm up - 5', START), first] : [first]) { a.docs.p.text = text; await a.sync.sync(); assert.equal(a.sync.status().error, 'offline', what); }
+      a.sync.reload(); // as another tab, or the app opened again, would find it
+      a.docs.p.text = second; await a.sync.sync(); await a.sync.sync();
+      assert.equal(a.docs.p.text, second, what);
+      await b.sync.sync(); assert.equal(b.docs[id].text, second, what);
+      b.docs[id].text += '\nfrom b'; await b.sync.sync(); await a.sync.sync();
+      assert.equal(a.docs.p.text, L(second, 'from b'), what);
+      assert.deepEqual(JSON.parse(a.saved).sent, {}, 'nothing left to remember');
+    }
+  });
+}

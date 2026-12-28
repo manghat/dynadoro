@@ -228,8 +228,16 @@ test("a Mac that gets the renamed page and run shows the question on the line", 
   expect(o.strip(o.T.ledgerRows(doc)[0].html)).toContain("time's up"); expect(o.strip(o.T.notesHTML("pop", "ask"))).toContain("Writeup");
   expect(Object.keys(copy(core.state.run)).sort()).toEqual(Object.keys(copy(S.run)).sort()); o.close();
 });
-test("the shipped app drops the question on a rename, which is why this differs", () => {
-  const { core, docId } = asking(), o = loadOracle(JSON.parse(JSON.stringify(core.state)), NOW + 21 * 60000), S = o.T.state(), doc = S.docs.find((x: any) => x.id === docId);
-  expect(o.strip(o.T.ledgerRows(doc)[0].html)).toContain("time's up"); o.T.onDocText(doc, "Writeup - 20\nBuild - 30");
-  expect(o.strip(o.T.ledgerRows(doc)[0].html)).not.toContain("time's up"); expect(S.run.ask.key).toBe("write"); expect(S.run.log[0].key).toBe("write"); o.close();
+test("the shipped app does the same with a new name on a line that's asking, and with ? now after the last block", () => {
+  const copy = (x: unknown) => JSON.parse(JSON.stringify(x));
+  const x = asking("Write - 20\nBuild - 30\n? now"), o = loadOracle(copy(x.core.state), NOW + 20.02 * 60000), S = o.T.state(), doc = S.docs.find((d: any) => d.id === x.docId);
+  for (const t of ["Writeup", "Writeup #deep", "Write"]) {
+    x.type(`${t} - 20\nBuild - 30\n? now`); o.T.onDocText(doc, `${t} - 20\nBuild - 30\n? now`);
+    expect(o.strip(o.T.ledgerRows(doc)[0].html), t).toContain("time's up"); expect(x.chip(), t).toMatchObject({ open: true, label: "time's up" });
+    for (const k of ["ask", "log", "more"]) expect(copy(x.core.state.run)[k], `${t}: ${k}`).toEqual(copy(S.run)[k]);
+  }
+  o.close();
+  const y = running("A - 20\nB - 10\n? now", "plan"); y.go({ do: "start", docId: y.docId }); y.pass(21); y.go({ do: "done" });
+  const p = loadOracle(copy(y.core.state), NOW + 21 * 60000), was = p.T.state().docs.find((d: any) => d.id === y.docId);
+  expect(p.strip(p.T.ledgerRows(was)[2].html)).toBe("not running"); expect(y.core.rows(y.core.doc(y.docId)!)[2]!.parts).toMatchObject([{ text: "not running" }]); p.close();
 });

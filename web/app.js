@@ -669,25 +669,46 @@ Marketing and planning - 3
     });
   }
 
+  // Which line of the old text is which line of the new one, by position around the edit.
+  function lineUp(oldText, newText) {
+    const a = oldText.split('\n'), b = newText.split('\n'), pairs = [];
+    let p = 0; while (p < a.length && p < b.length && a[p] === b[p]) p++;
+    let s = 0; while (s < a.length - p && s < b.length - p && a[a.length - 1 - s] === b[b.length - 1 - s]) s++;
+    for (let i = 0; i < p; i++) pairs.push([i, i]);
+    if (a.length === b.length) for (let i = p; i < a.length - s; i++) pairs.push([i, i]);
+    for (let k = 0; k < s; k++) pairs.push([a.length - 1 - k, b.length - 1 - k]);
+    return pairs;
+  }
+  const keysOf = (L) => new Set(L.filter((l) => l.type !== 'blank').map((l) => l.key));
+  // The lines whose key changed, as [old line, new line]. A key that still exists elsewhere is never moved.
+  function rekeyed(A, B, pairs) {
+    const oldKeys = keysOf(A), newKeys = keysOf(B);
+    return pairs.map(([i, j]) => [A[i], B[j]]).filter(([o, n]) => o.type !== 'blank' && n.type !== 'blank' && o.key !== n.key && !newKeys.has(o.key) && !oldKeys.has(n.key));
+  }
+  // What a run remembers about a line it has been on: the time it took, the open "done?", and the ten more minutes it
+  // was given. Without this, renaming a line that's asking drops the question.
+  function carryAsked(r, o, n) {
+    if (r.log && !r.log.some((x) => x.key === n.key)) r.log.forEach((x) => { if (x.key === o.key) x.key = n.key; });
+    if (r.ask && r.ask.key === o.key) { r.ask.key = n.key; if (r.ask.title != null) r.ask.title = n.title; }
+    if (r.more === o.key) r.more = n.key;
+  }
+  // An account's sync hands over whole pages and the run as the other device had them. An older copy of the app renames a
+  // line without telling the question, so put that right while the old text (`was`, by page id) is still known.
+  function carrySynced(was) {
+    const r = S.run, d = r && docById(r.docId); if (!d || was[d.id] == null || was[d.id] === d.text) return;
+    rekeyed(parseLines(was[d.id], d.kind), parseLines(d.text, d.kind), lineUp(was[d.id], d.text)).forEach(([o, n]) => carryAsked(r, o, n));
+  }
   // Keep logged pomodoros, folds, zoom and the running timer attached to lines when they're renamed or re-parented.
   // Lines are matched by position around the edit; a key that still exists elsewhere is never moved.
   // A structural edit that knows where every line went (a move) passes `known` pairs of [old line, new line].
   function carryKeys(doc, oldText, newText, known) {
     if (oldText === newText) return;
     const A = parseLines(oldText, doc.kind), B = parseLines(newText, doc.kind);
-    const a = oldText.split('\n'), b = newText.split('\n'), pairs = known || [];
-    let p = 0; while (!known && p < a.length && p < b.length && a[p] === b[p]) p++;
-    let s = 0; while (!known && s < a.length - p && s < b.length - p && a[a.length - 1 - s] === b[b.length - 1 - s]) s++;
-    for (let i = 0; i < p; i++) pairs.push([i, i]);
-    if (!known && a.length === b.length) for (let i = p; i < a.length - s; i++) pairs.push([i, i]);
-    for (let k = 0; k < s; k++) pairs.push([a.length - 1 - k, b.length - 1 - k]);
+    const pairs = known || lineUp(oldText, newText);
     if (doc.kind === 'plan') mirrorChecks(doc, A, B, pairs); else mirrorStepChecks(doc, A, B, pairs);
-    const keysOf = (L) => new Set(L.filter((l) => l.type !== 'blank').map((l) => l.key));
-    const oldKeys = keysOf(A), newKeys = keysOf(B), r = S.run, mine = r && r.docId === doc.id;
+    const r = S.run, mine = r && r.docId === doc.id;
     doc.folded = doc.folded || {};
-    pairs.forEach(([i, j]) => {
-      const o = A[i], n = B[j];
-      if (o.type === 'blank' || n.type === 'blank' || o.key === n.key || newKeys.has(o.key) || oldKeys.has(n.key)) return;
+    rekeyed(A, B, pairs).forEach(([o, n]) => {
       if (doc.progress[o.key] && !doc.progress[n.key]) { doc.progress[n.key] = doc.progress[o.key]; delete doc.progress[o.key]; }
       if (doc.took && doc.took[o.key] && !doc.took[n.key]) { doc.took[n.key] = doc.took[o.key]; delete doc.took[o.key]; }
       if (doc.folded[o.key]) { doc.folded[n.key] = true; delete doc.folded[o.key]; }
@@ -700,9 +721,10 @@ Marketing and planning - 3
         if (r.subKey === o.key) r.subKey = n.key;
         if (r.scope === o.key) r.scope = n.key;
         if (r.items) r.items.forEach((it) => { if (it.key === o.key) it.key = n.key; });
+        carryAsked(r, o, n);
       }
     });
-    if (doc.zoom && !newKeys.has(doc.zoom)) doc.zoom = null;
+    if (doc.zoom && !keysOf(B).has(doc.zoom)) doc.zoom = null;
   }
 
   // Runnable steps of a plan (in reading order, depth first), as the timer will walk them.
@@ -3311,7 +3333,8 @@ Marketing and planning - 3
         if (keepCaret && ed.view && !ed.view.empty) {
           readSel();
           const k = lineOf(s0), f = ed.view.vis[k];
-          at = { f: ed.remap ? ed.remap(f) : f, col: toPageCol(rawLine(ed.view, f), ed.view.base, s0 - lineStart(k)) };
+          at = { f, col: toPageCol(rawLine(ed.view, f), ed.view.base, s0 - lineStart(k)) };
+          if (ed.remap) at = ed.remap(at);
         }
         ed.view = project(d); ed.lastFull = d.text;
         setVal(ed.view.lines.join('\n'));
@@ -4491,7 +4514,7 @@ Marketing and planning - 3
       if (/focus|work/.test(q)) return { html: `${fmtDur(focus)} of focus` };
       if (/break|rest/.test(q)) return { html: total - focus ? `${fmtDur(total - focus)} of breaks` : 'no breaks planned', title: pick.some(({ x }) => x.segs) ? 'The break lines, and the breaks between pomodoros.' : '' };
       if (/total|plan|long|length|duration/.test(q)) return { html: `${fmtDur(total)} · ${plural(pick.length, 'block')}` };
-      if (/now|current/.test(q)) return { html: P.live ? esc(P.tasks[P.idx].title) : 'not running' };
+      if (/now|current/.test(q)) return { html: P.live && P.tasks[P.idx] ? esc(P.tasks[P.idx].title) : 'not running' }; // in won time after the last block, nothing is
       if (/next/.test(q)) { const n = pick.find(({ i }) => i > (P.live ? P.idx : -1)); return { html: n ? `${esc(n.x.title)} at ${fmtTime(shownAt(P, n.i))}` : 'nothing after this' }; }
       return { html: hint, cls: 'a-hint' };
     }
@@ -6445,15 +6468,19 @@ Marketing and planning - 3
   const runFingerprint = () => (S.run ? JSON.stringify({ ...S.run, toast: null }) : '');
   const syncedSettings = () => Object.fromEntries(Object.entries(S.settings).filter(([k]) => !LOCAL_SETTINGS.has(k)));
   const syncPage = (d) => clone({ kind: d.kind, name: d.name, text: d.text, progress: d.progress, took: d.took || {}, folded: d.folded, zoom: d.zoom || null, meta: d.meta, created: d.created });
-  // A page changed from elsewhere: whoever is typing in it keeps the caret on the same line.
+  // A page changed from elsewhere: whoever is typing in it keeps the caret where it was in that line.
   function followCaret(d, before) {
-    [homeEd, popEd].forEach((ed) => { if (ed && ed.docId === d.id && before !== d.text) ed.remap = (f) => DynaMerge.followLine(before, d.text, f); });
+    [homeEd, popEd].forEach((ed) => { if (ed && ed.docId === d.id && before !== d.text) ed.remap = ({ f, col }) => {
+      const to = DynaMerge.followLine(before, d.text, f);
+      return { f: to, col: DynaMerge.followCol(before.split('\n')[f] || '', d.text.split('\n')[to] || '', col) };
+    }; });
   }
   function showSynced() {
-    applying = true; hotUntil = Date.now() + HOT;
+    applying = true; theirsAt = Date.now();
     try {
       settleDocs(); outsideEdits++; lastRun = runFingerprint();
-      save(); applyType(); applyTagTints(); syncNative(); renderAll(); renderPickers();
+      save(); writeNow(); // on disk at once: sync has already noted that this device has it
+      applyType(); applyTagTints(); syncNative(); renderAll(); renderPickers();
       if (S.run && S.run.kind === 'plan') scheduleRunSync();
     } finally { applying = false; [homeEd, popEd].forEach((ed) => { if (ed) ed.remap = null; }); }
   }
@@ -6462,6 +6489,7 @@ Marketing and planning - 3
     order: () => S.docs.map((d) => d.id),
     extras: () => ({ settings: clone(syncedSettings()), wins: clone(S.wins), pomoStreak: S.pomoStreak || 0, run: clone(S.run) }),
     apply(v) {
+      const was = Object.fromEntries(S.docs.map((d) => [d.id, d.text]));
       S.docs.filter((d) => !v.pages[d.id]).forEach((d) => forgetFile(d, true)); // the Mac app puts its file in the Trash
       S.docs = v.order.map((id) => {
         const p = clone(v.pages[id]); let d = docById(id);
@@ -6473,6 +6501,7 @@ Marketing and planning - 3
       if (v.wins) S.wins = clone(v.wins);
       if (v.pomoStreak !== undefined) S.pomoStreak = v.pomoStreak;
       if (v.run) S.run = clone(v.run.v) || null;
+      carrySynced(was);
       showSynced();
     },
     page: (id) => { const d = docById(id); return d ? syncPage(d) : null; },
@@ -6500,22 +6529,27 @@ Marketing and planning - 3
   const syncQuiet = () => Sync.quiet();
   // How long to leave between checks (docs/SYNC.md, "How often it checks"). Edits, focus and coming back online don't
   // wait for this. Every check costs the server money, and nearly all of them find nothing.
-  const HOT = 6e4;
-  let hotUntil = 0, checkedAt = 0;
+  let theirsAt = 0, checkedAt = 0, syncing = 0, unsentAt = 0, cameAt = Date.now();
+  // Something arrived from elsewhere in the last `ms`. (Typing here is no reason to look: a send is refused if
+  // anyone else wrote, and that's when we find out.)
+  const heard = (ms) => Date.now() - theirsAt < ms;
+  const writingTogether = () => { const d = curDoc(); return !document.hidden && !!d && !!Sync.linked(d.id); };
   function syncEvery() {
-    const r = S.run, running = !!r && r.phase === 'running', d = curDoc();
-    if (Date.now() < hotUntil) return 4e3; // something just changed, here or elsewhere
-    if (!document.hidden && d && Sync.linked(d.id)) return 4e3; // writing together
+    const r = S.run, running = !!r && r.phase === 'running';
+    if (!document.hidden && heard(2e4)) return 2e3; // someone is at it right now
+    if (writingTogether() || (!document.hidden && heard(6e4))) return 4e3;
     // About to ring: a pause or finish on another device has to get here first.
     if (running && remainingMs() < 45e3 && Sync.account() && !syncQuiet()) return 4e3;
+    // In use: touched, come back to, or sent something in the last few minutes. A window merely left open isn't.
+    if ((!document.hidden && Date.now() - Math.max(lastInput, cameAt, theirsAt) < 3e5) || heard(6e4)) return 1e4;
     return !document.hidden || running ? 3e4 : 12e4;
   }
   // One round at a time across tabs too, each starting from what the last one saved.
   function runSync() {
     if (!PRIMARY || !Sync.active()) return Promise.resolve();
-    checkedAt = Date.now();
-    if (!navigator.locks) return Sync.sync();
-    return navigator.locks.request('dynadoro-sync', () => { Sync.reload(); return Sync.sync(); });
+    checkedAt = Date.now(); unsentAt = 0; clearTimeout(syncT); syncing++;
+    const go = navigator.locks ? navigator.locks.request('dynadoro-sync', () => { Sync.reload(); return Sync.sync(); }) : Sync.sync();
+    return go.finally(() => { syncing--; checkedAt = Date.now(); });
   }
   // Called after every save: note whether a person just changed the timer, then send what's new.
   // Only the main view writes sync state: the menu bar panel's changes arrive here through external().
@@ -6523,8 +6557,12 @@ Marketing and planning - 3
     if (applying || !PRIMARY) return;
     const sig = runFingerprint();
     if (lastRun !== null && sig !== lastRun && (fromPanel || Date.now() - lastInput < 2500)) Sync.touchedRun();
-    lastRun = sig; hotUntil = Date.now() + HOT;
-    if (Sync.active()) { clearTimeout(syncT); syncT = setTimeout(runSync, 900); }
+    lastRun = sig;
+    if (!Sync.active()) return;
+    // Send at a pause in the typing, sooner when someone's likely watching; without a pause, every few seconds.
+    const together = writingTogether() || heard(6e4), now = Date.now();
+    unsentAt = unsentAt || now;
+    clearTimeout(syncT); syncT = setTimeout(runSync, Math.max(0, Math.min(together ? 300 : 900, unsentAt + (together ? 1500 : 4000) - now)));
   }
 
   // One Share button, two plain choices: the same page for both of you, or a copy that goes its own way.
@@ -6652,9 +6690,9 @@ Marketing and planning - 3
     document.addEventListener('compositionstart', () => { composing = true; }, true);
     document.addEventListener('compositionend', () => { composing = false; }, true);
     bindSync();
-    // Half a second of slack, so a tick that comes a little early isn't put off to the next one.
-    if (PRIMARY) setInterval(() => { if (Date.now() - checkedAt >= syncEvery() - 500) runSync(); if (settingsOn) renderSync(); }, 4000);
-    addEventListener('online', runSync); addEventListener('focus', runSync);
+    if (PRIMARY) setInterval(() => { if (!syncing && Date.now() - checkedAt >= syncEvery()) runSync(); }, 500);
+    if (PRIMARY) setInterval(() => { if (settingsOn) renderSync(); }, 4000);
+    addEventListener('online', runSync); addEventListener('focus', () => { cameAt = Date.now(); runSync(); });
     runSync();
     // In a browser, the server that sent the page says whether it can sync; a plain static host can't.
     if (!isNative && /^https?:$/.test(location.protocol)) fetch(`${Sync.server()}/api/config`).then((r) => r.json()).then((c) => { syncAvailable = !!c.dynadoro; renderSync(); }).catch(() => renderSync());

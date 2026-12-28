@@ -37,8 +37,8 @@ export function makeAnswers(c: Base & Parse & Rollup & Clock & Plan) {
     if (/focus|work/.test(q)) return { text: `${fmtDur(focus)} of focus` };
     if (/break|rest/.test(q)) return { text: total - focus ? `${fmtDur(total - focus)} of breaks` : "no breaks planned", title: pick.some(({ x }) => x.segs) ? "The break lines, and the breaks between pomodoros." : "" };
     if (/total|plan|long|length|duration/.test(q)) return { text: `${fmtDur(total)} · ${plural(pick.length, "block")}` };
-    // (Past the last block, in its won time, nothing is running. The shipped app throws here.)
-    if (/now|current/.test(q)) return { text: (P.live && P.tasks[P.idx]?.title) || "not running" };
+    // Past the last block, in its won time, nothing is running.
+    if (/now|current/.test(q)) return { text: (P.live ? P.tasks[P.idx]?.title : null) ?? "not running" };
     if (/next/.test(q)) { const n = pick.find(({ i }) => i > (P.live ? P.idx : -1)); return { text: n ? `${n.x.title} at ${fmtTime(shownAt(P, n.i))}` : "nothing after this" }; }
     return null;
   }
