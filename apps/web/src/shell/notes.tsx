@@ -8,11 +8,12 @@ export function Notes() {
   const s = useShell(), core = useCore(), notes = s.ui.use((u) => u.notes), sheet = s.ui.use((u) => !!u.sheet), busy = s.ui.use((u) => u.palette) || sheet, run = core.run(), toast = run?.toast, status = useStatus();
   const [, again] = useState(0);
   useEffect(() => { const left = toast ? toast.until - Date.now() : 0; if (left > 0) { const t = setTimeout(() => again((n) => n + 1), left); return () => clearTimeout(t); } }, [toast?.until, toast]);
-  const rolled = toast && toast.until > Date.now() ? toast : null, offer = busy ? null : status.offer;
-  // The platform decides which offer, and when (platform/offer.ts). Here it only waits until nothing is open over it.
+  const rolled = toast && toast.until > Date.now() ? toast : null, offer = busy || rolled || notes.length ? null : status.offer;
+  // The platform decides which offer, and when (platform/offer.ts). Here it only waits until nothing is open over it
+  // and no note is up: two at once cover too much of a phone.
   const card = "pointer-events-auto flex max-w-full animate-rise items-center gap-2 rounded-lg bg-raised py-1.5 pr-1.5 pl-4 text-[13.5px] shadow-pop ring-1 ring-line-hi phone:w-full phone:text-[15px]";
   return (
-    <div className={`pointer-events-none fixed inset-x-0 z-70 flex flex-col items-center gap-2 px-4 ${sheet ? "top-[calc(var(--safe-t)+12px)]" : "bottom-[calc(var(--bar-bottom)+16px)]"}`}>
+    <div className={`pointer-events-none fixed inset-x-0 z-70 flex flex-col items-center gap-2 px-4 ${sheet ? "top-[calc(var(--safe-t)+12px)]" : "bottom-[calc(var(--bar-bottom)+var(--keys,0px)+16px)]"}`}>
       {offer && <div className={card} role="group" aria-label="Suggestion"><span className="flex-1 py-1.5 text-pretty text-ink-2">{offer.text}</span><Button look="soft" onClick={offer.run}>{offer.label}</Button><IconButton small label="Not now" onClick={offer.dismiss}><X size={15} /></IconButton></div>}
       <div role="status" aria-live="polite" className="contents">
         {rolled && <div className={card}><span className="flex-1 py-1.5 text-ink-2">{rolled.text}</span>{rolled.action && <Button look="soft" className="bg-rest-a/14 text-rest-ink hover:bg-rest-a/22" onClick={() => s.run(rolled.action!.cmd)}>{rolled.action.label}</Button>}</div>}

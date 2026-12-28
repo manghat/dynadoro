@@ -125,14 +125,14 @@ export async function createPlatform(): Promise<Platform & { inside: Inside; sto
       let id: string;
       try { id = await sync.act((c) => c.join(code)); }
       catch (e) { say((e as { status?: number }).status === 404 ? "That live link has ended." : "That live link doesn’t open.", undefined, 7000); return; }
-      say("This page is shared. Changes go both ways.", inMac(code), 12_000);
+      say("This page is shared. Changes go both ways.", inMac(code), 12_000, id);
       return id;
     }
     let p; try { p = await unpackPage(code); } catch { say("That link doesn’t open. It may have been cut short.", undefined, 7000); return; }
     // The same page twice is still one page.
     const same = core.state.docs.find((d) => d.kind === p.kind && d.name === p.name && d.text === p.text);
     const id = same?.id ?? core.dispatch({ do: "newDoc", kind: p.kind, name: p.name, text: p.text }).docId;
-    say(`Someone sent you ${p.name ? `“${p.name}”` : "a page"}. It’s yours now.`, inMac(code), 12_000);
+    say(`${p.name ? `“${p.name}”` : "The page"} is in your pages now. It’s your own copy.`, inMac(code), 12_000);
     return id;
   }
   async function finishSignIn(code: string): Promise<boolean> {
@@ -244,7 +244,7 @@ export async function createPlatform(): Promise<Platform & { inside: Inside; sto
         if (!d.text.trim()) return say("There’s nothing on this page to share yet.");
         const link = sync.act((c) => c.share(docId));
         try { await copyText(link); } catch { return say(await link.then(() => "Your browser didn’t allow copying. Try again.", () => "Couldn’t reach the sync server."), undefined, 6000); }
-        say("Live link copied. Anyone with it can edit this page.", { label: "Stop sharing", run: () => void this.stop(docId) }, 9000);
+        say("Live link copied. Anyone with it can edit this page.", { label: "Stop sharing", run: () => void this.stop(docId) }, 9000, docId, `Live link to ${d.name ? `“${d.name}”` : "your untitled page"} copied. Anyone with it can edit that page.`);
       },
       stop: (docId) => sync.act((c) => c.stop(docId)).then(() => say("No longer shared."), () => say("Couldn’t reach the server, so it’s still shared.")),
     },

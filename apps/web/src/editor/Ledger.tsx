@@ -101,10 +101,10 @@ function Copy({ c, l, top }: { c: Controller; l: Line; top: number }) {
 function Answers({ c, s }: { c: Controller; s: Shot }) {
   return <div className="lg-ans">{s.spots.map((p) => {
     const row = s.page.rows[p.line], l = s.page.lines[p.line]; if (!row?.parts.length || !l || c.below(p.line, row)) return null;
-    return <Answer key={p.line} c={c} row={row} sig={JSON.stringify(row)} line={p.line} title={l.title || l.name} top={p.top} phone={s.phone} open={s.tray === p.line} at={`${s.caret === p.line ? "caret " : ""}${c.hoverLine === p.line ? "hov" : ""}`} />;
+    return <Answer key={p.line} c={c} row={row} sig={JSON.stringify(row) + s.touch} line={p.line} title={l.title || l.name} top={p.top} phone={s.phone} open={s.tray === p.line} at={`${s.caret === p.line ? "caret " : ""}${c.hoverLine === p.line ? "hov" : ""}`} />;
   })}</div>;
 }
-/** What goes in the room under a line on a phone: a long answer, or what the line can do. */
+/** What goes in the room under a line: a long answer, or what the line can do. */
 function Slots({ c, s }: { c: Controller; s: Shot }) {
   useLayoutEffect(() => { c.view.requestMeasure(); }, [s.slots.size]);
   return <>{[...s.slots].map(([id, el]) => {
