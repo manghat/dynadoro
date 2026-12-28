@@ -14,7 +14,7 @@ import { exportPages, importFiles } from "./files";
 import { firstVisit, isSample } from "./first";
 import { cleanText, copyText, packPage, SHARE_AT, unpackPage } from "./links";
 import { pickOffer } from "./offer";
-import { createPusher, type Pusher } from "./push";
+import { latePusher, type LatePusher } from "./push-late";
 import { createSound, type Sound } from "./sound";
 import { createSyncControl, type SyncControl } from "./sync";
 import { soon } from "./ui/soon";
@@ -22,7 +22,7 @@ import { createUpdates, type Updates } from "./update";
 
 /** The parts, for the platform's own components. */
 export interface Inside {
-  core: Core; sync: SyncControl; device: Device; updates: Updates; push: Pusher;
+  core: Core; sync: SyncControl; device: Device; updates: Updates; push: LatePusher;
   /** A sign-in that came back to the wrong place: its one-time code, to carry over by hand. */
   stray: LiveValue<string | null>;
   say(text: string, action?: { label: string; run(): void }, ms?: number): void;
@@ -99,7 +99,7 @@ export async function createPlatform(): Promise<Platform & { inside: Inside; sto
     core: () => core, sound: () => sound!, leading: () => tabs.leading(), quiet: () => sync.quiet(),
     say: (t, ms) => say(t, undefined, ms), notify: (t, b) => device.notify(t, b), passCue: (cue) => tell((s) => s.cue(cue)), refresh: () => keeper.refresh(),
   });
-  const push = createPusher({
+  const push = latePusher({
     core, store, leading: () => tabs.leading(), quiet: () => sync.quiet(), server: () => sync.client.server(), syncedAt: () => sync.view.get().at,
     account: () => { const a = sync.client.account(); return a?.key ? { server: a.server, key: a.key } : null; },
     allowed: () => !memory && device.view.get().notify === "on", tick: () => clock?.check(), audible: () => sound!.audible(),
@@ -218,7 +218,7 @@ export async function createPlatform(): Promise<Platform & { inside: Inside; sto
   setTimeout(() => { syncRows.fetch(); deviceRows.fetch(); }, 1500); // ready by the time someone opens Settings
 
   await device.start();
-  sync.start(); clock.start(); updates.start(); await push.start();
+  sync.start(); clock.start(); updates.start(); push.start();
   if (!document.hidden) void tabs.lead().catch(() => {});
   route();
 

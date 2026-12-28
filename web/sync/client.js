@@ -110,13 +110,16 @@
     const withoutLinks = (v) => ({ ...v, links: null });
 
     // Joining an account for the first time on this device: its settings win over this device's, untouched sample
-    // pages stay behind, and a page that's already there under another id isn't added twice.
+    // pages stay behind, and a page that's already there under another id isn't added twice. A timer that's going here
+    // goes on, unless one is going in the account that was touched later.
     function firstJoin(mine, theirs) {
-      const have = new Set(Object.values(theirs.pages || {}).map((p) => M.stable(shared(p))));
-      const drop = Object.keys(mine.pages).filter((id) => !(theirs.pages || {})[id] && (host.untouched(id) || have.has(M.stable(shared(mine.pages[id])))));
+      const on = (r) => !!(r && r.v && r.v.phase !== 'done'), stays = on(mine.run) && !(on(theirs.run) && theirs.run.at >= mine.run.at);
+      const have = new Map(Object.entries(theirs.pages || {}).map(([id, p]) => [M.stable(shared(p)), id])), twin = (id) => have.get(M.stable(shared(mine.pages[id])));
+      const drop = Object.keys(mine.pages).filter((id) => !(theirs.pages || {})[id] && (twin(id) || (host.untouched(id) && !(stays && mine.run.v.docId === id))));
       const pages = { ...mine.pages }; drop.forEach((id) => delete pages[id]);
       const local = { ...mine, pages, order: mine.order.filter((id) => pages[id]) };
-      return { local, base: { pages: {}, settings: mine.settings, run: mine.run, wins: mine.wins, pomoStreak: mine.pomoStreak, links: {} } };
+      if (stays && drop.includes(mine.run.v.docId)) local.run = { ...mine.run, v: { ...mine.run.v, docId: twin(mine.run.v.docId) } };
+      return { local, base: { pages: {}, settings: mine.settings, run: stays ? theirs.run : mine.run, wins: mine.wins, pomoStreak: mine.pomoStreak, links: {} } };
     }
 
     // A page with a live link reaches this account's devices twice: through the link, and in here. Merging it on both

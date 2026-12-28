@@ -3313,32 +3313,36 @@ Marketing and planning - 3
         else {
           // The page changed in this window but not by typing (split, +, a dot): ⌘Z can take that back too.
           // A change from outside (the other view, another app) starts the history afresh instead.
-          if (seenOutside !== outsideEdits) { seenOutside = outsideEdits; undoS = []; redoS = []; lastKind = ''; }
+          const outside = seenOutside !== outsideEdits;
+          if (outside) { seenOutside = outsideEdits; undoS = []; redoS = []; lastKind = ''; }
           else if (ed.lastFull != null && d.text !== ed.lastFull) { undoS.push({ text: ed.lastFull, sel: selPage() }); redoS = []; lastKind = ''; }
           // A new search (or closing it) re-filters the page even while you're in it; typing never does, so a line
           // you're editing doesn't vanish the moment it stops matching.
           const fs = opts.find ? searchSig() : '';
           // So does turning Hide done on or off (here, or in the other window).
           if (fs !== filterSig || !!S.settings.hideDone !== hideSig) { filterSig = fs; hideSig = !!S.settings.hideDone; ed.reproject(focused()); }
-          else if (focused() ? d.text !== ed.lastFull : s !== sig) ed.reproject(focused());
+          else if (focused() ? d.text !== ed.lastFull : s !== sig) ed.reproject(focused(), outside);
         }
         sig = s;
         ce.dataset.ph = ed.view.root >= 0 && ed.view.empty ? COPY[d.kind].zoomPlaceholder : COPY[d.kind].placeholder;
         paint();
       },
       // Show the page again from scratch (after a fold, zoom or an edit made elsewhere), keeping the caret on its line.
-      reproject(keepCaret = focused()) {
+      // `outside`: the edit came from another device, window or app. What was selected stays selected.
+      reproject(keepCaret = focused(), outside = false) {
         const d = doc(); if (!d) return;
-        let at = null;
+        let at = null, sel = null;
         if (keepCaret && ed.view && !ed.view.empty) {
           readSel();
+          if (outside && s0 !== s1 && !composing) sel = carrySel(d.text);
           const k = lineOf(s0), f = ed.view.vis[k];
           at = { f, col: toPageCol(rawLine(ed.view, f), ed.view.base, s0 - lineStart(k)) };
           if (ed.remap) at = ed.remap(at);
         }
         ed.view = project(d); ed.lastFull = d.text;
         setVal(ed.view.lines.join('\n'));
-        if (at) placeCaret(at.f, at.col);
+        if (sel && ed.view.vis.includes(sel.f0) && ed.view.vis.includes(sel.f1)) setSel(posOf(sel.f0, sel.c0), posOf(sel.f1, sel.c1), sel.back);
+        else if (at) placeCaret(at.f, at.col);
         sig = '';
       },
       focusEnd() { ce.focus({ preventScroll: true }); wantScroll = true; setSel(val.length); },
@@ -3382,6 +3386,15 @@ Marketing and planning - 3
       return lineStart(k) + Math.max(0, Math.min(len, v.vis[k] === f ? toViewCol(rawLine(v, f), v.base, col) : len));
     }
     const placeCaret = (f, col) => setSel(posOf(f, col));
+    // The selection after the page became `to`, on the same words, so typing still replaces them and nothing else: words
+    // that arrived right beside it stay out of it. Null when a line it starts or ends on is gone.
+    function carrySel(to) {
+      const p = selPage(), A = ed.view.full.split('\n'), B = to.split('\n'), now = new Map(DynaMerge.align(A, B));
+      if (!now.has(p.f0) || !now.has(p.f1)) return null;
+      const f0 = now.get(p.f0), f1 = now.get(p.f1), a = A[p.f0], b = B[f0], flip = (x) => [...x].reverse().join('');
+      const c0 = b.length - DynaMerge.followCol(flip(a), flip(b), a.length - p.c0), c1 = DynaMerge.followCol(A[p.f1], B[f1], p.c1); // the start is measured from the line's end
+      return f0 < f1 || c0 < c1 ? { f0, c0, f1, c1, back: p.back } : null;
+    }
 
     function paint() {
       const d = doc(); if (!d || !ed.view) return;
@@ -4783,7 +4796,8 @@ Marketing and planning - 3
       tokenAt, resolveLink, tagIndex, tagged, litLines, backlinks, linkTextFor, tagSuggestions, starterTags, tagsHTML: () => tagsHTML(),
       editors, curDoc: () => curDoc(), select: (id) => select(id),
       nextTask, winsAnswer, syncRunFromDoc, advance, projectRunMins, restartPlan, segInfo, runEyebrow, runCardHTML, timeline, notesHTML, doneRun, askAct, wonPrimary,
-      startTarget, timerCommand: (c) => timerCommand(c), focusLine: (f) => { homeEd.focusLine(f); homeEd.userAt = Date.now() + 1; }, presence: (i) => presence(i), holdsAt, cmd: (c) => cmd(c) };
+      startTarget, timerCommand: (c) => timerCommand(c), focusLine: (f) => { homeEd.focusLine(f); homeEd.userAt = Date.now() + 1; }, presence: (i) => presence(i), holdsAt, cmd: (c) => cmd(c),
+      arrive: (id, text) => syncHost.applyPage(id, { ...syncHost.page(id), text }) }; // as an edit from another device does
     Object.assign(window.TempoTest, { dropBlock, dropDepths, stepNumber, packPage, unpackPage, shareText });
   }
 

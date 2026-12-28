@@ -11,7 +11,8 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { createCore, type TimelineEntry } from "@dynadoro/core";
 import { Sync } from "@dynadoro/sync";
 import { memoryStore, type Store } from "@/state/store";
-import { createPusher } from "../push";
+import { createPusher, type Pusher } from "../push";
+import { latePusher } from "../push-late";
 import { mustShow, onPush } from "../push-sw";
 import { covers, newKey, seal, unseal, upcoming, type End, type PushRecord } from "../push-words";
 // @ts-ignore: plain script
@@ -19,6 +20,8 @@ import { createApp } from "../../../../../server/server.mjs";
 // @ts-ignore: plain script
 import { newKey as serverKey } from "../../../../../server/push.mjs";
 
+/** A running block's end is worked out from two readings of the clock, so it can be a millisecond out. */
+const near = (a: number, b: number) => expect(Math.abs(a - b)).toBeLessThanOrEqual(2);
 const wait = (ms: number) => new Promise((ok) => setTimeout(ok, ms));
 let http: Server, url = "", dir = "", app: { handler: never; push: { close(): void } }, posts: Record<string, any>[] = [], doc: EventTarget & { hidden: boolean };
 const stops: (() => void)[] = [];
@@ -38,14 +41,15 @@ function registration() {
   return { pushManager, sub: () => sub } as unknown as ServiceWorkerRegistration & { sub(): any };
 }
 const TEXT = "Write - 25\nbreak - 5\nEmail - 10";
-async function device(o: { account?: string; allowed?: boolean; store?: Store } = {}) {
+async function device(o: { account?: string; allowed?: boolean; store?: Store; /** The code comes when this says so. */ load?: () => Promise<unknown> } = {}) {
   const store = o.store ?? memoryStore(), reg = registration(), s = { quiet: false, synced: Date.now() + 1e6, allowed: o.allowed ?? true, leading: true, audible: true, account: o.account ?? "" };
   const core = createCore(null, { now: Date.now });
   core.dispatch({ do: "set", settings: { startNext: "auto" } }); core.dispatch({ do: "text", docId: core.state.current, text: TEXT });
-  const p = createPusher({
+  const parts = {
     core, store, leading: () => s.leading, quiet: () => s.quiet, account: () => (s.account ? { server: url, key: s.account } : null), server: () => url, syncedAt: () => s.synced, allowed: () => s.allowed, tick: () => core.tick(), audible: () => s.audible, registration: async () => reg,
     fetch: (async (u: string, i: RequestInit) => { if (i.method === "POST") { posts.push({ ...JSON.parse(i.body as string), keepalive: i.keepalive }); } return fetch(u, i); }) as typeof fetch,
-  });
+  };
+  const p = o.load ? latePusher(parts, async () => { await o.load!(); return { createPusher }; }) : createPusher(parts);
   await p.start(); stops.push(() => p.stop());
   const act = async (cmd: Parameters<typeof core.dispatch>[0]) => { core.dispatch(cmd); p.touched(); await wait(450); };
   return { core, p, s, store, reg, act, rec: () => store.get<PushRecord>("push"), start: () => act({ do: "start", docId: core.state.current }) };
@@ -73,9 +77,9 @@ test("the words are locked, and their length says little", async () => {
 test("Start sends the ends, sealed; pause takes them back; resume and +5 send new ones", async () => {
   const d = await device(); await d.start(); expect(posts).toHaveLength(1); const first = posts[0]!;
   expect(first.ends).toHaveLength(3); expect(first.keepalive).toBe(true); expect(JSON.stringify(first)).not.toMatch(/Write|Email|Break/);
-  const rec = (await d.rec())!; expect((await unseal(rec.key, first.ends[0].data)).body).toMatch(/Time's up on Write/); expect(first.ends[0].at).toBe(d.core.timeline()[0]!.endAt); expect(await stored()).toBe(1);
+  const rec = (await d.rec())!; expect((await unseal(rec.key, first.ends[0].data)).body).toMatch(/Time's up on Write/); near(first.ends[0].at, d.core.timeline()[0]!.endAt); expect(await stored()).toBe(1);
   await d.act({ do: "toggle" }); expect(posts[1]).toMatchObject({ timer: first.timer, ends: [] }); expect(await stored()).toBe(0);
-  await d.act({ do: "toggle" }); await d.act({ do: "add5" }); expect(posts).toHaveLength(4); expect(posts[3]!.ends[0].at - posts[2]!.ends[0].at).toBe(300_000);
+  await d.act({ do: "toggle" }); await d.act({ do: "add5" }); expect(posts).toHaveLength(4); near(posts[3]!.ends[0].at - posts[2]!.ends[0].at, 300_000);
   await d.act({ do: "end" }); if (d.core.state.run) await d.act({ do: "end" }); expect(posts.at(-1)!.ends).toEqual([]); expect(await stored()).toBe(0);
   await wait(1700); const n = posts.length; d.p.check(); await wait(1700); expect(posts).toHaveLength(n); // nothing changed, nothing sent
 }, 15_000);
@@ -110,8 +114,54 @@ test("a server without keys: it says so and asks nothing more", async () => {
   const d = await device(); await d.start(); expect(posts).toEqual([]); expect(d.p.view.get().can).toBe("none");
 });
 test("an open page answers for the ends it knows", async () => {
-  const d = await device(); await d.start(); const at = d.core.timeline()[0]!.endAt; expect(d.p.answer(at)).toBe("rang"); expect(d.p.answer(at + 9000)).toBe("changed");
-  doc.hidden = true; d.s.audible = false; expect(d.p.answer(at)).toBeNull(); d.s.quiet = true; expect(d.p.answer(at)).toBe("elsewhere"); d.s.leading = false; expect(d.p.answer(at)).toBeNull();
+  const d = await device(), p = d.p as Pusher; await d.start(); const at = d.core.timeline()[0]!.endAt; expect(p.answer(at)).toBe("rang"); expect(p.answer(at + 9000)).toBe("changed");
+  doc.hidden = true; d.s.audible = false; expect(p.answer(at)).toBeNull(); d.s.quiet = true; expect(p.answer(at)).toBe("elsewhere"); d.s.leading = false; expect(p.answer(at)).toBeNull();
+  d.s.leading = true; d.s.quiet = false; doc.hidden = false; expect(p.answer(Date.now() - 60_000)).toBeNull(); // before it was here to see
+});
+
+// ─── The code comes after the page ───
+/** A fetch that waits to be let through, and can fail first. */
+function slow(fails = 0) {
+  let go = () => {}, tries = 0; const gate = new Promise<void>((ok) => { go = ok; });
+  return { go: () => go(), tries: () => tries, load: async () => { if (tries++ < fails) throw new TypeError("Failed to fetch"); await gate; } };
+}
+test("late: a timer started before the code is here is sent when it comes", async () => {
+  const c = slow(), d = await device({ load: c.load }); expect(c.tries()).toBe(0); await d.start(); expect(c.tries()).toBe(1); expect(posts).toHaveLength(0);
+  c.go(); await wait(450); expect(posts).toHaveLength(1); near(posts[0]!.ends[0].at, d.core.timeline()[0]!.endAt);
+  await d.act({ do: "toggle" }); expect(posts[1]!.ends).toEqual([]);
+});
+test("late: started, and the app hidden before the code is here: sent the moment it comes", async () => {
+  const c = slow(), d = await device({ load: c.load }); d.core.dispatch({ do: "start", docId: d.core.state.current }); d.p.touched(); doc.hidden = true; doc.dispatchEvent(new Event("visibilitychange"));
+  c.go(); await wait(120); expect(posts).toHaveLength(1);
+});
+test("late: a timer another device moved, and the app hidden before the code is here", async () => {
+  const c = slow(), d = await device({ load: c.load }); d.core.dispatch({ do: "start", docId: d.core.state.current }); doc.hidden = true; doc.dispatchEvent(new Event("visibilitychange")); expect(c.tries()).toBe(1);
+  c.go(); await wait(120); expect(posts).toHaveLength(1);
+});
+test("late: with an account, when the page opened is what counts, not when the code came", async () => {
+  const c = slow(), d = await device({ account: "k3", load: c.load }); d.core.dispatch({ do: "start", docId: d.core.state.current }); await wait(20); d.s.synced = Date.now(); await wait(600);
+  c.go(); await wait(1900); expect(posts).toHaveLength(1);
+});
+test("late: the service worker gets its answer once the code is here", async () => {
+  const sw = new EventTarget(); vi.stubGlobal("navigator", { serviceWorker: sw }); const said: unknown[] = [];
+  const ask = (at: number) => sw.dispatchEvent(Object.assign(new Event("message"), { data: { ends: at }, ports: [{ postMessage: (a: unknown) => said.push(a) }] }));
+  const c = slow(), d = await device({ load: c.load }); d.core.dispatch({ do: "start", docId: d.core.state.current }); const at = d.core.timeline()[0]!.endAt;
+  ask(at); await wait(50); expect(said).toEqual([]); c.go(); await wait(50); expect(said).toEqual(["rang"]);
+  ask(at); ask(at + 9000); expect(said).toEqual(["rang", "rang", "changed"]);
+});
+test("late: it couldn't be fetched, so it's tried again, and nothing is lost", async () => {
+  const c = slow(2), d = await device({ load: c.load }); c.go(); await d.start(); expect(c.tries()).toBe(1); expect(posts).toHaveLength(0);
+  d.p.look(); await wait(50); expect(c.tries()).toBe(2); await d.p.setOn(true); expect(c.tries()).toBe(3); await wait(450); expect(posts).toHaveLength(1);
+  vi.useFakeTimers(); try { const f = slow(1), e = await device({ load: f.load }); f.go(); await vi.advanceTimersByTimeAsync(600); expect(f.tries()).toBe(1); await vi.advanceTimersByTimeAsync(15_000); expect(f.tries()).toBe(2); e.p.stop(); } finally { vi.useRealTimers(); }
+});
+test("late: the switch works, and Settings knows how it stands before it's opened", async () => {
+  const c = slow(), d = await device({ load: c.load }); await d.start(); c.go(); await wait(450); expect(d.p.view.get()).toEqual({ can: "yes", on: true });
+  await d.p.setOn(false); expect(d.p.view.get()).toEqual({ can: "yes", on: false }); expect(posts.at(-1)!.ends).toEqual([]); expect(d.reg.sub()).toBeNull();
+  const seen: unknown[] = [], e = await device({ store: d.store, load: async () => {} }); e.p.view.subscribe(() => seen.push(e.p.view.get())); await wait(900);
+  expect(seen.at(-1)).toEqual({ can: "yes", on: false }); expect(seen).not.toContainEqual({ can: "yes", on: true });
+});
+test("late: closed before the code came: nothing starts", async () => {
+  const c = slow(), d = await device({ load: c.load }); await d.start(); d.p.stop(); c.go(); await wait(450); expect(posts).toEqual([]);
 });
 
 // ─── The service worker ───

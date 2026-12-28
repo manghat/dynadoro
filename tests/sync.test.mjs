@@ -492,3 +492,46 @@ for (const via of ['live link', 'account']) for (const lost of [1, 2]) {
     }
   });
 }
+
+// ─── Joining an account with a timer on one side or both ───
+const going = (docId, n, phase = 'running') => ({ docId, phase, segStart: n });
+const HERE = { p: page('Mine - 20', 'Mine') }, THERE = { q: page('Theirs - 20', 'Theirs') };
+const wait = () => new Promise((ok) => setTimeout(ok, 5));
+// The server allows 30 sign-ins a minute, so each of these comes a minute after the last.
+const realNow = Date.now; let ahead = 0;
+test.after(() => { Date.now = realNow; });
+/** `steps` are what each device does to its timer, in order, before `b` joins `a`'s account. */
+async function joinWith(name, { here = HERE, there = THERE, steps, samples = [] }) {
+  ahead += 61e3; Date.now = () => realNow() + ahead;
+  sub = `join-${name}`; const a = device(there), b = device(here); samples.forEach((id) => b.samples.add(id));
+  await signIn(a); const key = a.sync.recoveryKey();
+  for (const [who, run] of steps) { const d = who === 'here' ? b : a; d.run = run; d.sync.touchedRun(); await wait(); }
+  await a.sync.sync(); await signIn(b); await b.sync.enterKey(key); await a.sync.sync(); await b.sync.sync();
+  assert.deepEqual(a.run, b.run, 'both devices agree'); return { a, b };
+}
+const JOINS = [
+  ['running here, none there', [['here', going('p', 1)]], going('p', 1)],
+  ['paused here, none there', [['here', going('p', 1, 'paused')]], going('p', 1, 'paused')],
+  ['running here, one there ended since', [['here', going('p', 1)], ['there', going('q', 2)], ['there', null]], going('p', 1)],
+  ['running here, one there finished since', [['here', going('p', 1)], ['there', going('q', 2, 'done')]], going('p', 1)],
+  ['running on both, touched last here', [['there', going('q', 1)], ['here', going('p', 2)]], going('p', 2)],
+  ['running on both, touched last there', [['here', going('p', 1)], ['there', going('q', 2)]], going('q', 2)],
+  ['running there only', [['there', going('q', 1)]], going('q', 1)],
+  ['running there, one here ended since', [['there', going('q', 1)], ['here', going('p', 2)], ['here', null]], going('q', 1)],
+];
+for (const [name, steps, want] of JOINS) test(`joining an account, timer ${name}`, async () => {
+  const { a, b } = await joinWith(name, { steps }); assert.deepEqual(b.run, want);
+  for (const d of [a, b]) assert.deepEqual(Object.keys(d.docs).sort(), ['p', 'q']);
+  assert.equal(b.sync.quiet(), want.docId === 'q', 'the device whose timer it is rings');
+  // From here on it's an ordinary timer: ending it on either device ends it on both.
+  a.run = null; a.sync.touchedRun(); await a.sync.sync(); await b.sync.sync(); assert.equal(b.run, null);
+});
+test('joining an account with the timer on a sample page: the page stays with it', async () => {
+  const { a, b } = await joinWith('sample', { steps: [['here', going('p', 1)]], samples: ['p'] });
+  assert.deepEqual(b.run, going('p', 1)); assert.ok(b.docs.p && a.docs.p);
+  const other = await joinWith('sample idle', { steps: [['there', going('q', 1)]], samples: ['p'] }); assert.deepEqual(Object.keys(other.b.docs), ['q'], 'without a timer it still makes way');
+});
+test('joining an account that has the same page: one copy, and the timer goes on there', async () => {
+  const { b } = await joinWith('twin', { here: { p: page('Same - 20') }, there: { q: page('Same - 20') }, steps: [['here', going('p', 1)]] });
+  assert.deepEqual(Object.keys(b.docs), ['q']); assert.deepEqual(b.run, going('q', 1));
+});

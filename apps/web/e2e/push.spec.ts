@@ -58,6 +58,14 @@ test("closed, it rings at the block's end with its words; pausing first means it
   const again = await open(ctx, server); await again.keyboard.press("ControlOrMeta+p"); await expect.poll(() => again.title()).toMatch(/^❙❙/); await expect.poll(() => posts(server)).toBeGreaterThan(1); const n = sent.length; await again.waitForTimeout(1500); expect(sent).toHaveLength(n);
 });
 
+test("a timer started as the app opens, and the app closed at once: the server has it", async ({ server, ctx }) => {
+  const p = await open(ctx, server); await write(p, "Write - 5\nbreak - 5"); await p.goto(`${server.url}/app/#/settings/device`); await expect(p.getByRole("switch", { name: "Ring when it’s closed" })).toBeVisible(); await p.close(); expect(posts(server)).toBe(0);
+  // The browser closing a page here doesn't say it's hidden first, as a phone does. So it's said, then closed.
+  const again = await ctx.newPage(); await again.goto(`${server.url}/app/#/start`); await again.waitForFunction(() => document.title.endsWith("Write"));
+  await again.evaluate(() => { Object.defineProperty(document, "hidden", { get: () => true, configurable: true }); document.dispatchEvent(new Event("visibilitychange")); }); await again.waitForTimeout(150); await again.close();
+  await expect.poll(() => posts(server)).toBe(1);
+});
+
 test("open, it has rung already, so the push adds nothing", async ({ server, ctx }) => {
   const p = await open(ctx, server); await write(p, "Write - 0.2\nbreak - 5"); await p.goto(`${server.url}/app/#/start`); const b = await beside(ctx, server); await p.bringToFront();
   await expect.poll(() => sent.length, { timeout: 20_000 }).toBe(1); await expect.poll(() => p.title()).toMatch(/Break$/);
