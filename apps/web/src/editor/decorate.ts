@@ -2,7 +2,7 @@
 // Every character stays in the document; nothing here changes the text.
 import type { Kind, Line, Token } from "@dynadoro/core";
 import type { Range as RangeOf } from "@codemirror/state";
-import { StateEffect, StateField, Transaction } from "@codemirror/state";
+import { Prec, StateEffect, StateField, Transaction } from "@codemirror/state";
 import { Decoration, EditorView, ViewPlugin, WidgetType, type DecorationSet, type ViewUpdate } from "@codemirror/view";
 import type { Controller } from "./controller";
 import { hiddenAt, hiddenField } from "./hidden";
@@ -15,7 +15,7 @@ export const setMoving = StateEffect.define<{ lines: [number, number] | null; cl
 
 const gone = Decoration.replace({});
 const isMark = (cls: string) => /(?:^| )(?:hl-mk|md-mk)(?: |$)/.test(cls), opens = (cls: string) => /(?:^| )(?:md-tok|hl-wiki|hl-mdl)(?: |$)/.test(cls);
-const lead = Decoration.mark({ class: "lg-lead" });
+const lead = Decoration.mark({ class: "lg-lead" }), whole = Decoration.mark({ class: "lg-len" });
 
 /** The colours of one line. `caret`: where the caret is in it, or -1. */
 function lineMarks(at: number, raw: string, tokens: Token[], kind: Kind, line: Line | undefined, caret: number, fenceOpen: boolean, ink: (tag: string) => string | null, out: RangeOf<Decoration>[]) {
@@ -39,7 +39,7 @@ function lineMarks(at: number, raw: string, tokens: Token[], kind: Kind, line: L
 
 export function lineColours(ctrl: Controller) {
   return ViewPlugin.fromClass(class {
-    decorations: DecorationSet;
+    decorations: DecorationSet; /** "- 45 m" wraps as one. */ lengths = Decoration.none;
     constructor(view: EditorView) { this.decorations = this.build(view); }
     update(u: ViewUpdate) {
       if (u.docChanged && ctrl.heldHead >= 0) ctrl.heldHead = u.changes.mapPos(ctrl.heldHead);
@@ -47,7 +47,7 @@ export function lineColours(ctrl: Controller) {
       ctrl.measure();
     }
     build(view: EditorView): DecorationSet {
-      const { state } = view, { doc, lines, rows } = ctrl.page(state), h = state.field(hiddenField), moving = state.field(movingField), out: RangeOf<Decoration>[] = [];
+      const { state } = view, { doc, lines, rows } = ctrl.page(state), h = state.field(hiddenField), moving = state.field(movingField), out: RangeOf<Decoration>[] = [], lens: RangeOf<Decoration>[] = [];
       const head = view.hasFocus && !ctrl.holdMarks ? state.selection.main.head : ctrl.holdMarks ? ctrl.heldHead : -1, headLine = head >= 0 ? state.doc.lineAt(head).number - 1 : -1;
       const hl = lines[headLine], block = hl?.type === "code" ? (hl.at as number) : -1;
       const { marks } = ctrl.page(state), { dim, hits } = ctrl.marks(state);
@@ -63,13 +63,16 @@ export function lineColours(ctrl: Controller) {
         if (moving.lines && n >= moving.lines[0] && n <= moving.lines[1]) cls += ` ${moving.cls}`;
         out.push(Decoration.line({ class: cls.trim() || undefined, attributes: { style: `--n:${Math.max(0, cols - h.pad)};--c:${cols}` } }).range(l.from));
         if (ind) out.push(lead.range(l.from, l.from + ind.length));
-        lineMarks(l.from, l.text, ctrl.core.tokens(l.text, doc.kind, line), doc.kind, line, headLine === n ? head - l.from : -1, code && line.at === block, ctrl.ink, out);
+        const tokens = ctrl.core.tokens(l.text, doc.kind, line), num = tokens.find((t) => /hl-num/.test(t.cls)), sep = tokens.find((t) => t.cls === "hl-sep");
+        if (num && num.to > num.from) lens.push(whole.range(l.from + (sep && num.from - sep.to < 4 ? sep.from : num.from), l.from + num.to));
+        lineMarks(l.from, l.text, tokens, doc.kind, line, headLine === n ? head - l.from : -1, code && line.at === block, ctrl.ink, out);
         const hit = hits?.get(n);
         if (hit) for (const [a, b] of hit) if (b > a) out.push(Decoration.mark({ class: ctrl.props.search?.current === n ? "lg-hit cur" : "lg-hit" }).range(l.from + a, l.from + Math.min(b, l.length)));
       }
-      return Decoration.set(out, true);
+      this.lengths = Decoration.set(lens); return Decoration.set(out, true);
     }
-  }, { decorations: (v) => v.decorations });
+  // Lowest goes outermost: around the colours, so none of them splits it.
+  }, { decorations: (v) => v.decorations, provide: (p) => Prec.lowest(EditorView.decorations.of((v) => v.plugin(p)?.lengths ?? Decoration.none)) });
 }
 
 export const movingField = StateField.define<{ lines: [number, number] | null; cls: string }>({

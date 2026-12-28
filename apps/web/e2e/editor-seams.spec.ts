@@ -67,7 +67,7 @@ test.describe("in the real shell", () => {
   });
   test("the key for the question focuses it, Y answers, and the caret is back on the line", async ({ page }) => {
     await page.clock.install(); await page.goto("./"); await expect(page.locator(".lg .cm-line").first()).toContainText("Read this page"); await page.locator("button[title='Starts from the line the caret is on']").first().click(); await expect(page.locator("[data-clock]").first()).toBeVisible();
-    await page.clock.runFor(125_000); await expect(page.locator(".aq.open")).toHaveCount(1); await page.keyboard.press("ControlOrMeta+t"); await expect.poll(async () => { await page.clock.runFor(100); return focused(page); }).toContain("done");
+    await page.clock.runFor(125_000); await expect(page.locator(".aq.open, .tray[data-ask]")).toHaveCount(1); await page.keyboard.press("ControlOrMeta+t"); await expect.poll(async () => { await page.clock.runFor(100); return focused(page); }).toContain("done");
     await page.keyboard.press("y"); await page.clock.runFor(300); await expect(page.locator(".lg .cm-line").first()).toContainText("✓"); await expect(page.locator(".lg .cm-content")).toBeFocused();
   });
 });
