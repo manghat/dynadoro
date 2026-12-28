@@ -3,6 +3,8 @@
 /* A row of text is --row; a line has --pad above and below, so a wrapped line holds together and lines stay apart. */
 .lg { --fs: 17px; --row: calc(26px * var(--ed-lhk, 1)); --pad: calc(5px * var(--ed-lhk, 1)); --lh: calc(var(--row) + 2 * var(--pad)); --ans-w: 250px; --gap: 28px; --bul: 22px; --chev: 18px; position: relative; color: var(--text); }
 .lg.phone { --fs: 16.5px; --row: calc(24px * var(--ed-lhk, 1)); --pad: calc(7px * var(--ed-lhk, 1)); --ans-w: 72px; --gap: 10px; --bul: 26px; }
+/* A finger on a wide screen: a row is 44px, so what's in it is big enough to hit. */
+.lg.touch:not(.phone) { --pad: calc(9px * var(--ed-lhk, 1)); }
 .lg button, .lg-swipe button { font: inherit; color: inherit; background: none; border: 0; padding: 0; margin: 0; cursor: pointer; -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
 .lg :is(button, textarea):focus-visible, .kr button:focus-visible { outline: 2px solid var(--focus-ink); outline-offset: 2px; }
 .lg-page { position: relative; container-type: inline-size; touch-action: pan-y pinch-zoom; min-height: calc(var(--lh) * 8); cursor: text; scroll-margin: var(--bar-top, 0px) 0 var(--bar-bottom, 0px); }
@@ -124,9 +126,9 @@
 @container (max-width: 760px) { .lg:not(.phone) .ans > :is(.a-t, .a-split) { display: none; } .a-bar { width: 36px; } }
 
 /* A finger on a wide screen: the same row, with room to hit things. */
-.lg.touch:not(.phone) .dot i { width: 16px; height: 16px; } .lg.touch:not(.phone) .dot { padding: 10px 4px !important; } .lg.touch:not(.phone) .ans button { position: relative; } .lg.touch:not(.phone) .ans button:not(.dot)::after { content: ""; position: absolute; inset: -9px -4px; }
+.lg.touch:not(.phone) .dot i { width: 16px; height: 16px; } .lg.touch:not(.phone) .dot { padding: calc((var(--lh) - 16px) / 2) 4px !important; } .lg.touch:not(.phone) .ans button { position: relative; } .lg.touch:not(.phone) .ans button:not(.dot)::after { content: ""; position: absolute; inset: -9px -4px; }
 /* Play and the count: 44px across and the whole row, up to each other and to the dots, never over them. */
-.lg.touch .a-play { margin-left: 2px; } .a-more { display: flex; align-items: center; gap: 10px; height: var(--lh); flex: none; } .lg.touch:not(.phone) .ans button.a-play:not(.dot)::after { inset: -6px -10px; } .lg.touch:not(.phone) .ans button.a-more:not(.dot)::after { inset: 0 -4px 0 0; }
+.lg.touch .a-play { margin-left: 2px; } .a-more { display: flex; align-items: center; gap: 10px; height: var(--lh); flex: none; } .lg.touch:not(.phone) .ans button.a-play:not(.dot)::after { inset: calc((24px - var(--lh)) / 2) -10px; } .lg.touch:not(.phone) .ans button.a-more:not(.dot)::after { inset: 0 -4px 0 0; }
 /* A phone: the length, and under it when it starts. The rest is a tap away. */
 .phone .ans { height: auto; min-height: var(--lh); width: var(--ans-w); } .phone .s-tap { display: flex; flex-direction: column; align-items: flex-end; justify-content: center; gap: 3px; min-height: var(--lh); padding-bottom: 4px !important; box-sizing: border-box; width: 100%; font: 500 14px/1 var(--sans) !important; position: relative; } .phone button.s-tap::after { content: ""; position: absolute; inset: -5px -14px -5px -8px; } .phone .s-top, .phone .s-under { display: flex; align-items: center; justify-content: flex-end; gap: 6px; } .phone .s-under { font-size: 11px; } .phone .s-under .a-wait { font-size: 11px; } .phone .a-d { min-width: 0; } .phone .a-live { padding: 6px 9px !important; } .phone .a-bar { width: 40px; height: 3px; } .phone .a-go.small { height: 26px; padding: 0 9px !important; } .phone .s-tap .aq-q { padding: 0 6px; }
 .phone .s-tap:has(.s-under) .a-live { padding: 3px 8px !important; }

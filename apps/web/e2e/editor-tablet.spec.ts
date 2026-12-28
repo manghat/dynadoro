@@ -22,8 +22,8 @@ test("Pause, the question's answers and Start work from there", async ({ page })
   await page.locator(".tray").getByRole("button", { name: /^Start/ }).tap(); await expect.poll(() => page.evaluate(() => window.api.core.run()!.title)).toBe("Build");
 });
 const ROWS = `${LONG} - 3\nBuild - 2\nMany - 8\nOver - 2\nReply - 15m\nDone - 2`, start0 = async (page: Page) => { const errors = await open(page); await setup(page, "project", ROWS.replace("Done", "✓ Done"), { doc: { progress: { build: 1, over: 3, done: 1 } } }); await page.waitForTimeout(300); return errors; };
-test("play and the count are 44 across and a whole row down, and no two things share a spot", async ({ page }) => {
-  await start0(page); expect((await hits(page, ".a-play, .a-more")).filter((b) => b.w < 44 || b.h < 36)).toEqual([]); expect(await page.locator(".a-more").count()).toBe(5); expect((await hits(page, ".dot")).filter((b) => b.w < 24 || b.h < 36)).toEqual([]);
+test("play and the count are 44 across and down, and no two things share a spot", async ({ page }) => {
+  await start0(page); expect((await hits(page, ".a-play, .a-more")).filter((b) => b.w < 44 || b.h < 44)).toEqual([]); expect(await page.locator(".a-more").count()).toBe(5); expect((await hits(page, ".dot")).filter((b) => b.w < 24 || b.h < 44)).toEqual([]);
   const bad = await page.evaluate(() => { const out: string[] = [], area = (e: Element) => { const r = e.getBoundingClientRect(), a = getComputedStyle(e, "::after"), n = (v: string) => (a.content === "none" ? 0 : parseFloat(v)); return { l: r.left + n(a.left), r: r.right - n(a.right), t: r.top + n(a.top), b: r.bottom - n(a.bottom) }; };
     const all = [...document.querySelectorAll(".ans :is(.dot, .a-play, .a-more)")].map((e) => ({ is: `${e.closest(".ans")!.getAttribute("data-line")} ${e.className}`, ...area(e) })), hit = (a: typeof all[0], b: { l: number; r: number; t: number; b: number }) => Math.min(a.r, b.r) - Math.max(a.l, b.l) > 0.5 && Math.min(a.b, b.b) - Math.max(a.t, b.t) > 0.5;
     all.forEach((a, i) => all.slice(i + 1).forEach((b) => { if (hit(a, b)) out.push(`${a.is} / ${b.is}`); }));
