@@ -151,6 +151,8 @@
 @theme {
   --animate-rise: rise .2s cubic-bezier(.2, .8, .2, 1);
   --animate-fade: fade .18s cubic-bezier(.2, .8, .2, 1);
+  /* Only seen when something is slow to come. */
+  --animate-late: fade .15s .15s both;
   --animate-dot: pulse-dot 2.4s ease-in-out infinite;
   --animate-pop: pop .4s cubic-bezier(.2, .8, .2, 1);
   --animate-shake: shake .35s;

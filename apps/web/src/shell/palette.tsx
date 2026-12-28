@@ -1,14 +1,14 @@
 import { Dialog } from "@dynadoro/ui/components/base";
 import { Kbd } from "@dynadoro/ui/components/button";
 import { Ring } from "@dynadoro/ui/components/ring";
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { keyFor, type KeyId } from "./keys";
 import { LineText } from "./line";
 import { hasMini } from "./mini";
 import { pageName } from "./places";
 import { ago, results } from "./search";
 import { useCore, useShell } from "./shell";
-import { command } from "./use-keys";
+import { command, PALETTE_FIELD } from "./use-keys";
 
 interface Entry { id: string; group: string; name: ReactNode; sub?: string; lead?: ReactNode; keys?: string; run(): void }
 /** ⌘K: pages, lines and commands, one list. */
@@ -24,7 +24,7 @@ export function Palette() {
   );
 }
 function List({ close }: { close(): void }) {
-  const s = useShell(), core = useCore(), [q, setQ] = useState(""), [sel, setSel] = useState(0), box = useRef<HTMLDivElement>(null), run = core.run(), set = core.state.settings;
+  const s = useShell(), core = useCore(), [q, setQ] = useState(() => s.ui.get().early), [sel, setSel] = useState(0), box = useRef<HTMLDivElement>(null), input = useRef<HTMLInputElement>(null), run = core.run(), set = core.state.settings;
   const entries = useMemo(() => {
     const cmd = (id: KeyId, name: string): Entry => ({ id, group: "Do", name, keys: keyFor(id), run: () => command(s, id) });
     const live = !!run && run.phase !== "done";
@@ -42,9 +42,11 @@ function List({ close }: { close(): void }) {
   }, [q, core, core.version, s, run?.phase, run?.held, set]); // eslint-disable-line
   const at = Math.min(sel, Math.max(0, entries.length - 1));
   useEffect(() => { box.current?.querySelector(`#pal-${at}`)?.scrollIntoView({ block: "nearest" }); }, [at, entries]);
+  // What was typed before this was here is in it already; writing goes on after it.
+  useLayoutEffect(() => { const n = input.current!.value.length; input.current!.setSelectionRange(n, n); s.ui.set({ early: "" }); }, [s]);
   const go = (e: Entry | undefined) => { if (e) { close(); setTimeout(e.run, 0); } };
   return <>
-    <input autoFocus role="combobox" aria-expanded="true" aria-controls="pal" aria-activedescendant={entries.length ? `pal-${at}` : undefined} aria-label="Go to a page, a line or a command" placeholder="Go to a page, a line or a command" value={q} spellCheck={false} autoComplete="off" autoCorrect="off"
+    <input ref={input} autoFocus role="combobox" aria-expanded="true" aria-controls="pal" aria-activedescendant={entries.length ? `pal-${at}` : undefined} aria-label={PALETTE_FIELD} placeholder={PALETTE_FIELD} value={q} spellCheck={false} autoComplete="off" autoCorrect="off"
       onChange={(e) => { setQ(e.target.value); setSel(0); }} className="h-13 shrink-0 border-b border-line bg-transparent px-5 text-[16px] outline-none"
       onKeyDown={(e) => { if (e.nativeEvent.isComposing) return; const d = e.key === "ArrowDown" ? 1 : e.key === "ArrowUp" ? -1 : 0; if (d && entries.length) { e.preventDefault(); setSel((at + d + entries.length) % entries.length); } else if (e.key === "Enter" && !e.metaKey) { e.preventDefault(); go(entries[at]); } }} />
     <div ref={box} id="pal" role="listbox" aria-label="Results" className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-2">

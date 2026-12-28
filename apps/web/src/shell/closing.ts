@@ -9,7 +9,7 @@ interface Watcher extends EventTarget { destroy(): void }
 type Ui = Shell["ui"];
 
 const android = /Android/.test(navigator.userAgent);
-const top = (ui: Ui) => { const u = ui.get(); return u.planFor ? { planFor: null } : u.keys ? { keys: false } : u.palette ? { palette: false } : u.sheet ? { sheet: null } : null; };
+const top = (ui: Ui) => { const u = ui.get(); return u.menu ? { menu: null } : u.planFor ? { planFor: null } : u.keys ? { keys: false } : u.palette ? { palette: false } : u.sheet ? { sheet: null } : null; };
 export function closeOnBack(ui: Ui, history: RouterHistory) {
   let watcher: Watcher | null = null, unblock: (() => void) | null = null;
   const close = () => { const t = top(ui); if (t) ui.set(t); };
@@ -22,7 +22,7 @@ export function closeOnBack(ui: Ui, history: RouterHistory) {
     } else if (!open && unblock) { unblock(); unblock = null; }
     // Sheets bring their own watcher (Base UI's drawer); its dialogs and menus don't. Only on Android: on a computer it
     // would answer Esc too, which these already do.
-    const u = ui.get(), ours = u.palette || u.keys || (!!u.planFor && size() !== "phone");
+    const u = ui.get(), ours = !!u.menu || u.palette || u.keys || (!!u.planFor && size() !== "phone");
     if (ours && !watcher && Watch && android) { const w = (watcher = new Watch()); w.addEventListener("close", () => { if (watcher !== w) return; watcher = null; close(); look(); }); }
     else if (!ours && watcher) { const w = watcher; watcher = null; w.destroy(); }
   };

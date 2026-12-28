@@ -250,3 +250,79 @@ test("a timer that ends takes its sheet with it", async ({ page }) => {
   await expect(page.getByRole("dialog", { name: "Timer" })).toBeVisible(); await synced(page, "s.run = null"); await expect(page.getByRole("dialog")).toHaveCount(0);
   await page.keyboard.press("ControlOrMeta+f"); await expect(page.getByRole("textbox", { name: "Find on this page" })).toBeVisible(); // keys answer again
 });
+
+// ─── Before its code is here ───
+const mod = process.platform === "darwin" ? "Meta" : "Control";
+const pageText = (page: Page) => page.evaluate(() => (window as unknown as { standin: { state: { docs: { text: string }[] } } }).standin.state.docs.map((d) => d.text).join("\n--\n"));
+/** The page as it is before a chunk arrives: `let go` lets it through, or it never comes. */
+async function without(page: Page, chunk: string, fail = false) {
+  let letGo = () => {}; const held = new Promise<void>((r) => { letGo = r; });
+  await page.route(new RegExp(`/shell/${chunk}\\.tsx`), async (r) => { if (fail) return r.abort(); await held; await r.continue(); });
+  await page.reload(); await expect(title(page)).toHaveValue("Today");
+  await page.getByText("Read this page").first().click(); await page.keyboard.press("End"); await expect(page.getByRole("textbox", { name: "Page", exact: true })).toBeFocused();
+  return letGo;
+}
+const lineAt = (page: Page) => page.evaluate(() => { const g = getSelection()!, l = g.anchorNode?.parentElement?.closest(".cm-line"), r = document.createRange(); if (!l || !document.activeElement?.contains(l)) return "not in the page"; r.selectNodeContents(l); r.setEnd(g.anchorNode!, g.anchorOffset); return `${l.textContent} at ${r.toString().length}`; });
+
+test("what's typed after ⌘K is the palette's, however late it comes", async ({ page }) => {
+  const letGo = await without(page, "palette"), was = await pageText(page), caret = await lineAt(page), field = page.getByLabel("Go to a page, a line or a command");
+  await page.keyboard.press(`${mod}+k`); await page.keyboard.type("lxx"); await page.keyboard.press("Enter"); await page.keyboard.press("Tab"); await page.keyboard.press("Backspace"); await page.keyboard.press("Backspace"); await page.keyboard.type("aun");
+  await expect(field).toHaveValue("laun"); expect(await pageText(page)).toBe(was);
+  // Called off: the caret is back where it was, and writing goes on.
+  await page.keyboard.press("Escape"); await expect(field).toHaveCount(0); await expect.poll(() => lineAt(page)).toBe(caret);
+  await page.keyboard.press(`${mod}+k`); await expect(field).toHaveValue(""); await page.keyboard.press(`${mod}+k`); await expect(field).toHaveCount(0); await expect.poll(() => lineAt(page)).toBe(caret);
+  // Typing straight through its arrival loses nothing.
+  await page.keyboard.press(`${mod}+k`); const words = "launch and then some more words"; setTimeout(letGo, 250); await page.keyboard.type(words, { delay: 25 });
+  await expect(page.getByRole("combobox")).toHaveValue(words); await expect(page.getByRole("combobox")).toBeFocused(); await expect(field).toHaveCount(1);
+  await page.keyboard.press("Escape"); await expect(page.getByRole("dialog")).toHaveCount(0); await expect.poll(() => lineAt(page)).toBe(caret); expect(await pageText(page)).toBe(was);
+  await page.keyboard.press(`${mod}+k`); await expect(page.getByRole("combobox")).toHaveValue(""); await page.keyboard.type("launch"); await page.keyboard.press("Enter"); await expect(title(page)).toHaveValue("Launch");
+});
+test("a palette that can't be fetched says so, and gives the page back", async ({ page }) => {
+  await without(page, "palette", true); const was = await pageText(page), caret = await lineAt(page);
+  await page.keyboard.press(`${mod}+k`); await expect(page.getByText("That didn’t open")).toHaveCount(1); await expect.poll(() => lineAt(page)).toBe(caret);
+  expect(await pageText(page)).toBe(was); await page.keyboard.press(`${mod}+f`); await expect(page.getByRole("textbox", { name: "Find on this page" })).toBeVisible(); // keys answer
+  await page.keyboard.press("Escape"); await page.unroute(/palette/);
+});
+for (const [name, chunk, keys, open] of [["the shortcuts", "keys-dialog", "/", "Keyboard shortcuts"], ["Plan for", "plan-for", "Shift+t", "Plan for"], ["the pages sheet", "sheets", "", "Pages"]] as const)
+  for (const fail of [false, true]) test(`${name}: typing ${fail ? "when it can't be fetched" : "before it's here"} never reaches the page`, async ({ page }) => {
+    test.skip(chunk === "sheets" ? !isPhone(page) : isPhone(page));
+    const letGo = await without(page, chunk, fail);
+    if (chunk === "plan-for") { await page.evaluate(() => { location.hash = "#/p/" + (window as unknown as { standin: { state: { docs: { id: string; name: string }[] } } }).standin.state.docs.find((d) => d.name === "Launch")!.id; }); await expect(title(page)).toHaveValue("Launch"); await page.getByText("One page pitch").click(); }
+    if (!keys) await page.evaluate(() => (document.activeElement as HTMLElement).blur()); // the key row is over the thumb bar while you write
+    const was = await pageText(page), caret = await lineAt(page), press = () => (keys ? page.keyboard.press(`${mod}+${keys}`) : page.getByRole("button", { name: "Pages", exact: true }).click());
+    const it = page.getByRole(chunk === "plan-for" ? "menu" : "dialog", { name: open });
+    await press();
+    if (fail) { await expect(page.getByText("That didn’t open")).toHaveCount(1); if (keys) await expect.poll(() => lineAt(page)).toBe(caret); expect(await pageText(page)).toBe(was); return; }
+    await page.keyboard.type("abc"); await page.keyboard.press("Enter"); await page.keyboard.press("Backspace"); expect(await pageText(page)).toBe(was);
+    await page.keyboard.press("Escape"); await expect(page.getByRole("status", { name: "Opening" })).toHaveCount(0); if (keys) await expect.poll(() => lineAt(page)).toBe(caret);
+    await press(); letGo(); await expect(it).toBeVisible(); await page.keyboard.type("x"); expect(await pageText(page)).toBe(was);
+    await page.keyboard.press("Escape"); await expect(it).toHaveCount(0); if (keys) await expect.poll(() => lineAt(page)).toBe(caret);
+  });
+
+test("with the focus out of the page, letters don't go into it", async ({ page }) => {
+  await page.getByText("Read this page").first().click(); await page.keyboard.press("End"); const was = await pageText(page), caret = await lineAt(page);
+  await page.evaluate(() => (document.activeElement as HTMLElement).blur()); await page.keyboard.type("zq"); expect(await pageText(page)).toBe(was);
+  if (!isPhone(page)) { await page.keyboard.press(`${mod}+/`); await expect(page.getByRole("dialog")).toBeVisible(); await page.keyboard.type("zq"); await page.keyboard.press("Escape"); await expect(page.getByRole("dialog")).toHaveCount(0); expect(await pageText(page)).toBe(was); }
+  await page.evaluate(() => (document.querySelector("[aria-label=Page].cm-content") as HTMLElement).focus()); await expect.poll(() => lineAt(page)).toBe(caret); await page.keyboard.type("ok"); await expect.poll(() => pageText(page)).not.toBe(was);
+});
+
+test("Back and Forward past a page you deleted, and Undo after that", async ({ page }) => {
+  const today = async () => { if (isPhone(page)) await page.getByRole("button", { name: "Pages", exact: true }).click(); await page.getByRole("button", { name: /^Today/ }).first().click(); await expect(title(page)).toHaveValue("Today"); };
+  const settled = async () => { await expect(title(page)).toHaveValue("Today"); await page.waitForTimeout(200); await expect(title(page)).toHaveValue("Today"); };
+  await toLaunch(page); await today(); await toLaunch(page); await today(); await page.goBack(); await expect(title(page)).toHaveValue("Launch"); // Today, Launch, Today, [Launch], Today
+  await page.goBack(); await settled(); await page.goBack(); await expect(title(page)).toHaveValue("Launch");
+  await page.goForward(); await settled(); await page.goForward(); await expect(title(page)).toHaveValue("Launch"); // on the second one, with the first behind
+  await page.getByRole("button", { name: isPhone(page) ? "This page" : "More for this page" }).click(); await page.getByRole(isPhone(page) ? "button" : "menuitem", { name: /^Delete/ }).click(); await settled();
+  await page.goBack(); await settled(); await page.goBack(); await settled(); await page.goBack(); await settled(); await page.goForward(); await settled();
+  await expect(page.getByText("somewhere else")).toHaveCount(0);
+  await page.getByRole("button", { name: "Undo" }).click(); await expect(title(page)).toHaveValue("Launch");
+  // And Forward on to one.
+  await today(); await toLaunch(page); await page.goBack(); await settled(); await page.goBack(); await expect(title(page)).toHaveValue("Launch");
+  await page.getByRole("button", { name: isPhone(page) ? "This page" : "More for this page" }).click(); await page.getByRole(isPhone(page) ? "button" : "menuitem", { name: /^Delete/ }).click(); await settled();
+  await page.goForward(); await settled(); await page.goForward(); await settled(); await expect(page.getByText("somewhere else")).toHaveCount(0);
+});
+test("Back closes a menu", async ({ page }) => {
+  test.skip(isPhone(page)); await toLaunch(page); const at = hash(page);
+  for (const name of ["Share this page", "More for this page", "View"]) { await page.getByRole("button", { name, exact: true }).click(); await expect(page.getByRole("menu")).toBeVisible(); await page.goBack(); await expect(page.getByRole("menu")).toHaveCount(0); expect(hash(page)).toBe(at); }
+  await page.goBack(); await expect(title(page)).toHaveValue("Today");
+});

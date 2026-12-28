@@ -13,7 +13,7 @@ import { counting } from "./run-card";
 import { useCore, useShell, useStatus } from "./shell";
 import { Sidebar, useCurrent } from "./sidebar";
 import { useKeyboard, useSize } from "./size";
-import { useKeys } from "./use-keys";
+import { PALETTE_FIELD, useKeys } from "./use-keys";
 import { Wins } from "./wins";
 
 const Palette = later(() => import("./palette").then((m) => m.Palette)), KeysDialog = later(() => import("./keys-dialog").then((m) => m.KeysDialog)), PlanFor = later(() => import("./plan-for").then((m) => m.PlanFor)), Sheets = later(() => import("./sheets").then((m) => m.Sheets)), ViewMenu = later(() => import("./menus").then((m) => m.ViewMenu));
@@ -51,7 +51,8 @@ export function Frame({ children }: { children: ReactNode }) {
     </div>
     {phone && <ThumbBar away={away} />}
     <Notes /><Wins /><Mini />
-    <Once when={!!u.sheet} of={Sheets} /><Once when={u.palette} of={Palette} /><Once when={u.keys} of={KeysDialog} /><Once when={!!u.planFor} of={PlanFor} />
+    <Once when={!!u.sheet} of={Sheets} close={() => s.ui.set({ sheet: null })} /><Once when={u.palette} of={Palette} field={PALETTE_FIELD} close={() => s.ui.set({ palette: false })} />
+    <Once when={u.keys} of={KeysDialog} close={() => s.ui.set({ keys: false })} /><Once when={!!u.planFor} of={PlanFor} close={() => s.ui.set({ planFor: null })} />
   </>;
 }
 function TopBar() {
@@ -63,7 +64,7 @@ function TopBar() {
         <IconButton label={fwd ? `Forward to ${fwd}` : "Forward"} keys={keyFor("forward")} disabled={!fwd} onClick={s.forward}><ChevronRight size={19} /></IconButton>
         <div className="flex min-w-0 flex-1 justify-center gap-2 px-2"><Chip /><AskChip /></div>
         <IconButton label={hidden ? "Find" : "Search"} keys={keyFor("find")} onClick={s.openFind}><Search size={18} strokeWidth={1.8} /></IconButton>
-        <Soon of={ViewMenu} now={(press) => <IconButton label="View" className={set.hideDone || set.focusMode ? "text-focus-ink" : ""} onClick={() => press("view")}><SlidersHorizontal size={18} strokeWidth={1.8} /></IconButton>} />
+        <Soon of={ViewMenu} ids={["view"]} now={() => <IconButton label="View" className={set.hideDone || set.focusMode ? "text-focus-ink" : ""} onClick={() => s.ui.set({ menu: "view" })}><SlidersHorizontal size={18} strokeWidth={1.8} /></IconButton>} />
       </div>
     </header>
   );
