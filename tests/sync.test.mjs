@@ -508,10 +508,14 @@ for (const via of ['live link', 'account']) test(`${via}, an answer lost and som
   assert.deepEqual(JSON.parse(a.saved).sent, {});
 });
 test('answers that never come: what’s kept to recognise them stays small', async () => {
-  const a = device({ p: page('x') }); await a.sync.share('p'); a.lose = 99;
-  for (let i = 0; i < 12; i++) { a.docs.p.text = `${i} `.padEnd(150000, 'long words '); await a.sync.sync(); }
-  const { sent } = JSON.parse(a.saved), all = Object.values(sent)[0];
-  assert.ok(all.length <= 8 && all.at(-1).v, 'the newest is kept'); assert.ok(JSON.stringify(sent).length < 4e5);
+  const a = device({ p: page('x') }); await a.sync.share('p');
+  a.hang = (u, o) => { if (o.method === 'PUT') throw new TypeError('down'); }; // sends fail, and the last lands unanswered
+  for (let i = 0; i < 12; i++) { if (i === 11) { a.hang = null; a.lose = 1; } a.docs.p.text = `${i} `.padEnd(150000, 'long words '); await a.sync.sync(); }
+  const st = JSON.parse(a.saved), { r } = a.sync.linked('p'), names = st.sent[r];
+  assert.equal(names.length, 8); assert.ok(st.said[r][names.at(-1)], 'the newest is kept'); assert.ok(JSON.stringify(st.said).length < 4e5);
+  // As 2.9.2 looks for it, in case someone goes back to that: the start of what the server has.
+  const { data } = await (await ask(`/api/rooms/${r}?v=0`)).json(); assert.ok(names.includes(data.slice(0, 16)));
+  await a.sync.sync(); const after = JSON.parse(a.saved); assert.deepEqual([after.sent, after.said], [{}, {}]);
 });
 
 // ─── Joining an account with a timer on one side or both ───

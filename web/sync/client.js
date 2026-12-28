@@ -85,7 +85,7 @@
   const shared = (p) => ({ kind: p.kind, name: p.name, text: p.text });
 
   function createSync({ host, storage, fetch: f, server }) {
-    const blank = () => ({ device: b64(random(9)), server: null, account: null, base: null, version: 0, links: {}, rooms: {}, sent: {}, past: {}, left: {}, archive: {}, runAt: 0, ringer: null, verifier: null });
+    const blank = () => ({ device: b64(random(9)), server: null, account: null, base: null, version: 0, links: {}, rooms: {}, sent: {}, said: {}, past: {}, left: {}, archive: {}, runAt: 0, ringer: null, verifier: null });
     const load = () => { try { return { ...blank(), ...JSON.parse(storage.get() || '{}') }; } catch (e) { return blank(); } };
     let st = load(), status = { at: 0, error: '' };
     const keep = () => storage.set(JSON.stringify(st));
@@ -93,20 +93,21 @@
     // words before it's sent. What's stored also names the writes it was built on (`past`), so this device finds its own
     // there even when others have written on top. What it said then is what was last agreed.
     const PAST = 40, BIG = 3e5; // the newest words, BIG characters at most: this state has to fit in the browser's storage
+    // Names in `sent`, as versions up to 2.9.2 have them, so going back to one works; the words are apart, in `said`.
     const sending = (k, data, value) => {
-      let room = BIG;
-      st.sent[k] = [{ n: data.slice(0, 16), v: copy(value) }, ...(st.sent[k] || []).slice(-7).reverse()]
-        .map((x) => (x.v && (room -= JSON.stringify(x.v).length) < 0 ? { n: x.n } : x)).reverse();
-      keep(); return data;
+      const n = data.slice(0, 16), old = st.said[k] || {}, said = {}; let room = BIG;
+      st.sent[k] = [...(st.sent[k] || []).slice(-7), n];
+      for (const x of [...st.sent[k]].reverse()) { const v = x === n ? copy(value) : old[x]; if (v && (room -= JSON.stringify(v).length) >= 0) said[x] = v; }
+      st.said[k] = said; keep(); return data;
     };
+    const forget = (k) => { delete st.sent[k]; delete st.said[k]; };
     const after = (past, data) => [...past, data.slice(0, 8)].slice(-PAST);
     const pastOf = (v) => (v && Array.isArray(v.past) ? v.past.filter((x) => typeof x === 'string' && x.length === 8).slice(-PAST) : []);
     function agreed(k, data, theirs, past) {
       if (!data) return null;
-      for (const x of [...(st.sent[k] || [])].reverse()) {
-        const n = typeof x === 'string' ? x : x.n; // 2.9.2 noted only the name
+      for (const n of [...(st.sent[k] || [])].reverse()) {
         if (data.startsWith(n)) return theirs;
-        if (x.v && past.includes(n.slice(0, 8))) return x.v;
+        const v = (st.said[k] || {})[n]; if (v && past.includes(n.slice(0, 8))) return v;
       }
       return null;
     }
@@ -250,17 +251,17 @@
           st.runAt = merged.run ? merged.run.at : st.runAt; st.ringer = merged.run ? merged.run.by : st.ringer;
         }
         const settled = () => { for (const id of leaving) delete st.left[id]; };
-        if (theirs && sameVault(merged, theirs)) { settled(); st.base = theirs; st.version = got.version; st.past[a.id] = past; delete st.sent[a.id]; told(merged, linked); keep(); return; }
+        if (theirs && sameVault(merged, theirs)) { settled(); st.base = theirs; st.version = got.version; st.past[a.id] = past; forget(a.id); told(merged, linked); keep(); return; }
         // Theirs is in the app now, so it's what the next round starts from, even if this write is refused. Otherwise
         // their words would look like ours next time, and come back beside their newer ones.
-        if (theirs) { for (const id of leaving) if (st.left[id]) st.left[id].met = true; st.base = theirs; st.version = got.version; st.past[a.id] = past; if (got.data) delete st.sent[a.id]; keep(); }
+        if (theirs) { for (const id of leaving) if (st.left[id]) st.left[id].met = true; st.base = theirs; st.version = got.version; st.past[a.id] = past; if (got.data) forget(a.id); keep(); }
         const data = await seal(a.key, { ...merged, past });
         if (st.account !== a) return;
         let put;
         try { put = await call(a.server, 'PUT', '/api/vault', { data: sending(a.id, data, merged), version: got.version || 0 }, a.token); }
         catch (e) { if (direct && e.status === 404) { keep(); continue; } throw e; }
         if (st.account !== a) return;
-        if (put.status !== 409) { settled(); st.base = copy(merged); st.version = put.version; st.past[a.id] = after(past, data); delete st.sent[a.id]; told(merged, linked); keep(); return; }
+        if (put.status !== 409) { settled(); st.base = copy(merged); st.version = put.version; st.past[a.id] = after(past, data); forget(a.id); told(merged, linked); keep(); return; }
         keep(); // someone else wrote first: go round again
       }
     }
@@ -291,7 +292,7 @@
         const known = agreed(link.r, got.data, theirs, past), mine = shared(page), merged = M.mergePage(known || room.base || undefined, mine, theirs);
         merged.kind = mine.kind;
         if (!M.same(merged, mine)) host.applyPage(id, merged);
-        const said = { mine: !!known || room.mine, copy: room.copy }; if (got.data) delete st.sent[link.r]; st.past[link.r] = past; // what linkWords goes by
+        const said = { mine: !!known || room.mine, copy: room.copy }; if (got.data) forget(link.r); st.past[link.r] = past; // what linkWords goes by
         if (M.same(merged, theirs)) { st.rooms[id] = { base: theirs, version: got.version, ...said }; keep(); return; }
         st.rooms[id] = { base: theirs, version: got.version, ...said }; keep(); // as in syncAccount: theirs is in the page now
         const data = await seal(link.k, { ...merged, past });
@@ -305,7 +306,7 @@
           return;
         }
         // What the account has been told may have changed meanwhile, so `copy` is read now.
-        if (put.status !== 409) { st.rooms[id] = { ...st.rooms[id], base: merged, version: put.version, mine: true }; st.past[link.r] = after(past, data); delete st.sent[link.r]; keep(); return; }
+        if (put.status !== 409) { st.rooms[id] = { ...st.rooms[id], base: merged, version: put.version, mine: true }; st.past[link.r] = after(past, data); forget(link.r); keep(); return; }
       }
     }
 
