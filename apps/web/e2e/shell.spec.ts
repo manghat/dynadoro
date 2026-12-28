@@ -1,6 +1,8 @@
 import { expect, test, type Page } from "@playwright/test";
 
 const isPhone = (page: Page) => (page.viewportSize()?.width ?? 0) < 700;
+// The build's service worker would answer for the chunks these tests hold back.
+test.use({ serviceWorkers: "block" });
 const hash = (page: Page) => decodeURIComponent(new URL(page.url()).hash);
 const title = (page: Page) => page.getByRole("textbox", { name: "Page name" });
 /** To the project, the way each size gets there. */
@@ -13,9 +15,10 @@ async function toLaunch(page: Page) {
 const start = (page: Page) => page.locator("button[title='Starts from the line the caret is on'], nav[aria-label='Timer and pages'] button").filter({ hasText: /^Start/ });
 const thumbRun = (page: Page) => page.locator("nav[aria-label='Timer and pages'] button[aria-haspopup]");
 test.beforeEach(async ({ page }) => {
-  const errors: string[] = []; page.on("pageerror", (e) => errors.push(e.message));
-  await page.goto("./"); await expect(title(page)).toHaveValue("Today");
+  const errors: string[] = []; page.on("pageerror", (e) => { const at = e.stack ?? e.message; if (!at.includes("expectHitTarget")) errors.push(at); }); // that one is Playwright's own check of where a click lands, in WebKit
   test.info().annotations.push({ type: "errors", description: "" }); (page as Page & { errors: string[] }).errors = errors;
+  if (test.info().tags.includes("@held")) return; // `without` opens it: a chunk that has been here once can come from WebKit's cache
+  await page.goto("./"); await expect(title(page)).toHaveValue("Today");
 });
 test.afterEach(async ({ page }) => { expect((page as Page & { errors: string[] }).errors).toEqual([]); });
 
@@ -257,14 +260,14 @@ const pageText = (page: Page) => page.evaluate(() => (window as unknown as { sta
 /** The page as it is before a chunk arrives: `let go` lets it through, or it never comes. */
 async function without(page: Page, chunk: string, fail = false) {
   let letGo = () => {}; const held = new Promise<void>((r) => { letGo = r; });
-  await page.route(new RegExp(`/shell/${chunk}\\.tsx`), async (r) => { if (fail) return r.abort(); await held; await r.continue(); });
-  await page.reload(); await expect(title(page)).toHaveValue("Today");
+  await page.route(new RegExp(`/shell/${chunk}\\.tsx|/assets/${chunk}-[^/]+\\.js`), async (r) => { if (fail) return r.abort(); await held; await r.continue(); });
+  await page.goto("./"); await expect(title(page)).toHaveValue("Today");
   await page.getByText("Read this page").first().click(); await page.keyboard.press("End"); await expect(page.getByRole("textbox", { name: "Page", exact: true })).toBeFocused();
   return letGo;
 }
 const lineAt = (page: Page) => page.evaluate(() => { const g = getSelection()!, l = g.anchorNode?.parentElement?.closest(".cm-line"), r = document.createRange(); if (!l || !document.activeElement?.contains(l)) return "not in the page"; r.selectNodeContents(l); r.setEnd(g.anchorNode!, g.anchorOffset); return `${l.textContent} at ${r.toString().length}`; });
 
-test("what's typed after ⌘K is the palette's, however late it comes", async ({ page }) => {
+test("what's typed after ⌘K is the palette's, however late it comes", { tag: "@held" }, async ({ page }) => {
   const letGo = await without(page, "palette"), was = await pageText(page), caret = await lineAt(page), field = page.getByLabel("Go to a page, a line or a command");
   await page.keyboard.press(`${mod}+k`); await page.keyboard.type("lxx"); await page.keyboard.press("Enter"); await page.keyboard.press("Tab"); await page.keyboard.press("Backspace"); await page.keyboard.press("Backspace"); await page.keyboard.type("aun");
   await expect(field).toHaveValue("laun"); expect(await pageText(page)).toBe(was);
@@ -277,14 +280,14 @@ test("what's typed after ⌘K is the palette's, however late it comes", async ({
   await page.keyboard.press("Escape"); await expect(page.getByRole("dialog")).toHaveCount(0); await expect.poll(() => lineAt(page)).toBe(caret); expect(await pageText(page)).toBe(was);
   await page.keyboard.press(`${mod}+k`); await expect(page.getByRole("combobox")).toHaveValue(""); await page.keyboard.type("launch"); await page.keyboard.press("Enter"); await expect(title(page)).toHaveValue("Launch");
 });
-test("a palette that can't be fetched says so, and gives the page back", async ({ page }) => {
+test("a palette that can't be fetched says so, and gives the page back", { tag: "@held" }, async ({ page }) => {
   await without(page, "palette", true); const was = await pageText(page), caret = await lineAt(page);
   await page.keyboard.press(`${mod}+k`); await expect(page.getByText("That didn’t open")).toHaveCount(1); await expect.poll(() => lineAt(page)).toBe(caret);
   expect(await pageText(page)).toBe(was); await page.keyboard.press(`${mod}+f`); await expect(page.getByRole("textbox", { name: "Find on this page" })).toBeVisible(); // keys answer
-  await page.keyboard.press("Escape"); await page.unroute(/palette/);
+  await page.keyboard.press("Escape"); await page.unrouteAll();
 });
 for (const [name, chunk, keys, open] of [["the shortcuts", "keys-dialog", "/", "Keyboard shortcuts"], ["Plan for", "plan-for", "Shift+t", "Plan for"], ["the pages sheet", "sheets", "", "Pages"]] as const)
-  for (const fail of [false, true]) test(`${name}: typing ${fail ? "when it can't be fetched" : "before it's here"} never reaches the page`, async ({ page }) => {
+  for (const fail of [false, true]) test(`${name}: typing ${fail ? "when it can't be fetched" : "before it's here"} never reaches the page`, { tag: "@held" }, async ({ page }) => {
     test.skip(chunk === "sheets" ? !isPhone(page) : isPhone(page));
     const letGo = await without(page, chunk, fail);
     if (chunk === "plan-for") { await page.evaluate(() => { location.hash = "#/p/" + (window as unknown as { standin: { state: { docs: { id: string; name: string }[] } } }).standin.state.docs.find((d) => d.name === "Launch")!.id; }); await expect(title(page)).toHaveValue("Launch"); await page.getByText("One page pitch").click(); }
@@ -299,6 +302,38 @@ for (const [name, chunk, keys, open] of [["the shortcuts", "keys-dialog", "/", "
     await page.keyboard.press("Escape"); await expect(it).toHaveCount(0); if (keys) await expect.poll(() => lineAt(page)).toBe(caret);
   });
 
+for (const [name, keys, role] of [["⌘K", "k", "dialog"], ["the shortcuts", "/", "dialog"], ["Plan for", "Shift+t", "menu"]] as const) test(`${name} gives the caret back every time, however it's closed`, async ({ page }) => {
+  test.skip(isPhone(page) && keys !== "k");
+  if (keys === "Shift+t") { await toLaunch(page); await page.getByText("One page pitch").click(); } else await page.getByText("Read this page").first().click();
+  await page.keyboard.press("End"); const caret = await lineAt(page), it = page.getByRole(role), { height } = page.viewportSize()!; expect(caret).not.toBe("not in the page");
+  const ways = { Esc: () => page.keyboard.press("Escape"), outside: () => page.mouse.click(4, height - 4), ...(keys === "k" && { "the same keys": () => page.keyboard.press(`${mod}+k`) }) };
+  for (const [how, close] of Object.entries(ways)) for (const wait of [0, 60, 300]) await test.step(`${how}, after ${wait} ms`, async () => {
+    await page.keyboard.press(`${mod}+${keys}`); await expect(it).toBeVisible(); await page.waitForTimeout(wait); await close(); await expect(it).toHaveCount(0); await expect.poll(() => lineAt(page)).toBe(caret);
+  });
+  // Straight back in while it's still closing: the letters are its own, and the caret still comes back.
+  const was = await pageText(page);
+  for (let i = 0; i < 4; i++) { await page.keyboard.press(`${mod}+${keys}`); await expect(it).toBeVisible(); await page.keyboard.press("Escape"); await page.keyboard.press(`${mod}+${keys}`); await page.keyboard.type("x"); await page.waitForTimeout(250); expect(await pageText(page)).toBe(was); await expect(it).toBeVisible(); await page.keyboard.press("Escape"); await expect(it).toHaveCount(0); await expect.poll(() => lineAt(page)).toBe(caret); }
+  await page.keyboard.type("ok"); await expect.poll(() => pageText(page)).not.toBe(was);
+});
+test("the shortcuts, opened from ⌘K, give the caret back to the page", async ({ page }) => {
+  test.skip(isPhone(page)); await page.getByText("Read this page").first().click(); await page.keyboard.press("End"); const caret = await lineAt(page);
+  for (let i = 0; i < 3; i++) {
+    await page.keyboard.press(`${mod}+k`); await expect(page.getByRole("combobox")).toBeFocused(); await page.keyboard.type("keyboard short"); await page.keyboard.press("Enter");
+    const it = page.getByRole("dialog", { name: "Keyboard shortcuts" }); await expect(it).toBeVisible(); await page.waitForTimeout(250); await page.keyboard.press("Escape"); await expect(it).toHaveCount(0); await expect.poll(() => lineAt(page)).toBe(caret);
+  }
+});
+test("letters typed in the same moment as the keys that open something never reach the page", async ({ page }) => {
+  test.skip(isPhone(page)); await page.getByText("Read this page").first().click(); await page.keyboard.press("End"); const was = await pageText(page), caret = await lineAt(page);
+  for (const [key, role] of [["/", "dialog"], ["k", "dialog"]] as const) for (let i = 0; i < 3; i++) {
+    await page.evaluate(([key, mac]) => { // in one go, with no frame in between
+      const press = (k: string, mod = false) => document.activeElement!.dispatchEvent(new KeyboardEvent("keydown", { key: k, code: k === "/" ? "Slash" : `Key${k.toUpperCase()}`, metaKey: mod && mac, ctrlKey: mod && !mac, bubbles: true, cancelable: true }));
+      const typed: boolean[] = []; (window as unknown as { typed: boolean[] }).typed = typed; press(key, true);
+      return new Promise<void>((r) => queueMicrotask(() => { if (document.activeElement!.closest(".cm-editor")) typed.push(press("x")); r(); }));
+    }, [key, process.platform === "darwin"] as const);
+    expect(await page.evaluate(() => (window as unknown as { typed: boolean[] }).typed)).not.toContain(true); // true: nobody stopped it, so it would be typed
+    await expect(page.getByRole(role)).toBeVisible(); expect(await pageText(page)).toBe(was); await page.keyboard.press("Escape"); await expect(page.getByRole(role)).toHaveCount(0); await expect.poll(() => lineAt(page)).toBe(caret);
+  }
+});
 test("with the focus out of the page, letters don't go into it", async ({ page }) => {
   await page.getByText("Read this page").first().click(); await page.keyboard.press("End"); const was = await pageText(page), caret = await lineAt(page);
   await page.evaluate(() => (document.activeElement as HTMLElement).blur()); await page.keyboard.type("zq"); expect(await pageText(page)).toBe(was);

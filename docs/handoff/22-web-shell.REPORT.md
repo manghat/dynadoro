@@ -26,6 +26,7 @@ Everything around the page is built and works, on the real core, timer and edito
 - **⌘T** goes to the question first, then the running line, as PRODUCT.md says.
 - **⌘K** opens the palette unless words are selected or the caret is in a link; then the editor uses it.
 - **Menus, sheets and the palette load just after first paint.** Asked for earlier, they open when they arrive. Until then a small field or an empty layer has the keyboard, so nothing typed lands in the page; what's typed after ⌘K goes into the palette. If the code can't be fetched, focus goes back and a note says so.
+- **What had the keyboard gets it back every time something closes**, however it's closed. `Once` notes it as each thing opens, before the palette's own `autoFocus`. A dialog takes the keyboard a frame after it's drawn, so the page ignores letters until then.
 - **Letters go nowhere once focus leaves the page.** Safari writes at the selection even without focus, so the selection is dropped with the focus and the editor puts it back.
 - **A page you deleted** is stepped over by the top bar's arrows; the browser's own Back moves on to another page.
 - **Our own `cn`** (`packages/ui/src/lib/utils.ts`) replaces the package. It only knows the kinds of class that get overridden here. A new kind has to be added to `sets()`, or both classes stay and Tailwind's order decides.
@@ -35,11 +36,11 @@ Everything around the page is built and works, on the real core, timer and edito
 
 ## Tested
 - `bun run test`, `check-types` and `lint` pass. 10 unit tests: keys, addresses, the first page, merging classes.
-- `e2e/shell.spec.ts` passes in Chromium (desktop, phone, tablet) and WebKit (desktop, iPhone). It covers Start on a first visit, Back, Forward, reload, typed and dead addresses, scroll and caret coming back, zoom, renaming a line from its heading, delete and undo, theme, ending, answering "done?" from another page, the keyboard, sideways scroll and 44px targets on a phone, Reduce Motion on the pages sheet, dropped files, changes from another device, Back over open things and deleted pages, typing before or without a late chunk, and that a search is never in a request. The flick that closes a sheet is tested in Chromium only.
+- `e2e/shell.spec.ts` passes in Chromium (desktop, phone, tablet) and WebKit (desktop, iPhone), on the dev server and on the real build (`E2E_BUILD=1`), 149 passed on each. The service worker is off in it. It covers Start on a first visit, Back, Forward, reload, typed and dead addresses, scroll and caret coming back, zoom, renaming a line from its heading, delete and undo, theme, ending, answering "done?" from another page, the keyboard, sideways scroll and 44px targets on a phone, Reduce Motion on the pages sheet, dropped files, changes from another device, Back over open things and deleted pages, typing before or without a late chunk, the caret coming back after ⌘K, the shortcuts and Plan for are opened and closed again and again, and that a search is never in a request. The flick that closes a sheet is tested in Chromium only.
 - Contrast of every text colour on 8 backgrounds, both themes: lowest 4.56.
 - Screenshots at 390, 820 and 1440 wide, in dark and light, though not every surface in both.
 - The mini timer opens, shows the run and pauses it, in headless Chromium.
-- **First load: main chunk 261.6 KB of gzipped JS, 11.6 KB over the 250 KB budget;** 268.8 KB with the page's own small chunks. The platform isn't in it. Trial builds: loading the editor after first paint would make it 154.9 and 162.4; the finish animation, about 1 KB less.
+- **First load: main chunk 255.8 KB of gzipped JS, 5.8 KB over the 250 KB budget;** 263.1 KB with the page's own small chunks. The platform isn't in it. Trial builds, made when it was 261.6 and 268.8: loading the editor after first paint made it 154.9 and 162.4; the finish animation, about 1 KB less.
 - The new `cn` was run beside the old one through the shell's browser tests on all five setups, with no difference in any class.
 
 ## Not tested
