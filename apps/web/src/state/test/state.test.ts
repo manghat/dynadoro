@@ -168,7 +168,7 @@ test("an old session that turns up later comes over though another tab leads, an
     expect(a.lost.n).toBe(1); expect((await store.read())!.sync.state).toBe(session("t1"));
     // Signed out here; the old copy is still lying there, and stays there.
     await store.claim("c"); const s = (await store.read())!;
-    await store.write({ rev: s.head.rev, tab: "c", base: s.pack, pack: s.pack, sync: { state: JSON.stringify({ account: null, links: {} }), sent: null } });
+    await store.write({ rev: s.head.rev, tab: "c", base: s.pack, pack: s.pack, sync: { state: JSON.stringify({ account: null, links: {} }) } });
     old.set(OLD.state, old.get(OLD.state)!.replace("Email", "Mail"));
     expect((await moveIn(store, keys(old), migrate, "d")).stored!.sync.state).toBe(JSON.stringify({ account: null, links: {} }));
   }

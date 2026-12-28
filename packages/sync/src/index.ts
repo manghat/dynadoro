@@ -39,4 +39,4 @@ const from = <T>(file: unknown, name: string): T => {
 };
 export const Merge: MergeApi = from<MergeApi>(mergeFile, "DynaMerge");
 export const Sync: SyncApi = from<SyncApi>(clientFile, "DynaSync");
-export { createWire, type Wire, type WireStorage } from "./wire";
+export { createWire } from "./wire";

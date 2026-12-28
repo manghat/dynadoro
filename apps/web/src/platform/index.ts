@@ -59,7 +59,7 @@ export async function createPlatform(): Promise<Platform & { inside: Inside; sto
       // A first visit. Written before anything else, so two tabs opened together share one first page.
       const first = pack(firstVisit(), 0);
       await store.claim(tabId);
-      await store.write({ rev: 0, tab: tabId, base: null, pack: first, sync: { state: null, sent: null } });
+      await store.write({ rev: 0, tab: tabId, base: null, pack: first, sync: { state: null } });
       stored = await store.read();
     }
   } catch (e) {

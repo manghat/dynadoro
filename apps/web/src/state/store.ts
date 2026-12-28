@@ -4,7 +4,7 @@
 import type { Pack } from "./pack";
 
 export interface Head { rev: number; /** The tab that keeps the clock and syncs. Only it may write sync state. */ leader: string | null; /** When it was given the lead. */ at?: number }
-export interface SyncState { state: string | null; sent: string | null }
+export interface SyncState { state: string | null }
 export interface Stored { head: Head; pack: Pack; sync: SyncState }
 export interface Write { rev: number; tab: string; base: Pack | null; pack: Pack; sync: SyncState | null; also?: Record<string, unknown>; /** Take the lead with this write, and undo all of it if it doesn't read back the same. */ moving?: boolean }
 export type Wrote = { ok: true; rev: number; led: boolean } | { ok: false };
@@ -59,9 +59,9 @@ export async function openStore(name = "dynadoro", idb: IDBFactory = indexedDB):
 
   return {
     read: () => tx("readonly", async (pages, kv) => {
-      const [head, rest, state, sent, ids, all] = await Promise.all([wait(kv.get("head")), wait(kv.get("rest")), wait(kv.get("sync")), wait(kv.get("sent")), wait(pages.getAllKeys()), wait(pages.getAll())]);
+      const [head, rest, state, ids, all] = await Promise.all([wait(kv.get("head")), wait(kv.get("rest")), wait(kv.get("sync")), wait(pages.getAllKeys()), wait(pages.getAll())]);
       if (!head || typeof rest !== "string") return null;
-      return { head: head as Head, pack: { rest, pages: Object.fromEntries(ids.map((id, i) => [String(id), all[i] as string])) }, sync: { state: (state as string) ?? null, sent: (sent as string) ?? null } };
+      return { head: head as Head, pack: { rest, pages: Object.fromEntries(ids.map((id, i) => [String(id), all[i] as string])) }, sync: { state: (state as string) ?? null } };
     }),
     write: (w) => tx<Wrote>("readwrite", async (pages, kv) => {
       const head = ((await wait(kv.get("head"))) as Head | undefined) ?? { rev: 0, leader: null };
@@ -71,7 +71,7 @@ export async function openStore(name = "dynadoro", idb: IDBFactory = indexedDB):
       for (const [id, s] of Object.entries(w.pack.pages)) if (w.base?.pages[id] !== s) pages.put(s, id);
       for (const id of Object.keys(w.base?.pages ?? {})) if (!(id in w.pack.pages)) pages.delete(id);
       if (w.base?.rest !== w.pack.rest) kv.put(w.pack.rest, "rest");
-      if (w.sync && led) { kv.put(w.sync.state, "sync"); kv.put(w.sync.sent, "sent"); }
+      if (w.sync && led) kv.put(w.sync.state, "sync");
       for (const [k, v] of Object.entries(w.also ?? {})) kv.put(v, k);
       kv.put({ ...head, rev } satisfies Head, "head");
       if (w.moving) {
@@ -102,7 +102,7 @@ export function memoryStore(): Store {
       if ((now?.head.rev ?? 0) !== w.rev) return { ok: false };
       if (w.moving) { leader = w.tab; since = Date.now(); }
       const led = leader === w.tab, rev = w.rev + 1;
-      now = { head: { rev, leader }, pack: structuredClone(w.pack), sync: w.sync && led ? { ...w.sync } : (now?.sync ?? { state: null, sent: null }) };
+      now = { head: { rev, leader }, pack: structuredClone(w.pack), sync: w.sync && led ? { ...w.sync } : (now?.sync ?? { state: null }) };
       for (const [k, v] of Object.entries(w.also ?? {})) kv.set(k, v);
       return { ok: true, rev, led };
     },

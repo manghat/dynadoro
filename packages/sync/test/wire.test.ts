@@ -1,28 +1,44 @@
 // A write that landed while its answer was lost, against the real server.
-import { afterAll, beforeAll, describe, expect, test } from "vitest";
-import { createWire, Sync, type SyncHost, type Wire } from "../src/index";
+import { afterEach, beforeEach, describe, expect, test } from "vitest";
+import { createWire, Sync, type SyncHost } from "../src/index";
 import { startServer, type TestServer } from "./server";
 
 let server: TestServer;
 
 type Page = { kind: string; name: string; text: string };
-function device(pages: Record<string, Page>, wired = true) {
-  const d = { docs: pages, lose: false as boolean | string, down: "", wire: null as Wire | null, hang: "", letGo: () => {}, ready: 0, disk: { state: null as string | null, sent: null as string | null, changed() {}, flush: async () => {} } };
+/** Which writes lose their answer: all, or those to addresses with this in them. "cut" loses it half way through the body. */
+type Lose = boolean | string;
+function device(pages: Record<string, Page>, flushes = true) {
+  const d = {
+    docs: pages, lose: false as Lose, cut: false, down: "", hang: "", letGo: () => {},
+    /** The next write lands and this tab never hears of anything again. */ kill: null as (() => void) | null,
+    state: null as string | null, disk: { state: null as string | null, docs: structuredClone(pages) },
+  };
+  const save = () => { d.disk = { state: d.state, docs: structuredClone(d.docs) }; };
   const held: (() => void)[] = []; d.letGo = () => held.splice(0).forEach((f) => f());
-  const net = (async (u: string, o: RequestInit) => { if (d.hang && u.includes(d.hang)) await new Promise<void>((ok) => held.push(ok)); if (d.down && u.includes(d.down)) throw new TypeError("no connection"); const r = await fetch(u, o); if (o.method === "PUT" && (d.lose === true || (d.lose && u.includes(d.lose)))) throw new TypeError("connection lost"); return r; }) as typeof fetch;
+  const net = (async (u: string, o: RequestInit) => {
+    if (d.hang && u.includes(d.hang)) await new Promise<void>((ok) => held.push(ok));
+    if (d.down && u.includes(d.down)) throw new TypeError("no connection");
+    const r = await fetch(u, o); if (o.method !== "PUT") return r;
+    if (d.kill) { d.kill(); d.kill = null; return new Promise(() => {}); }
+    if (d.lose !== true && !(d.lose && u.includes(d.lose))) return r;
+    if (!d.cut) throw new TypeError("connection lost");
+    return new Response(new ReadableStream({ start(c) { c.enqueue(new TextEncoder().encode("{")); c.error(new TypeError("connection lost")); } }), { status: r.status });
+  }) as typeof fetch;
   const host: SyncHost = {
     pages: () => structuredClone(d.docs) as never, order: () => Object.keys(d.docs), extras: () => ({ settings: {}, wins: { day: "", n: 0 }, pomoStreak: 0, run: null }),
     apply: (v) => { d.docs = structuredClone(v.pages) as never; }, page: (id) => (d.docs[id] ? { ...d.docs[id] } : null), applyPage: (id, p) => { Object.assign(d.docs[id]!, p); },
     addPage: (p) => { d.docs.got = p as never; return "got"; }, untouched: () => false, busy: () => false, backup() {}, changed() {}, note() {},
   };
-  // A new client each time: what a killed tab comes back with is only what's on disk.
-  const start = () => {
-    const wire = createWire({ disk: d.disk, fetch: net, allowed: () => true, ready: () => { d.ready++; } }); d.wire = wire;
-    const client = Sync.createSync({ host, server: server.url, storage: wire.storage, fetch: wired ? wire.fetch : net });
-    return { client, async round() { if (wired && (await wire.settle())) client.reload(); await client.sync(); } };
+  /** A new tab. After one that closed in peace everything is saved; after a killed one there's only what it had flushed. */
+  const start = (killed = false) => {
+    if (killed) { d.state = d.disk.state; d.docs = structuredClone(d.disk.docs); } else save();
+    const client = Sync.createSync({ host, server: server.url, storage: { get: () => d.state, set: (s) => { d.state = s; } }, fetch: createWire({ fetch: net, allowed: () => true, flush: async () => { if (flushes) save(); } }) });
+    return { client, round: () => client.sync() };
   };
   return Object.assign(d, { start });
 }
+const noted = (d: ReturnType<typeof device>) => Object.keys((JSON.parse(d.state!) as { sent: object }).sent).length;
 async function signIn(c: ReturnType<ReturnType<typeof device>["start"]>["client"]) {
   let at = await c.signInUrl("web");
   for (let i = 0; i < 3 && !at.includes("#auth="); i++) at = (await fetch(at, { redirect: "manual" })).headers.get("location")!;
@@ -31,28 +47,50 @@ async function signIn(c: ReturnType<ReturnType<typeof device>["start"]>["client"
 const text = (t: string): Page => ({ kind: "plan", name: "Today", text: t });
 
 describe.each([["files", false], ["redis", true]] as const)("on %s", (_name, redis) => {
-beforeAll(async () => { server = await startServer({ redis }); });
-afterAll(() => server.close());
+// A new server for each: signing in has a limit per minute.
+beforeEach(async () => { server = await startServer({ redis }); });
+afterEach(() => server.close());
 
+// What was there, what landed without its answer, and what it was changed to since.
 const LANDED: [string, string, string, string][] = [
-  ["more typed on the line", "Write - 20\nEmail", "Write - 20\nEmail the whole team about it", "Write - 20\nEmail the whole team about it"], // the client joins these by itself
-  ["the line deleted", "Write - 20\nEmail", "Write - 20", "Write - 20\nEmail"],
-  ["its number changed", "Write - 20\nEmail - 10", "Write - 20\nEmail - 25", "Write - 20\nEmail - 25\nEmail - 10"],
+  ["the line deleted", "Write - 20", "Write - 20\nEmail", "Write - 20"],
+  ["the line shortened", "Write - 20", "Write - 20\nEmail the whole team about it", "Write - 20\nEmail"],
+  ["its number changed", "Write - 20", "Write - 20\nEmail - 10", "Write - 20\nEmail - 25"],
+  ["the line reworded", "Write - 20", "Write - 20\nEmail - 10", "Write - 20\nCall Sam - 10"],
+  ["a typo fixed at its start", "Write - 20", "Write - 20\nRmail - 10", "Write - 20\nEmail - 10"],
+  ["an older line reworded twice", "Write - 20\nRead - 5", "Write - 20\nSkim notes - 5", "Write - 20\nStudy maps - 5"],
+  ["more typed on the line", "Write - 20", "Write - 20\nEmail", "Write - 20\nEmail the whole team about it"],
 ];
-for (const [what, landed, now, alone] of LANDED) for (const wired of [false, true]) test(`account: a write landed, its answer didn't, then ${what}${wired ? "" : " (the shipped client alone)"}`, async () => {
-  server.who.sub = `lost-${what}-${wired}`;
-  const a = device({ p: text("Write - 20") }, wired), first = a.start(); await signIn(first.client);
-  a.docs.p!.text = landed; a.lose = true; await first.round(); a.lose = false; a.docs.p!.text = now;
-  await a.start().round(); expect(a.docs.p!.text).toBe(wired ? now : alone);
+/** "p" agreed on, by an account or a live link, and what someone else there ends up with. */
+async function agreed(via: string, sub: string, text0: string, flushes = true) {
+  server.who.sub = sub;
+  const a = device({ p: text(text0) }, flushes), first = a.start(); let code = "";
+  if (via === "account") await signIn(first.client); else code = (await first.client.share("p")).split("#p=")[1]!;
+  return { a, first, async theirs() {
+    const b = device({}), bc = b.start(); if (code) { await bc.client.join(code); return b.docs.got!.text; }
+    await signIn(bc.client); await bc.client.enterKey(first.client.recoveryKey()); return b.docs.p!.text;
+  } };
+}
+for (const via of ["account", "live link"]) for (const [what, was, landed, now] of LANDED) for (const cut of [false, true]) test(`${via}: a write landed, its answer ${cut ? "was cut off half way" : "didn't come"}, then ${what}`, async () => {
+  const { a, first, theirs } = await agreed(via, `lost-${what}-${cut}`, was);
+  a.docs.p!.text = landed; a.lose = true; a.cut = cut; await first.round(); expect(first.client.status().error).toBe("offline"); a.lose = false; a.docs.p!.text = now;
+  const again = a.start(); await again.round(); await again.round(); expect(a.docs.p!.text).toBe(now); expect(await theirs()).toBe(now); expect(noted(a)).toBe(0);
 });
-test("live link: the same", async () => {
-  const a = device({ p: text("Write - 20") }), first = a.start(), code = (await first.client.share("p")).split("#p=")[1]!;
-  a.docs.p!.text += "\nEmail"; a.lose = true; await first.round(); a.lose = false;
-  a.docs.p!.text = "Write - 20\nEmail the whole team about it";
-  await a.start().round();
-  const b = device({}); await b.start().client.join(code);
-  expect(b.docs.got!.text).toBe("Write - 20\nEmail the whole team about it"); expect(a.docs.p!.text).toBe(b.docs.got!.text);
-});
+/** The tab is gone the moment its write has left. A new one opens from disk, and someone types before its first round. */
+async function killed(via: string, sub: string, [, was, landed, now]: [string, string, string, string], flushes: boolean) {
+  const { a, first, theirs } = await agreed(via, sub, was, flushes); a.start();
+  a.docs.p!.text = landed; await new Promise<void>((ok) => { a.kill = ok; void first.round(); });
+  const again = a.start(true), kept = a.docs.p!.text; a.docs.p!.text = now;
+  await again.round(); await again.round(); return { kept, here: a.docs.p!.text, there: await theirs() };
+}
+for (const via of ["account", "live link"]) {
+  for (const edit of LANDED) test(`${via}: the tab is killed as its write leaves; in the next one, ${edit[0]} before the first round`, async () => {
+    expect(await killed(via, `killed-${edit[0]}`, edit, true)).toEqual({ kept: edit[2], here: edit[3], there: edit[3] });
+  });
+  test(`${via}: without saving first, a killed tab's words come back beside the newer ones`, async () => {
+    expect((await killed(via, "killed-unsaved", LANDED[2]!, false)).here).not.toBe(LANDED[2]![3]);
+  });
+}
 test("a noted write someone else has built on, or that never landed, changes nothing", async () => {
   server.who.sub = "built-on";
   const a = device({ p: text("one") }), first = a.start(); await signIn(first.client);
@@ -60,7 +98,7 @@ test("a noted write someone else has built on, or that never landed, changes not
   a.docs.p!.text = "one\ntwo"; a.lose = true; await first.round(); a.lose = false;
   await bc.round(); b.docs.p!.text += "\nfrom b"; await bc.round();
   const again = a.start(); await again.round();
-  expect(a.docs.p!.text).toBe("one\ntwo\nfrom b"); expect(a.disk.sent).toBeNull();
+  expect(a.docs.p!.text).toBe("one\ntwo\nfrom b"); expect(noted(a)).toBe(0);
 });
 /** Signed in, with "p" on a live link and "q" only in the account; both agreed on. */
 async function both(sub: string) {
@@ -78,11 +116,11 @@ async function elsewhere(code: string, key: string) {
 for (const lost of ["/api/vault", "/api/rooms/"]) test(`one round writes the link and the account, and only the answer from ${lost} is lost`, async () => {
   const { a, first, code, key } = await both(`mixed-${lost}`);
   add(a, "p", "Email"); add(a, "q", "Call"); a.lose = lost; await first.round(); a.lose = false;
-  expect(a.disk.sent).toContain(lost); expect(a.disk.sent).not.toContain(lost === "/api/vault" ? "/api/rooms/" : "/api/vault");
+  expect(noted(a)).toBe(1);
   add(a, "p", "Email the whole team about it"); add(a, "q", "Call the bank about the card");
   const again = a.start(); await again.round(); await again.round();
   const p = "Write - 20\nEmail the whole team about it", q = "Plan - 20\nCall the bank about the card";
-  expect({ p: a.docs.p!.text, q: a.docs.q!.text }).toEqual({ p, q }); expect(a.disk.sent).toBeNull(); expect(await elsewhere(code, key)).toEqual({ p, q, link: p });
+  expect({ p: a.docs.p!.text, q: a.docs.q!.text }).toEqual({ p, q }); expect(noted(a)).toBe(0); expect(await elsewhere(code, key)).toEqual({ p, q, link: p });
 });
 test("both answers lost: each is settled on its own", async () => {
   const { a, first, code, key } = await both("both-lost");
@@ -96,37 +134,23 @@ for (const down of ["/api/rooms/", "/api/vault"]) test(`${down} stays down with 
   add(a, dead, "Email"); a.lose = down; await first.round(); a.lose = false; a.down = down;
   add(a, dead, "Email the whole team about it"); add(a, up, "One");
   const again = a.start(); await again.round(); add(a, up, "One and more"); await again.round();
-  expect(a.disk.sent).toContain(down); expect(again.client.status().error).toBe("offline");
+  expect(noted(a)).toBe(1); expect(again.client.status().error).toBe("offline");
   if (up === "q") { const b = device({}), bc = b.start(); await signIn(bc.client); await bc.client.enterKey(key); expect(b.docs.q!.text).toContain("One and more"); }
   else { const c = device({}); await c.start().client.join(code); expect(c.docs.got!.text).toContain("One and more"); }
   a.down = ""; await again.round(); await again.round(); const all = await elsewhere(code, key);
-  expect(all[dead].split("\n").slice(1)).toEqual(["Email the whole team about it"]); expect(all[up].split("\n").slice(1)).toEqual(["One and more"]); expect(all.link).toBe(all.p); expect(a.disk.sent).toBeNull();
-});
-test("an address that couldn't be settled isn't read or written in that round, even if it's back a moment later", async () => {
-  const { a, first } = await both("back"); add(a, "q", "Call"); a.lose = "/api/vault"; await first.round(); a.lose = false;
-  add(a, "q", "Call the bank about the card"); const again = a.start();
-  a.down = "/api/vault"; await a.wire!.settle(); a.down = ""; await again.client.sync();
-  expect(a.docs.q!.text).toBe("Plan - 20\nCall the bank about the card"); await again.round(); expect(a.docs.q!.text).toBe("Plan - 20\nCall the bank about the card"); expect(a.disk.sent).toBeNull();
-});
-test("a note in the old single form still counts", async () => {
-  const { a, first } = await both("old-note"); add(a, "q", "Call"); a.lose = "/api/vault"; await first.round(); a.lose = false;
-  const n = JSON.parse(a.disk.sent!) as Record<string, string>, [url, data] = n.url ? [n.url, n.data] : Object.entries(n)[0]!; a.disk.sent = JSON.stringify({ url, data });
-  add(a, "q", "Call the bank about the card"); await a.start().round(); expect(a.docs.q!.text).toBe("Plan - 20\nCall the bank about the card"); expect(a.disk.sent).toBeNull();
+  expect(all[dead].split("\n").slice(1)).toEqual(["Email the whole team about it"]); expect(all[up].split("\n").slice(1)).toEqual(["One and more"]); expect(all.link).toBe(all.p); expect(noted(a)).toBe(0);
 });
 test("a note from before signing out doesn't stop someone unlocking", async () => {
   const { a, first, key } = await both("unlock"); add(a, "q", "Call"); a.lose = "/api/vault"; await first.round(); a.lose = false;
-  const st = JSON.parse(a.disk.state!); st.account.key = null; a.disk.state = JSON.stringify(st);
+  const st = JSON.parse(a.state!); st.account.key = null; a.state = JSON.stringify(st);
   expect(await a.start().client.enterKey(key)).toBe(true);
 });
-for (const hang of ["/api/rooms/", "/api/vault"]) test(`${hang} hangs after an unanswered write: the other's words go out without waiting for it, and its answer is used when it comes`, async () => {
+for (const hang of ["/api/rooms/", "/api/vault"]) test(`${hang} hangs after an unanswered write: once it answers, both are right`, async () => {
   const { a, first, code, key } = await both(`hang-${hang}`), dead = hang === "/api/vault" ? "q" : "p", up = dead === "p" ? "q" : "p";
   add(a, dead, "Email"); a.lose = hang; await first.round(); a.lose = false; add(a, dead, "Call Sam instead"); add(a, up, "One");
-  a.hang = hang; const again = a.start(); let t = Date.now(); await again.round(); expect(Date.now() - t).toBeLessThan(1600); // one second, once
-  add(a, up, "One and more"); t = Date.now(); await again.round(); expect(Date.now() - t).toBeLessThan(500);
-  if (up === "q") { const b = device({}), bc = b.start(); await signIn(bc.client); await bc.client.enterKey(key); expect(b.docs.q!.text).toContain("One and more"); }
-  else { const c = device({}); await c.start().client.join(code); expect(c.docs.got!.text).toContain("One and more"); }
-  a.hang = ""; a.letGo(); await expect.poll(() => a.ready).toBe(1); await again.round(); await again.round();
-  expect(a.docs[dead]!.text.split("\n").slice(1)).toEqual(["Call Sam instead"]); expect(a.disk.sent).toBeNull();
-  const all = await elsewhere(code, key); expect(all[dead].split("\n").slice(1)).toEqual(["Call Sam instead"]); expect(all.link).toBe(all.p);
+  a.hang = hang; const again = a.start(), going = again.round(); await new Promise((ok) => setTimeout(ok, 50));
+  add(a, up, "One and more"); a.hang = ""; a.letGo(); await going; await again.round(); await again.round();
+  const all = await elsewhere(code, key); expect(noted(a)).toBe(0);
+  expect(all[dead].split("\n").slice(1)).toEqual(["Call Sam instead"]); expect(all[up].split("\n").slice(1)).toEqual(["One and more"]); expect(all.link).toBe(all.p);
 });
 });

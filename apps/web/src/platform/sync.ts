@@ -126,15 +126,10 @@ export function createSyncControl(o: SyncParts): SyncControl {
     changed: () => show(),
     note: (text) => o.say(text, 7000),
   };
-  const wire = createWire({
-    disk: {
-      get state() { return keeper.sync.state; }, set state(s) { keeper.sync.state = s; },
-      get sent() { return keeper.sync.sent; }, set sent(s) { keeper.sync.sent = s; },
-      changed: () => keeper.changed(), flush: () => keeper.flush(),
-    },
-    fetch: o.fetch ?? ((u, i) => fetch(u, i)), allowed: () => tabs.leading(), ready: () => void round(),
+  const client = Sync.createSync({
+    host, server: origin, storage: { get: () => keeper.sync.state, set(s) { keeper.sync.state = s; keeper.changed(); } },
+    fetch: createWire({ fetch: o.fetch ?? ((u, i) => fetch(u, i)), allowed: () => tabs.leading(), flush: () => keeper.flush() }),
   });
-  const client = Sync.createSync({ host, server: origin, storage: wire.storage, fetch: wire.fetch });
 
   const look = (): SyncView => {
     const account = client.account(), st = client.status();
@@ -155,7 +150,6 @@ export function createSyncControl(o: SyncParts): SyncControl {
       waitingRound = false; running = true;
       try {
         trouble = "";
-        if (await wire.settle()) client.reload();
         await client.sync();
         ours();
       } catch { trouble = "offline"; }

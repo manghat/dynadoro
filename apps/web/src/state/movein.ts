@@ -29,7 +29,7 @@ export async function moveIn(store: Store, old: Keys | null, migrate: Migrate, t
     if (moved?.state === raw && !bring) return nothing;
     const theirs = packed(saved, migrate);
     const next = here ? mergePacks(moved ? packed(parse(moved.state), migrate) : null, here.pack, theirs) : theirs;
-    const keep: SyncState = bring || !here ? { state: parse(sync) ? sync : null, sent: null } : here.sync;
+    const keep: SyncState = bring || !here ? { state: parse(sync) ? sync : null } : here.sync;
     // `moving` takes the lead, since only the leader writes sync state; whoever led finds out and reads it again.
     const wrote = await store.write({ rev: here?.head.rev ?? 0, tab, base: here?.pack ?? null, pack: next, sync: bring || !here ? keep : null, moving: bring || !here, also: { moved: { state: raw, sync, at: Date.now() } satisfies Moved } });
     if (wrote.ok) return { stored: { head: { rev: wrote.rev, leader: wrote.led ? tab : (here?.head.leader ?? null) }, pack: next, sync: keep }, from: "old" };

@@ -3,7 +3,7 @@
 import type { AppState, Core } from "@dynadoro/core";
 import { live, type Live } from "./live";
 import { mergePacks, pack, restore, runAtOf, samePack, unpack, unsaved, type Pack, type Unsaved } from "./pack";
-import type { Store, Stored } from "./store";
+import type { Store, Stored, SyncState } from "./store";
 
 /** "memory": this browser isn't keeping anything. "full": the last save didn't fit; still trying. */
 export type StorageHealth = "ok" | "memory" | "full" | "failing";
@@ -11,8 +11,8 @@ const SAVE_MS = 150, RETRY_MS = 5000, LEFT = "dynadoro.unsaved.";
 
 export interface Keeper {
   readonly health: Live<StorageHealth>;
-  /** The sync client's strings. Setting one and calling `changed()` saves it with the pages. */
-  readonly sync: { state: string | null; sent: string | null };
+  /** The sync client's own state, one string. Setting it and calling `changed()` saves it with the pages. */
+  readonly sync: SyncState;
   changed(): void;
   /** Everything up to now is on disk (or this throws). */
   flush(): Promise<void>;
@@ -35,7 +35,7 @@ export function createKeeper(o: {
   // `seen` is what the disk held when this tab last read or wrote it: the common ground for merging.
   let seen: Pack | null = o.stored?.pack ?? null, rev = o.stored?.head.rev ?? 0, runAt = seen ? runAtOf(seen) : 0;
   let timer: ReturnType<typeof setTimeout> | undefined, busy: Promise<void> | null = null, dirty = false, syncDirty = false, closed = false, left: Pack | null = null;
-  const sync = { state: o.stored?.sync.state ?? null, sent: o.stored?.sync.sent ?? null };
+  const sync: SyncState = { state: o.stored?.sync.state ?? null };
   const runFns = new Set<() => void>();
   const mark = (s: AppState) => (s.run ? JSON.stringify({ ...s.run, toast: null }) : "");
   let run = mark(core.state);
@@ -118,7 +118,7 @@ export function createKeeper(o: {
     refresh: (withSync) => (busy = (busy ?? Promise.resolve()).catch(() => {}).then(async () => {
       const s = await store.read(); if (!s) return;
       if (s.head.rev > rev) take(s);
-      if (withSync) { sync.state = s.sync.state; sync.sent = s.sync.sent; syncDirty = false; }
+      if (withSync) { sync.state = s.sync.state; syncDirty = false; }
       if (dirty) schedule(SAVE_MS);
     })),
     leaving() {
