@@ -16,6 +16,8 @@ const phone = { width: 390, height: 844 };
 
 export default defineConfig({
   testDir: "e2e",
+  // These open bare pages (e2e/editor/, e2e/platform.html) that only the dev server has.
+  testIgnore: process.env.E2E_BUILD ? ["editor-*.spec.ts", "platform.spec.ts"] : [],
   outputDir: "node_modules/.e2e",
   workers: 1,
   fullyParallel: false,
