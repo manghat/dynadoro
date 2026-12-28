@@ -2,13 +2,15 @@
 // that reached the server while its answer didn't reach us (the tab was killed, the train went into a tunnel). The
 // client would then merge against what was agreed before that write, take its own lines for someone else's, and an edit
 // made to one of them since would come back twice. So the write is noted before it's sent; if the server turns out to
-// hold exactly those bytes, they are what both sides last agreed on.
+// hold exactly those bytes, they are what both sides last agreed on. There's a note per address (the account, and each live
+// link), since one can answer while another doesn't. Until an address's note is settled, nothing is read or merged there:
+// that would be the doubling this is here to stop.
 import { Sync } from "./index";
 
-/** A write that was sent and not yet answered. `data` is sealed with a random nonce, so equal bytes mean the same write. */
-interface Sent { url: string; data: string }
+/** Writes sent and not yet answered: address → data. It's sealed with a random nonce, so equal bytes mean the same write. */
+type Notes = Record<string, string>;
 export interface WireStorage {
-  /** The client's own state (one JSON string), and the note above. Both are saved with the pages, in one transaction. */
+  /** The client's own state (one JSON string), and the notes above. Both are saved with the pages, in one transaction. */
   state: string | null; sent: string | null;
   /** Something above changed: save soon. */
   changed(): void;
@@ -18,15 +20,29 @@ export interface WireStorage {
 export interface Wire {
   storage: { get(): string | null; set(s: string): void };
   fetch: typeof fetch;
-  /** Call before each round. True if the client has to `reload()`. Throws when the server can't be reached. */
+  /** Call before each round. True if the client has to `reload()`. A server that can't be reached keeps its note, and only
+   *  its own addresses wait. */
   settle(): Promise<boolean>;
 }
 const TIMEOUT = 25_000;
-const PUT = /\/api\/(vault|rooms\/([\w-]+))$/;
+const KEPT = /\/api\/(vault|rooms\/[\w-]+)$/;
+function readNotes(sent: string | null): Notes {
+  try {
+    const n = JSON.parse(sent ?? "{}") as Notes;
+    return typeof n.url === "string" && typeof n.data === "string" ? { [n.url]: n.data } : n; // one note, as it was first saved
+  } catch { return {}; }
+}
+/** What an address's writes are sealed with, and the page if it's a live link. Null: signed out, locked, or the link is gone. */
+function ownerOf(st: State, url: string): { key: string; page?: string } | null {
+  const a = st.account; if (a && url === `${a.server}/api/vault`) return a.key ? { key: a.key } : null;
+  const page = Object.keys(st.links ?? {}).find((id) => url === `${st.links![id]!.s}/api/rooms/${st.links![id]!.r}`);
+  return page ? { key: st.links![page]!.k, page } : null;
+}
 
 export function createWire(o: { disk: WireStorage; fetch: typeof fetch; /** False once another tab has taken over. */ allowed(): boolean }): Wire {
-  const { disk } = o;
-  let answered = false;
+  const { disk } = o, answered = new Set<string>();
+  const state = (): State => { try { return JSON.parse(disk.state ?? "{}") as State; } catch { return {}; } };
+  const keep = (n: Notes) => { disk.sent = Object.keys(n).length ? JSON.stringify(n) : null; };
   const send = async (url: string, init: RequestInit = {}) => {
     if (!o.allowed()) throw new TypeError("another tab is syncing");
     const res = await o.fetch(url, { ...init, signal: AbortSignal.timeout(TIMEOUT) });
@@ -35,50 +51,63 @@ export function createWire(o: { disk: WireStorage; fetch: typeof fetch; /** Fals
     if (!o.allowed()) throw new TypeError("another tab is syncing");
     return new Response(res.status === 204 ? null : body, { status: res.status, headers: res.headers });
   };
+  /** What this address and this device last agreed on, "stale" if the note says nothing any more, null if it can't be known yet. */
+  async function ask(url: string, data: string, st: State): Promise<{ base: unknown; version: number } | "stale" | null> {
+    const owner = ownerOf(st, url); if (!owner) return "stale";
+    try {
+      const res = await send(`${url}?v=0`, { cache: "no-store", headers: owner.page ? {} : { authorization: `Bearer ${st.account!.token}` } });
+      // Signed out, link ended: the client finds that out for itself in a moment.
+      if (!res.ok) return res.status >= 500 || res.status === 429 ? null : "stale";
+      const got = (await res.json()) as { version: number; data?: string };
+      return got.data === data ? { base: await Sync.open(owner.key, got.data), version: got.version } : "stale";
+    } catch { return null; }
+  }
   return {
     storage: {
       get: () => disk.state,
       set(s) {
         disk.state = s;
-        // The client writes down the new agreement right after the answer, so the note goes in the same transaction.
-        if (answered) { disk.sent = null; answered = false; }
+        // The client writes down the new agreement right after the answer, so its note goes in the same transaction.
+        if (answered.size) { const n = readNotes(disk.sent); for (const url of answered) delete n[url]; answered.clear(); keep(n); }
         disk.changed();
       },
     },
     fetch: (async (input: string, init: RequestInit = {}) => {
-      if (init.method !== "PUT" || !PUT.test(input)) return send(input, init);
+      const url = input.split("?")[0]!, method = init.method ?? "GET";
+      if (!KEPT.test(url) || (method !== "GET" && method !== "PUT")) return send(input, init);
+      if (!answered.has(url) && readNotes(disk.sent)[url] !== undefined && ownerOf(state(), url)) throw new TypeError("an earlier write there isn't settled");
+      if (method === "GET") return send(input, init);
       const { data } = JSON.parse(String(init.body)) as { data: string };
-      disk.sent = JSON.stringify({ url: input, data } satisfies Sent); answered = false;
+      answered.delete(url); keep({ ...readNotes(disk.sent), [url]: data });
       disk.changed();
       await disk.flush().catch(() => {}); // a full disk is no reason to stop sending
       const res = await send(input, init);
-      answered = true;
+      // Something on the way may give up on a write the server did take: not an answer.
+      if (res.status < 500) answered.add(url);
       return res;
     }) as typeof fetch,
     async settle() {
-      if (!disk.sent || answered) return false;
-      const forget = () => { disk.sent = null; disk.changed(); return false; };
-      let sent: Sent, st: State;
-      try { sent = JSON.parse(disk.sent) as Sent; st = JSON.parse(disk.state ?? "") as State; } catch { return forget(); }
-      const m = PUT.exec(sent.url); if (!m) return forget();
-      const page = m[2] ? Object.keys(st.links ?? {}).find((id) => st.links?.[id]?.r === m[2]) : undefined;
-      const link = page ? st.links?.[page] : undefined, key = m[2] ? link?.k : st.account?.key;
-      if (!key || (!m[2] && sent.url !== `${st.account?.server}/api/vault`)) return forget();
-      const res = await send(`${sent.url}?v=0`, { cache: "no-store", headers: m[2] ? {} : { authorization: `Bearer ${st.account?.token}` } });
-      // Signed out, link ended: the client finds that out for itself in a moment.
-      if (!res.ok) { if (res.status >= 500 || res.status === 429) throw new TypeError("the server is busy"); return forget(); }
-      const got = (await res.json()) as { version: number; data?: string };
-      if (got.data !== sent.data) return forget();
-      const agreed = await Sync.open(key, got.data);
-      if (page) (st.rooms ??= {})[page] = { base: agreed, version: got.version };
-      else { st.base = agreed; st.version = got.version; }
-      disk.state = JSON.stringify(st); disk.sent = null; disk.changed();
-      return true;
+      const open = Object.entries(readNotes(disk.sent)).filter(([url]) => !answered.has(url)); if (!open.length) return false;
+      const was = state(), said = await Promise.all(open.map(async ([url, data]) => ({ url, data, got: await ask(url, data, was) })));
+      if (!o.allowed()) return false; // another tab has it now
+      // Read again: the state may have changed while they were asked.
+      const n = readNotes(disk.sent), st = state(); let agreed = false, settled = false;
+      for (const { url, data, got } of said) {
+        if (!got || n[url] !== data) continue;
+        delete n[url]; settled = true;
+        const owner = got === "stale" ? null : ownerOf(st, url); if (!owner || got === "stale") continue;
+        if (owner.page) (st.rooms ??= {})[owner.page] = { base: got.base, version: got.version };
+        else { st.base = got.base; st.version = got.version; }
+        agreed = true;
+      }
+      if (agreed) disk.state = JSON.stringify(st);
+      if (settled) { keep(n); disk.changed(); }
+      return agreed;
     },
   };
 }
 interface State {
   account?: { server: string; token: string; key: string | null } | null; base?: unknown; version?: number;
-  links?: Record<string, { r: string; k: string }>; rooms?: Record<string, { base: unknown; version: number }>;
+  links?: Record<string, { s: string; r: string; k: string }>; rooms?: Record<string, { base: unknown; version: number }>;
   [more: string]: unknown;
 }
