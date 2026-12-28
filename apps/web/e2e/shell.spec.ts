@@ -475,7 +475,7 @@ test("going to the question puts its answers under the keys", async ({ page }) =
   await start(page).click(); await page.clock.runFor(1000); await page.clock.fastForward(121_000); await page.clock.runFor(1000);
   await toLaunch(page); await page.clock.runFor(500); await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
   await page.getByRole("group", { name: /^Read this page/ }).getByTitle("Go to the line").click(); await page.clock.runFor(800);
-  await expect(title(page)).toHaveValue("Today"); expect(await page.evaluate(() => !!document.activeElement?.closest(".ans") && document.activeElement.tagName)).toBe("BUTTON");
+  await expect(title(page)).toHaveValue("Today"); await expect(page.locator("[data-ask] .ask-b").first()).toBeFocused(); // beside the line, or under it on a tablet
 });
 test("up from the first row goes into a zoomed heading", async ({ page }) => {
   test.skip(isPhone(page), "keys belong to a desk");
