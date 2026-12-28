@@ -132,7 +132,7 @@ test.after(async () => { http.close(); google.close(); redis?.server.close(); aw
 
 function device(pages = {}) {
   const d = {
-    docs: structuredClone(pages), settings: { pomo: 25, theme: 'dark' }, run: null, notes: [], n: 0, net: true, samples: new Set(), saved: null,
+    docs: structuredClone(pages), settings: { pomo: 25, theme: 'dark' }, run: null, notes: [], n: 0, net: true, samples: new Set(), saved: null, lose: 0, // how many writes land without their answer getting here
   };
   const host = {
     pages: () => structuredClone(d.docs), order: () => Object.keys(d.docs),
@@ -143,7 +143,12 @@ function device(pages = {}) {
     addPage: (p) => { const id = `got${d.n++}${Math.random()}`; d.docs[id] = { ...p }; return id; },
     untouched: (id) => d.samples.has(id), busy: () => false, backup: () => {}, changed: () => {}, note: (t) => d.notes.push(t),
   };
-  d.sync = C.createSync({ host, server: base, storage: { get: () => d.saved, set: (s) => { d.saved = s; } }, fetch: (...a) => (d.net ? fetch(...a) : Promise.reject(new TypeError('offline'))) });
+  d.sync = C.createSync({ host, server: base, storage: { get: () => d.saved, set: (s) => { d.saved = s; } }, fetch: async (u, o) => {
+    if (!d.net) throw new TypeError('offline');
+    const res = await fetch(u, o);
+    if (d.lose && o.method === 'PUT' && res.ok) { d.lose--; throw new TypeError('the answer was lost'); }
+    return res;
+  } });
   return d;
 }
 const page = (text, name = 'Today') => ({ kind: 'plan', name, text });
@@ -459,3 +464,31 @@ test('writes on Redis: one trip and few commands', { skip: !onRedis }, async () 
   const room = JSON.parse(redis.data.get(`dyna-preview:rooms:${st.links.q.r}`).v);
   assert.deepEqual(Object.keys(room), ['data', 'version', 'owner', 'used']);
 });
+
+// ─── A write that lands while its answer is lost, then another edit ───
+const START = L('Write - 10', 'Read - 5');
+const TWICE = {
+  'a number changed twice': [L('Write - 15', 'Read - 5'), L('Write - 25', 'Read - 5')],
+  'a line added, then deleted': [L(START, 'Call Sam - 5'), START],
+  'a line reworded twice': [L('Write - 10', 'Skim notes - 5'), L('Write - 10', 'Study maps - 5')],
+};
+for (const via of ['live link', 'account']) for (const lost of [1, 2]) {
+  test(`${via}, ${lost === 1 ? 'an answer lost' : 'two answers lost'}: what you wrote last stays, and so does theirs`, async () => {
+    sub = `lost-${via}-${lost}`;
+    const a = device({ p: page(START) }), b = device(); let id = 'p';
+    if (via === 'account') { await signIn(a); const key = a.sync.recoveryKey(); await signIn(b); await b.sync.enterKey(key); }
+    else id = await b.sync.join((await a.sync.share('p')).split('#p=')[1]);
+    for (const [what, [first, second]] of Object.entries(TWICE)) {
+      a.docs.p.text = START; await a.sync.sync(); await b.sync.sync(); assert.equal(b.docs[id].text, START);
+      a.lose = lost;
+      for (const text of lost === 2 ? [L('Warm up - 5', START), first] : [first]) { a.docs.p.text = text; await a.sync.sync(); assert.equal(a.sync.status().error, 'offline', what); }
+      a.sync.reload(); // as another tab, or the app opened again, would find it
+      a.docs.p.text = second; await a.sync.sync(); await a.sync.sync();
+      assert.equal(a.docs.p.text, second, what);
+      await b.sync.sync(); assert.equal(b.docs[id].text, second, what);
+      b.docs[id].text += '\nfrom b'; await b.sync.sync(); await a.sync.sync();
+      assert.equal(a.docs.p.text, L(second, 'from b'), what);
+      assert.deepEqual(JSON.parse(a.saved).sent, {}, 'nothing left to remember');
+    }
+  });
+}

@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type ComponentType, type ReactNode } from "react";
+import { useEffect, useInsertionEffect, useLayoutEffect, useRef, useState, type ComponentType, type ReactNode } from "react";
 import { useShell, type Shell } from "./shell";
 
 /** Something fetched after the page is up. Not React's `lazy`: that holds a new thing back for 300 ms even when its code
@@ -8,6 +8,10 @@ export function later<P extends object = object>(load: () => Promise<ComponentTy
   return { get: () => C, fetch: () => (coming ??= load().then((c) => { C = c; return true; }, () => { coming = null; return false; })) };
 }
 const sorry = (s: Shell) => s.say("That didn’t open. Check your connection and try again", undefined, 5000);
+
+/** How many things have opened, and a give-back that the next one took over before it happened. */
+let opened = 0, owed: (() => void) | null = null;
+const closing = "[data-ending-style], [data-closed]";
 
 /** Drawn from the first time it's asked for, then kept so it can close as well as open. Until its code is here, `Gap`
  *  has the keyboard: what you type next must never land in the page. */
@@ -21,25 +25,40 @@ export function Once({ when, of, close, field }: { when: boolean; of: ReturnType
     if (!of.get()) void of.fetch().then((ok) => { if (!here) return; if (ok) came((n) => n + 1); else { close(); sorry(s); } });
     return () => { here = false; };
   }, [when, of, s]); // eslint-disable-line
-  // What had the keyboard gets it back. Whatever opened only knows about the gap, which is gone by now.
+  // What had the keyboard is noted each time, before anything that opens can take it: `autoFocus` runs ahead of layout
+  // effects. Opened out of something that's closing, it's what that one would have given back to.
+  useInsertionEffect(() => {
+    if (!when) return; opened++;
+    const el = document.activeElement as HTMLElement | null, page = !!s.ledger.current?.hasFocus();
+    from.current = !el || el === document.body || el.closest(closing) ? owed : () => { if (page) s.ledger.current?.focus(); else if (el.isConnected) el.focus({ preventScroll: true }); };
+    owed = null;
+    // A dialog takes the keyboard a frame after it's drawn, and one still closing may give it to the page first.
+    // What's typed in between isn't meant for the page.
+    const hush = (e: Event) => { if (s.ledger.current?.hasFocus() && !(e instanceof KeyboardEvent && (e.metaKey || e.ctrlKey || e.altKey || e.key === "Escape"))) { e.preventDefault(); e.stopPropagation(); } };
+    const stop = () => { clearTimeout(t); removeEventListener("keydown", hush, true); removeEventListener("beforeinput", hush, true); }, t = setTimeout(stop, 400);
+    addEventListener("keydown", hush, true); addEventListener("beforeinput", hush, true);
+    return stop;
+  }, [when, s]);
+  // And gets it back, unless something else has opened since. Whatever opened may only know about the gap, or itself.
   useEffect(() => {
-    const back = from.current, at = location.hash; if (when || !back) return; from.current = null;
-    let n = 0; const look = () => { if (location.hash !== at) return; const a = document.activeElement; if (!a || a === document.body) back(); else if (++n < 20 && a.closest("[data-ending-style], [data-closed]")) requestAnimationFrame(look); };
+    const back = from.current, at = location.hash, mine = opened; if (when || !back) return; from.current = null; owed = back;
+    let n = 0; const look = () => {
+      if (opened !== mine) return;
+      const a = document.activeElement;
+      if (location.hash === at && a?.closest(closing) && ++n < 20) return void requestAnimationFrame(look);
+      owed = null; if (location.hash === at && (!a || a === document.body)) back();
+    };
     requestAnimationFrame(() => requestAnimationFrame(look));
   }, [when]);
   return <>
-    {gap && when && <Gap field={field} here={!!C && !composing} close={close} compose={compose} gone={() => setGap(false)} from={from} />}
+    {gap && when && <Gap field={field} here={!!C && !composing} close={close} compose={compose} gone={() => setGap(false)} />}
     {C && (on || when) && !(gap && composing) ? <C /> : null}
   </>;
 }
 /** Between asking for something and its code arriving. The letters are kept for it (`early`); Esc or a press calls it off. */
-function Gap({ field, here, close, compose, gone, from }: { field?: string; here: boolean; close(): void; compose(on: boolean): void; gone(): void; from: { current: (() => void) | null } }) {
+function Gap({ field, here, close, compose, gone }: { field?: string; here: boolean; close(): void; compose(on: boolean): void; gone(): void }) {
   const s = useShell(), box = useRef<HTMLElement>(null), early = s.ui.use((u) => u.early);
-  useLayoutEffect(() => {
-    const el = document.activeElement as HTMLElement | null, page = !!s.ledger.current?.hasFocus();
-    from.current = () => { if (page) s.ledger.current?.focus(); else if (el?.isConnected) el.focus({ preventScroll: true }); };
-    s.ui.set({ early: "" }); box.current?.focus({ preventScroll: true });
-  }, [s, from]);
+  useLayoutEffect(() => { s.ui.set({ early: "" }); box.current?.focus({ preventScroll: true }); }, [s]);
   const keys = (e: React.KeyboardEvent) => {
     if (e.nativeEvent.isComposing) return;
     if (e.key === "Escape") { e.preventDefault(); close(); }

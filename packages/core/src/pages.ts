@@ -61,13 +61,13 @@ export function makePages(c: Base & Parse & Rollup & Outline & Clock & Links) {
     return pairs.map(([i, j]): [PLine, PLine] => [A[i]!, B[j]!]).filter(([o, n]) => o.type !== 'blank' && n.type !== 'blank' && o.key !== n.key && !newKeys.has(o.key) && !oldKeys.has(n.key));
   }
   // What the run remembers about a line it has been on: the time it took, the open "done?", and the ten more minutes
-  // it was given. The shipped app leaves these under the old name, which drops the question.
+  // it was given. Without this, renaming a line that's asking drops the question.
   function carryAsked(r: LiveRun, o: PLine, n: PLine) {
     if (r.log && !r.log.some((x) => x.key === n.key)) r.log.forEach((x) => { if (x.key === o.key) x.key = n.key; });
     if (r.ask?.key === o.key) { r.ask.key = n.key; if (r.ask.title != null) r.ask.title = n.title; }
     if (r.more === o.key) r.more = n.key;
   }
-  // An account's sync hands over whole pages and the run as the other device had them. A shipped Mac renames a line
+  // An account's sync hands over whole pages and the run as the other device had them. An older copy of the app renames a line
   // without telling the question, so put that right while the old text is still known.
   function carrySynced(before: Map<string, string>) {
     const r = c.run, doc = r && docById(r.docId), was = doc && before.get(doc.id);
