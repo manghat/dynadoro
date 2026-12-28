@@ -10,7 +10,7 @@ import { createPush } from './push.mjs';
 
 const DAY = 864e5, ROOM_IDLE = 30 * DAY, SESSION_IDLE = 90 * DAY;
 const ROOM_MAX = 4e5, VAULT_MAX = 4e6; // under Vercel's 4.5 MB request limit
-const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json', '.m4a': 'audio/mp4', '.png': 'image/png', '.svg': 'image/svg+xml', '.woff2': 'font/woff2' };
+const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json', '.m4a': 'audio/mp4', '.png': 'image/png', '.svg': 'image/svg+xml', '.woff2': 'font/woff2', '.webmanifest': 'application/manifest+json' };
 
 const id = (n = 16) => randomBytes(n).toString('base64url');
 const sha = (s) => createHash('sha256').update(s).digest('base64url');

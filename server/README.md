@@ -1,9 +1,10 @@
 # Run your own Dynadoro server
 
-One Node process (20 or later), no dependencies, data in a folder. It serves the web app at `/app/` and the sync API.
+One Node process (20 or later), no dependencies, data in a folder. It serves the web app at `/app/` and the sync API. Build the app first (needs [Bun](https://bun.sh)); without `WEB_DIR` it serves the Mac app's own page from `web/` instead, which also works in a browser and needs no build.
 
 ```sh
-PUBLIC_URL=https://dynadoro.example.com DATA_DIR=/var/lib/dynadoro node server/server.mjs
+bun install && bun run --cwd apps/web build
+PUBLIC_URL=https://dynadoro.example.com DATA_DIR=/var/lib/dynadoro WEB_DIR=apps/web/dist node server/server.mjs
 ```
 
 Put it behind a proxy that does HTTPS (the apps only accept `https`, or `http://localhost` for trying it out).
@@ -13,6 +14,7 @@ Put it behind a proxy that does HTTPS (the apps only accept `https`, or `http://
 | `PUBLIC_URL` | `http://localhost:4400` | The address people reach it at |
 | `PORT` | `4400` | |
 | `DATA_DIR` | `./data` | Back this up |
+| `WEB_DIR` | `web/` | The app to serve: `apps/web/dist` once built |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | none | Without them, live links work and sign-in is off |
 | `TRUST_PROXY` | off | Set to `1` behind a proxy, so rate limits see real addresses |
 | `PUSH_KEY` | none | Rings phones whose app is closed. Without it that’s off, and the app says so |

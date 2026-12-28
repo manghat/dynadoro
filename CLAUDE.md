@@ -17,8 +17,8 @@ New agent sessions are started as Rex tabs, each with a brief in `docs/handoff/N
 - `mac/make-sounds.mjs`: synthesises every sound into `web/sounds/`. `mac/make-icon.swift`: app icon.
 - `build.sh`: builds `dist/Dynadoro.app`; `--install` copies it to `~/Applications` and relaunches.
 - `web/sync/` and `server/`: live links and account sync, local-first (docs/SYNC.md). Run `node --test tests/sync.test.mjs`.
-- `apps/web`, `packages/`: the web app at /app/ (docs/WEBAPP.md). Bun workspaces. `web/` is still what the Mac app ships.
-- `site/`: the static launch page (`index.html`, `site.css`, `demo.js`). Its demo copies the parser rules from `app.js`; keep them in step.
+- `apps/web`, `packages/`: the web app at /app/ (docs/WEBAPP.md). Bun workspaces. `web/` is still what the Mac app ships. `packages/core` is a port of the parser and timer in `web/app.js`, tested against it: change a rule in both.
+- `site/`: the launch page (`index.html`, `site.css`, `site.js`). Its live pages (`demo.ts`) run on `packages/core`; the app and `demo.js` are built at deploy.
 - `prototypes/`: throwaway design explorations (not shipped).
 
 ## Working rules

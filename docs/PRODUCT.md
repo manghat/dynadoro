@@ -154,13 +154,13 @@ The owner found the earlier "budget, never an override" rule produced numbers th
 - ⌥⇧↑/↓ now leaves a branch at its first/last child: into the neighbouring branch if that one has children, otherwise out next to the parent. It never turns a plain step into a branch and never leaves a zoomed branch.
 
 ## Launch page (built, Nov 2026)
-`site/` is a single static page to introduce Dynadoro: the core idea, the two modes, outlining, the timer and menu bar, sound, keys, and an honest "build it from source" section. Its demo is a live, editable ledger (a small copy of the parser and answers in `site/demo.js`), not screenshots. No external requests or trackers. Not hosted anywhere yet; where and whether to publish it is the owner's call.
+`site/` introduces Dynadoro at dynadoro.app: the core idea, a plan and a project you can edit on the page, the phone, sync and what it can't promise, sound, keys, and how to get the Mac app. Since Dec 2026 it leads with the web app, because anyone can open that. No external requests or trackers.
 
 ## Try it in the browser (built, Dec 2026)
-The owner asked for "a web version of the app … where data is stored in local storage so that the user can actually experience the app before downloading." The site serves the whole app at `/app/` (the same `web/` code, copied in at deploy), with the sample plan and project on first visit. The hero leads with *Try it in your browser* next to *Get it for Mac*; the app's header says pages stay in this browser and links back to the Mac app. Moving to the Mac app is Export all, then Import. No account, no sync, no tracking.
+The owner asked for "a web version of the app … where data is stored in local storage so that the user can actually experience the app before downloading." That was the Mac app's own page, copied to `/app/`. The web app replaced it at the same address (Dec 2026, docs/WEBAPP.md) and keeps what people had written there.
 
 ## Updates (built, Nov 2026)
-Installed copies check GitHub releases once a day and offer a one-click update that keeps pages and any running timer. Installing is always the user's choice: no silent updates. The check can be turned off, and it is the app's only network request. No Sparkle and no update server: the GitHub release that `release.sh` already makes is the feed. Copies on 2.0 have no updater, so they need one manual reinstall (the install line or `brew upgrade`).
+Installed copies check GitHub releases once a day and offer a one-click update that keeps pages and any running timer. Installing is always the user's choice: no silent updates. The check can be turned off, and it is the app's only network request unless you use sync or a live link. No Sparkle and no update server: the GitHub release that `release.sh` already makes is the feed. Copies on 2.0 have no updater, so they need one manual reinstall (the install line or `brew upgrade`).
 
 ## Pages as Markdown files (built, Dec 2026)
 The owner asked: "We should be able to export and import as markdown files (and everything should be saved ideally as markdown files)." Design and rules: `docs/ARCHITECTURE.md`, "Pages on disk". Decisions:
@@ -307,5 +307,5 @@ The owner picked four of five prototypes (`prototypes/delight/`; the receipt was
 - The menu bar panel's answer column is narrow, so long answers (`? focus` → "3h 50m of fo…") are cut off. Widening it wraps task names instead, which is worse.
 - Signed ad hoc and built for `arm64` only; fine for this Mac, not for distribution (no Developer ID signing or notarisation yet).
 
-## Sync and accounts (agreed Dec 2026, being built)
+## Sync and accounts (built, Dec 2026)
 Local-first: everything keeps working offline with no account. Live links need no account. An optional account (Google first, Apple later) syncs everything between your own devices, end-to-end encrypted. This replaces "no account, no sync" for the browser version. The code is public and anyone may run their own server; running it for people is the paid part. Design: `docs/SYNC.md`.
