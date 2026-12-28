@@ -174,6 +174,7 @@
     function leave(id) {
       const l = st.links[id], room = st.rooms[id], v = room && (room.version || room.at);
       if (l && v && room.base && st.account) st.left[id] = { r: l.r, v, text: room.base.text, name: room.base.name };
+      if (l) { forget(l.r); delete st.past[l.r]; }
       delete st.links[id]; delete st.rooms[id];
     }
     const words = (x) => ({ text: x.text, name: x.name });
@@ -212,7 +213,8 @@
       let linked = linkedHere();
       for (let tries = 0; tries < 5; tries++) {
         // Something to send: send it straight away. The server refuses it if anyone wrote since, and then we look.
-        const direct = !tries && !!st.base && st.version > 0 && !host.busy() && !sameVault(linkWords(copy(snapshot()), st.base, st.base, linked), st.base);
+        // Not after a send without an answer (`sent`): look first, or more failed ones would push out the name of one that landed.
+        const direct = !tries && !!st.base && st.version > 0 && !st.sent[a.id] && !host.busy() && !sameVault(linkWords(copy(snapshot()), st.base, st.base, linked), st.base);
         const got = direct ? { version: st.version } : await call(a.server, 'GET', `/api/vault?v=${st.version}`, null, a.token);
         const theirs = got.data ? await open(a.key, got.data) : got.version && got.version === st.version ? st.base : null;
         const past = got.data ? after(pastOf(theirs), got.data) : st.past[a.id] || [];
@@ -277,7 +279,7 @@
       }
       for (let tries = 0; tries < 5; tries++) {
         const room = st.rooms[id] || { base: null, version: 0 };
-        const direct = !tries && !!room.base && room.version > 0 && !host.busy() && !M.same({ ...shared(host.page(id)), kind: '' }, { ...room.base, kind: '' });
+        const direct = !tries && !!room.base && room.version > 0 && !st.sent[link.r] && !host.busy() && !M.same({ ...shared(host.page(id)), kind: '' }, { ...room.base, kind: '' });
         let got;
         try { got = direct ? { version: room.version } : await call(link.s, 'GET', `/api/rooms/${link.r}?v=${room.version}`); }
         catch (e) {
@@ -436,7 +438,7 @@
     async function deleteAccount() {
       const a = st.account; if (!a) return;
       await call(a.server, 'DELETE', '/api/account', null, a.token);
-      delete st.archive[a.id]; st.account = null; st.base = null; st.version = 0; keep(); host.changed();
+      delete st.archive[a.id]; forget(a.id); delete st.past[a.id]; st.left = {}; st.account = null; st.base = null; st.version = 0; keep(); host.changed();
     }
 
     return {
