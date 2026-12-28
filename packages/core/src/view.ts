@@ -3,6 +3,7 @@ import type { Doc, Hit, LineKey, PageSummary } from "./types";
 import type { Base, PLine } from "./ctx";
 import type { Clock } from "./clock";
 import type { Links } from "./links";
+import type { Pages } from "./pages";
 import type { Parse } from "./parse";
 import type { Plan } from "./plan";
 import type { Rollup } from "./rollup";
@@ -45,8 +46,8 @@ export function hitRanges(text: string, terms: Term[]): [number, number][] {
   return out;
 }
 
-export function makeView(c: Base & Parse & Rollup & Clock & Plan & Links) {
-  const { parseLines, scopeRange, doneBranches, litLines, litFrom, docById, docName, rollup, projectTasks, projectStats, isOpen, isActive, runSnap, locate, tookOf, runTaskLine, planSnapshot, planSchedule, fmtTime, nextTask, pageFrac, wholeP, fmtU, fracU } = c;
+export function makeView(c: Base & Parse & Rollup & Clock & Plan & Links & Pages) {
+  const { parseLines, scopeRange, lineUp, keysOf, doneBranches, litLines, litFrom, docById, docName, rollup, projectTasks, projectStats, isOpen, isActive, runSnap, locate, tookOf, runTaskLine, planSnapshot, planSchedule, fmtTime, nextTask, pageFrac, wholeP, fmtU, fracU } = c;
 
   // ─── Search ───
   // The lines of a page that match: every word in the line or in a line it sits under, at least one in the line itself.
@@ -75,20 +76,39 @@ export function makeView(c: Base & Parse & Rollup & Clock & Plan & Links) {
   // leave out, each with everything under it. Done means what the page shows as done: checked (or under a checked
   // line), or a branch with nothing left open. A line that has just become done stays for DONE_GRACE first, so its
   // check (and a win's flash) is seen; the editor settles it away after. A line you jumped to stays (doneShown).
-  const DONE_GRACE = 1800, doneSeen = new Map<string, Map<LineKey, number>>(), doneShown = new Map<string, Set<LineKey>>();
+  const DONE_GRACE = 1800, doneSeen = new Map<string, { text: string; at: Map<LineKey, number> }>(), doneShown = new Map<string, Set<LineKey>>();
   let settleAt = Infinity; // when the next one goes: tick() redraws then
+  // When each done line became done, so it's only a line done just now that stays. Lines are known by their key, which has
+  // the names above it: when one of those is renamed, what's under it was done all along and mustn't show again. So a done
+  // line with a new key takes the time of the same words, or the same place, in the text before. `arrived`: the text came
+  // from another device, and a line that's new here and already done goes straight away.
+  function noteDone(d: Doc, arrived = false): Map<LineKey, number> {
+    const L = parseLines(d.text, d.kind), branches = doneBranches(d), now = c.now(), was = doneSeen.get(d.id), at = new Map<LineKey, number>();
+    const fresh = L.filter((l) => {
+      if (l.type === 'blank' || !(l.done || branches.has(l.key))) return false;
+      if (was && !was.at.has(l.key)) return true;
+      at.set(l.key, was?.at.get(l.key) ?? 0); return false;
+    });
+    if (was && fresh.length) {
+      const A = parseLines(was.text, d.kind), old = was.text.split('\n'), raws = d.text.split('\n'), had = keysOf(A), left = new Map<string, number[]>();
+      A.forEach((o, i) => { if (o.type !== 'blank' && was.at.has(o.key) && !at.has(o.key)) { const k = old[i]!.trim(); left.set(k, [...(left.get(k) ?? []), was.at.get(o.key)!]); } });
+      const from = new Map(lineUp(was.text, d.text).map(([i, j]) => [j, A[i]]));
+      for (const l of fresh) {
+        const same = left.get(raws[l.line]!.trim())?.shift(), o = from.get(l.line);
+        at.set(l.key, same ?? (o && was.at.has(o.key) ? was.at.get(o.key)! : arrived && !had.has(l.key) && !(o && o.type !== 'blank') ? 0 : now));
+      }
+    }
+    doneSeen.set(d.id, { text: d.text, at });
+    return at;
+  }
+  // Pages changed on another device: noted now, also for the ones that aren't open, so opening one later shows nothing twice.
+  const arrivedDone = () => { if (c.S.settings.hideDone) for (const d of c.S.docs) if (doneSeen.has(d.id)) noteDone(d, true); };
   function hideDoneLines(d: Doc): Set<number> | null {
-    if (!c.S.settings.hideDone) return null;
-    const L = parseLines(d.text, d.kind), branches = doneBranches(d), now = c.now(), keep = doneShown.get(d.id);
-    let seen = doneSeen.get(d.id); const first = !seen;
-    if (!seen) doneSeen.set(d.id, (seen = new Map()));
-    const at = seen;
-    const done = new Set(L.filter((l) => l.type !== 'blank' && (l.done || branches.has(l.key))).map((l) => l.key));
-    for (const k of at.keys()) if (!done.has(k)) at.delete(k);
+    if (!c.S.settings.hideDone) { doneSeen.clear(); return null; }
+    const L = parseLines(d.text, d.kind), at = noteDone(d), now = c.now(), keep = doneShown.get(d.id);
     const hide = new Set<number>();
     L.forEach((l) => {
-      if (l.type === 'blank' || !done.has(l.key)) return;
-      if (!at.has(l.key)) at.set(l.key, first ? 0 : now);
+      if (l.type === 'blank' || !at.has(l.key)) return;
       const left = at.get(l.key)! + DONE_GRACE - now;
       if (keep && keep.has(l.key)) return;
       if (left > 0) { settleAt = Math.min(settleAt, now + left); return; }
@@ -241,5 +261,5 @@ export function makeView(c: Base & Parse & Rollup & Clock & Plan & Links) {
     out.canStart = !busy && !!nextTask(d, here ? r!.lastKey : null, d.zoom);
     return out;
   }
-  return { find, view, unhide, forgetDone, settled, lineMarks, zoomTitle, zoomSummary, summary, docById };
+  return { find, view, unhide, forgetDone, arrivedDone, settled, lineMarks, zoomTitle, zoomSummary, summary, docById };
 }

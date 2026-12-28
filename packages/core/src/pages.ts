@@ -204,5 +204,5 @@ export function makePages(c: Base & Parse & Rollup & Outline & Clock & Links) {
     if (now) out.push({ list: -1, name: `Take off ${docName(now.plan)}`, on: false });
     return out;
   }
-  return { carryKeys, carrySynced, onDocText, bumpEstimate, planLists, listDoc, plannedSteps, stepId, planFor, lists };
+  return { carryKeys, carrySynced, lineUp, keysOf, onDocText, bumpEstimate, planLists, listDoc, plannedSteps, stepId, planFor, lists };
 }

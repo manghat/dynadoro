@@ -1,6 +1,6 @@
 // The page half against the shipped app: random pages, the same answers. A failure names its seed.
 import { afterAll, beforeAll, expect, test } from "vitest";
-import { assemble, type Assembled } from "../src/index";
+import { assemble, coreOf, type Assembled } from "../src/index";
 import type { PLine } from "../src/ctx";
 import type { Doc } from "../src/types";
 import { draw, shipped } from "./draw";
@@ -117,3 +117,38 @@ test("what folds, zoom and hide done leave on the page", () => each((r) => {
   const v = c.view(d), ed = o.T.editors.find(Boolean);
   expect(v.hidden.flatMap((h, i) => (h ? [] : [i])), `hide done ${hide}, zoom ${d.zoom}\n${d.text}`).toEqual(plain(ed.view.vis));
 }), 120_000);
+
+// ─── Hide done, and an edit that arrives from another device: what was hidden stays hidden ───
+/** The same page in both apps, seen a while ago; then `after` arrives. Which lines show, at once and once it has settled. */
+function arriving(kind: "plan" | "project", before: string, after: string, open = true) {
+  let now = NOW; const id = `a${Math.random()}`, doc = { id, kind, name: "P", text: before, progress: {}, took: {}, folded: {}, zoom: null, created: 0, file: null, meta: [] } as unknown as Doc, other = { ...plain(doc), id: `${id}o`, name: "O", text: "x" };
+  const mine = assemble(null, { now: () => now }), core = coreOf(mine), S = o.T.state(), clock = (t: number) => { now = t; o.setNow(t); };
+  mine.S.docs = plain([doc, other]); S.docs = plain([doc, other]); mine.S.current = S.current = id; S.run = null; mine.S.settings.hideDone = S.settings.hideDone = true;
+  const look = () => { o.T.renderAll(); const old = plain(o.T.editors.find(Boolean).view.vis), v = core.view(core.doc(id)!).hidden.flatMap((h, i) => (h ? [] : [i])); expect(v, after).toEqual(old); return v; };
+  clock(NOW); look(); clock(NOW + 60e3); const first = look();
+  if (!open) { S.current = other.id; o.T.renderAll(); }
+  core.replace(() => { core.dispatch({ do: "text", docId: id, text: after }); }, "sync"); o.T.syncHost.applyPage(id, { ...o.T.syncHost.page(id), text: after });
+  if (!open) { clock(NOW + 90e3); S.current = id; }
+  const L = after.split("\n"), at = look().map((i) => L[i]!.trim()); clock(NOW + 120e3); o.T.editors.find(Boolean).reproject(false); const later = look().map((i) => L[i]!.trim()); clock(NOW);
+  return { first: first.length, flashed: at.filter((l) => !later.includes(l)) };
+}
+const HID = "Launch\n\t✓ one\n\t✓ two\n\t✓ three\n\topen step\nOther\n\t✓ four\n\tlast";
+test.each([
+  ["a parent renamed", HID.replace("Launch", "Launch it")],
+  ["both parents renamed", HID.replace("Launch", "Launch it").replace("Other", "Others")],
+  ["a parent renamed and a line added", `${HID.replace("Launch", "Launch it")}\nnew`],
+  ["a done line reworded", HID.replace("two", "twoo")],
+  ["done lines moved under another parent", "Launch\n\topen step\nOther\n\t✓ four\n\t✓ one\n\t✓ two\n\t✓ three\n\tlast"],
+  ["lines that were done before they got here", `${HID}\n\t✓ five\n\t✓ six`],
+])("hide done: %s elsewhere brings nothing back", (_, after) => { expect(arriving("project", HID, after).flashed).toEqual([]); });
+test("hide done: a line checked elsewhere shows its check for a moment, alone", () => {
+  expect(arriving("project", HID, HID.replace("Launch", "Launch it").replace("open step", "✓ open step")).flashed).toEqual(expect.arrayContaining(["✓ open step"]));
+  expect(arriving("project", HID, HID.replace("\tlast", "\t✓ last")).flashed).not.toContain("✓ four");
+  expect(arriving("project", HID, HID.replace("open step", "open step\n\tb").replace("last", "✓ last"), false).flashed, "on a page that wasn't open").toEqual([]);
+});
+test("hide done: whatever is reworded elsewhere, only a line that was open shows before it goes", () => { for (let s = FIRST; s < FIRST + Math.min(RUNS, 300); s++) {
+  const r = rng(s), d = page(r, "h"), L = d.text.split("\n"), n = r.int(L.length); if (!L[n]!.trim()) continue;
+  const next = [...L]; next[n] = L[n]!.replace(/(\p{L})(?=\P{L}|$)/u, "$1q");
+  const was = new Set(c.parseLines(d.text, d.kind).filter((l) => l.type !== "blank" && !l.done).map((l) => l.line)), { flashed } = arriving(d.kind, d.text, next.join("\n"));
+  for (const f of flashed) expect([...was].some((i) => next[i]!.trim() === f), `seed ${s}, line ${n}: ${f}\n${d.text}\n→\n${next.join("\n")}`).toBe(true);
+} }, 120_000);

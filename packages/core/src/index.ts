@@ -89,6 +89,7 @@ export function coreOf(c: Assembled): Core {
         c.S = migrateFrom(c.S, c); c.S.docs.forEach((d) => tidyKeys(c.S, d));
         c.carrySynced(before);
       });
+      if (why === "sync") c.arrivedDone();
       c.commit(why);
     }),
     doc: (id) => c.docById(id) ?? null,

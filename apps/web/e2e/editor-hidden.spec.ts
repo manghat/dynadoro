@@ -16,3 +16,8 @@ test("composing over a selection across a hidden line", async ({ page, browserNa
   await cdp.send("Input.imeSetComposition", { text: "に", selectionStart: 1, selectionEnd: 1 }); await page.waitForTimeout(150); await cdp.send("Input.imeSetComposition", { text: "にほ", selectionStart: 2, selectionEnd: 2 }); await page.waitForTimeout(150); await cdp.send("Input.insertText", { text: "日本" }); await page.waitForTimeout(500);
   expect(await seen(page)).toEqual([]); const t = await text(page); expect(t).toContain("✓ secret - 1"); expect(t).toContain("日本"); expect(errors).toEqual([]);
 });
+for (const [what, from, to] of [["a heading", "Launch", "Launch it"], ["a hidden line", "✓ secret - 1", "✓ secret plan - 1"]] as const) test(`${what} renamed on another device brings nothing hidden back`, async ({ page }) => {
+  const errors = await open(page); await setup(page, "project", "Launch\n\t✓ secret - 1\n\tstep o|ne - 1\nOther\n\tstep two - 1", DONE); await watch(page);
+  await page.evaluate(([from, to]) => window.api.core.replace((s) => { const d = s.docs[0]; window.api.core.dispatch({ do: "text", docId: d.id, text: d.text.replace(from, to) }); }, "sync"), [from, to] as const);
+  await page.waitForTimeout(300); expect(await text(page)).toContain(to); expect(await seen(page)).toEqual([]); expect(errors).toEqual([]);
+});

@@ -1303,17 +1303,36 @@ Marketing and planning - 3
   // line), or a branch with nothing left open. A line that has just become done stays for DONE_GRACE first, so its
   // check (and a win's flash) is seen; the editor settles it away after. A line you jumped to stays (doneShown).
   const DONE_GRACE = 1800, doneSeen = new Map(), doneShown = new Map();
+  // When each done line became done, so it's only a line done just now that stays. Lines are known by their key, which has
+  // the names above it: when one of those is renamed, what's under it was done all along and mustn't show again. So a done
+  // line with a new key takes the time of the same words, or the same place, in the text before. `arrived`: the text came
+  // from another device, and a line that's new here and already done goes straight away.
+  function noteDone(d, arrived) {
+    const L = parseLines(d.text, d.kind), branches = doneBranches(d), now = Date.now(), was = doneSeen.get(d.id), at = new Map();
+    const fresh = L.filter((l) => {
+      if (l.type === 'blank' || !(l.done || branches.has(l.key))) return false;
+      if (was && !was.at.has(l.key)) return true;
+      at.set(l.key, was ? was.at.get(l.key) : 0); return false;
+    });
+    if (fresh.length) {
+      const A = parseLines(was.text, d.kind), old = was.text.split('\n'), raws = d.text.split('\n'), had = keysOf(A), left = new Map();
+      A.forEach((o, i) => { if (o.type !== 'blank' && was.at.has(o.key) && !at.has(o.key)) { const k = old[i].trim(); left.set(k, [...(left.get(k) || []), was.at.get(o.key)]); } });
+      const from = new Map(lineUp(was.text, d.text).map(([i, j]) => [j, A[i]]));
+      fresh.forEach((l) => {
+        const same = left.get(raws[l.line].trim()), o = from.get(l.line);
+        at.set(l.key, same && same.length ? same.shift() : o && was.at.has(o.key) ? was.at.get(o.key)
+          : arrived && !had.has(l.key) && !(o && o.type !== 'blank') ? 0 : now);
+      });
+    }
+    doneSeen.set(d.id, { text: d.text, at });
+    return at;
+  }
   function hideDoneLines(d) {
-    if (!S.settings.hideDone) return null;
-    const L = parseLines(d.text, d.kind), branches = doneBranches(d), now = Date.now(), keep = doneShown.get(d.id);
-    let seen = doneSeen.get(d.id); const first = !seen;
-    if (first) doneSeen.set(d.id, (seen = new Map()));
-    const done = new Set(L.filter((l) => l.type !== 'blank' && (l.done || branches.has(l.key))).map((l) => l.key));
-    for (const k of seen.keys()) if (!done.has(k)) seen.delete(k);
+    if (!S.settings.hideDone) { doneSeen.clear(); return null; }
+    const L = parseLines(d.text, d.kind), seen = noteDone(d), now = Date.now(), keep = doneShown.get(d.id);
     const hide = new Set(); let wait = 0;
     L.forEach((l) => {
-      if (!done.has(l.key)) return;
-      if (!seen.has(l.key)) seen.set(l.key, first ? 0 : now);
+      if (l.type === 'blank' || !seen.has(l.key)) return;
       const left = seen.get(l.key) + DONE_GRACE - now;
       if (keep && keep.has(l.key)) return;
       if (left > 0) { wait = wait ? Math.min(wait, left) : left; return; }
@@ -6493,6 +6512,7 @@ Marketing and planning - 3
     applying = true; theirsAt = Date.now();
     try {
       settleDocs(); outsideEdits++; lastRun = runFingerprint();
+      if (S.settings.hideDone) S.docs.forEach((d) => { if (doneSeen.has(d.id)) noteDone(d, true); });
       save(); writeNow(); // on disk at once: sync has already noted that this device has it
       applyType(); applyTagTints(); syncNative(); renderAll(); renderPickers();
       if (S.run && S.run.kind === 'plan') scheduleRunSync();
