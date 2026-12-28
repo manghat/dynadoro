@@ -9,6 +9,15 @@ test("an edit that arrives while you type leaves you on your line", async ({ pag
   await setup(page, "project", "A - 1\nWri|te\nC - 1"); await press(page, "type:x"); await arrive(page, "A - 1", "New - 2\nA - 3"); await see(page, "New - 2\nA - 3\nWrix|te\nC - 1");
   await press(page, "type:y"); await arrive(page, "C - 1", "C - 4"); await see(page, "New - 2\nA - 3\nWrixy|te\nC - 4");
 });
+test("an edit that arrives leaves what you selected selected, so typing still replaces it", async ({ page }) => {
+  await setup(page, "project", "^Write - 20\nEmail - 10\nWalk - 5|\nLast - 1"); await arrive(page, "Last - 1", "Last - 1\nFrom elsewhere - 5"); await see(page, "^Write - 20\nEmail - 10\nWalk - 5|\nLast - 1\nFrom elsewhere - 5");
+  await arrive(page, "Write - 20", "Above - 1\nWrite - 20"); await see(page, "Above - 1\n^Write - 20\nEmail - 10\nWalk - 5|\nLast - 1\nFrom elsewhere - 5");
+  await press(page, "type:Only this - 5"); await see(page, "Above - 1\nOnly this - 5|\nLast - 1\nFrom elsewhere - 5");
+});
+test("everything selected, and an edit arrives inside it: typing still replaces it", async ({ page }) => {
+  await setup(page, "project", "^Write - 20\nEmail - 10\nWalk - 5|"); await arrive(page, "Email - 10", "Email - 15"); await see(page, "^Write - 20\nEmail - 15\nWalk - 5|");
+  await press(page, "type:Only this - 5"); await see(page, "Only this - 5|");
+});
 test("undo takes back your own typing, not what arrived", async ({ page }) => {
   await setup(page, "project", "A - 1\nWri|te"); await press(page, "type:x"); await arrive(page, "A - 1", "A - 9"); await press(page, "Mod-z"); await see(page, "A - 9\nWri|te");
 });
