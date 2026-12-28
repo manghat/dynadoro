@@ -6505,7 +6505,7 @@ Marketing and planning - 3
   const syncQuiet = () => Sync.quiet();
   // How long to leave between checks (docs/SYNC.md, "How often it checks"). Edits, focus and coming back online don't
   // wait for this. Every check costs the server money, and nearly all of them find nothing.
-  let theirsAt = 0, checkedAt = 0, syncing = 0, unsentAt = 0;
+  let theirsAt = 0, checkedAt = 0, syncing = 0, unsentAt = 0, cameAt = Date.now();
   // Something arrived from elsewhere in the last `ms`. (Typing here is no reason to look: a send is refused if
   // anyone else wrote, and that's when we find out.)
   const heard = (ms) => Date.now() - theirsAt < ms;
@@ -6516,8 +6516,9 @@ Marketing and planning - 3
     if (writingTogether() || (!document.hidden && heard(6e4))) return 4e3;
     // About to ring: a pause or finish on another device has to get here first.
     if (running && remainingMs() < 45e3 && Sync.account() && !syncQuiet()) return 4e3;
-    if (!document.hidden || heard(6e4)) return 1e4;
-    return running ? 3e4 : 12e4;
+    // In use: touched, come back to, or sent something in the last few minutes. A window merely left open isn't.
+    if ((!document.hidden && Date.now() - Math.max(lastInput, cameAt, theirsAt) < 3e5) || heard(6e4)) return 1e4;
+    return !document.hidden || running ? 3e4 : 12e4;
   }
   // One round at a time across tabs too, each starting from what the last one saved.
   function runSync() {
@@ -6667,7 +6668,7 @@ Marketing and planning - 3
     bindSync();
     if (PRIMARY) setInterval(() => { if (!syncing && Date.now() - checkedAt >= syncEvery()) runSync(); }, 500);
     if (PRIMARY) setInterval(() => { if (settingsOn) renderSync(); }, 4000);
-    addEventListener('online', runSync); addEventListener('focus', runSync);
+    addEventListener('online', runSync); addEventListener('focus', () => { cameAt = Date.now(); runSync(); });
     runSync();
     // In a browser, the server that sent the page says whether it can sync; a plain static host can't.
     if (!isNative && /^https?:$/.test(location.protocol)) fetch(`${Sync.server()}/api/config`).then((r) => r.json()).then((c) => { syncAvailable = !!c.dynadoro; renderSync(); }).catch(() => renderSync());

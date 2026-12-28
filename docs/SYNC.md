@@ -53,8 +53,8 @@ A device asks "anything since version v?" far more often than it writes. On Redi
 | Visible, and something arrived from elsewhere in the last 20s | 2s |
 | Visible, and the open page has a live link, or something arrived in the last minute | 4s |
 | Under 45s left in a running block, on the signed-in device that will ring | 4s |
-| Visible, or something arrived in the last minute | 10s |
-| Hidden, a block is running | 30s |
+| Visible and in use (a key, a click, focus or an arrival in the last 5 min), or something arrived in the last minute | 10s |
+| Visible, or a block is running | 30s |
 | Hidden, nothing running | 2 min |
 
 Edits go out 0.9s after a pause in the typing, or every 4s without one. On a page with a live link, or if something arrived in the last minute, that's 0.3s and 1.5s. Typing is no reason to check: a send goes straight to the server, which refuses it if anyone else wrote, and only then does the device look. That saving pays for the quicker checks.
