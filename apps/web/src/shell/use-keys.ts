@@ -4,6 +4,8 @@ import { toggleMini } from "./mini";
 import { useShell, type Shell } from "./shell";
 import { sideOrder } from "./sidebar";
 
+export const PALETTE_FIELD = "Go to a page, a line or a command";
+
 export function command(s: Shell, id: KeyId): void {
   const { core, ui } = s, run = core.run(), u = ui.get();
   switch (id) {
@@ -61,7 +63,13 @@ export function useKeys() {
       else if (e.key.toLowerCase() === "f" && s.core.run()) command(s, "focusMode");
       else if ((e.key === "Enter" || e.key.toLowerCase() === "e") && s.place().k === "page") { e.preventDefault(); s.ledger.current?.focus("end"); }
     };
-    addEventListener("keydown", down);
-    return () => removeEventListener("keydown", down);
+    // Safari writes where the selection is, even when the focus has left it: with the shortcuts or a sheet open, letters
+    // still went into the page. So the selection goes with the focus. The editor keeps its own, and puts it back.
+    const left = (e: FocusEvent) => {
+      const el = e.target as HTMLElement; if (!el.isContentEditable) return;
+      queueMicrotask(() => { const g = getSelection(); if (document.hasFocus() && !el.contains(document.activeElement) && g?.anchorNode && el.contains(g.anchorNode)) g.removeAllRanges(); });
+    };
+    addEventListener("keydown", down); addEventListener("focusout", left);
+    return () => { removeEventListener("keydown", down); removeEventListener("focusout", left); };
   }, [s]);
 }
