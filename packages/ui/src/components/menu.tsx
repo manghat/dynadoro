@@ -2,9 +2,9 @@ import { Menu as Base } from "@base-ui/react/menu";
 import { cn } from "@dynadoro/ui/lib/utils";
 import type { ReactElement, ReactNode } from "react";
 
-export function Menu({ trigger, children, label, open, onOpenChange }: { trigger: ReactElement; label: string; children: ReactNode; open?: boolean; onOpenChange?(open: boolean): void }) {
+export function Menu({ trigger, children, label, open, onOpenChange, start }: { trigger: ReactElement; label: string; children: ReactNode; open?: boolean; onOpenChange?(open: boolean): void; /** open as soon as it's drawn */ start?: boolean }) {
   return (
-    <Base.Root open={open} onOpenChange={onOpenChange} modal={false}>
+    <Base.Root open={open} defaultOpen={start} onOpenChange={onOpenChange} modal={false}>
       <Base.Trigger render={trigger} />
       <Base.Portal>
         <Base.Positioner align="end" sideOffset={6} collisionPadding={10} className="z-60 outline-none">

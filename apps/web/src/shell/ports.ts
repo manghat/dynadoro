@@ -24,6 +24,8 @@ export interface LedgerHandle {
   /** Is this page line on screen, not hidden and not behind the bars? Decides whether the run chip shows. */
   sees(line: number): boolean;
   hasFocus(): boolean;
+  /** Bring the line the timer is asking about into view and focus its answers. False when it isn't on this page. */
+  focusAsk?(): boolean;
 }
 export interface LedgerProps {
   ref?: Ref<LedgerHandle>;
@@ -39,9 +41,13 @@ export interface LedgerProps {
   touch?: boolean;
   /** The person asked for something the shell owns. */
   onOpenLink(link: string): void;
+  /** An answer that names a line somewhere ("today 9:00"): the line itself, so two with one name can't be mixed up. */
+  onGoTo?(docId: string, line: number): void;
   onOpenTag(tag: string): void;
   onZoom(key: LineKey | null): void;
   onPlanFor(line: number, at: DOMRect): void;
+  /** Up from the first row. Only given when there's a heading above to go to (the zoomed line's). */
+  onUp?(): void;
   /** A command the editor ran itself: the shell says its note, asks again when it needs confirming. */
   onResult?(result: CommandResult, cmd: Command): void;
   /** What's in view or under the caret changed (scroll, typing): cheap, called at most once a frame. */
@@ -56,7 +62,7 @@ export interface Say {
 /** What the platform can ask of the shell. Given to it once, when the shell mounts. */
 export interface ShellHost {
   say: Say;
-  /** The running line (a notification was tapped). */
+  /** The line that wants you (a notification was tapped): the one being asked about, or the running one. */
   goToRun(): void;
   openPage(docId: string): void;
   openSettings(section?: SettingsSection): void;

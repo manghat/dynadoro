@@ -80,7 +80,8 @@ export function makeClock(c: Base & Parse & Rollup) {
     return { mins: es.reduce((a, x) => a + x.mins, 0), planned: es.reduce((a, x) => a + (x.planned || 0), 0) };
   }
   function activeAsk(): OpenAsk | null {
-    const r = c.run, a = r && r.ask ? { ...r.ask, docId: r.docId } : c.askView; if (!a) return null;
+    const r = c.run; if (!r?.ask) return null;
+    const a = { ...r.ask, docId: r.docId };
     const doc = docById(a.docId), l = doc && parseLines(doc.text, doc.kind).find((x) => x.type === 'task' && x.key === a.key);
     return l && !l.done ? { ...a, doc, line: l, kind: doc.kind } : null;
   }

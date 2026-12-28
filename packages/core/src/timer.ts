@@ -297,17 +297,26 @@ export function makeTimer(c: Base & Parse & Rollup & Outline & Clock & Plan & Li
   // ─── Editing the page while it runs ───
   // Edits to a running plan settle for a moment before the timer adopts them,
   // so typing "45" over "30" never passes through "4" and ends the block.
-  let syncAt: number | null = null, elsewhere = false;
+  let syncAt: number | null = null, elsewhere = false, arriving = false;
   c.runEdited = (doc) => {
-    elsewhere = false;
+    // From elsewhere: arrive() decides when to follow. (A linked page changing its plan's line still counts.)
+    if (arriving && doc) return;
     syncAt = c.now() + 1200;
+    if (arriving) return;
+    elsewhere = false;
     // The running line just got checked off: the timer reacts now, not after the usual quiet.
     if (doc && runLineChecked(doc)) flushRunSync();
   };
-  const runEditPending = () => syncAt != null && !elsewhere;
-  // The page came from another device or tab: a running plan follows it too, but nobody here moved the timer, so it
-  // isn't reported as a person's change (that would make this device's timer look like the newest one).
-  function followPage(theirs: boolean) { if (c.run?.kind === 'plan') { syncAt ??= c.now() + 1200; elsewhere = theirs; } }
+  // Pages change from another device or tab. A running plan follows once they've been quiet for a moment: every change
+  // starts the wait again, since someone may be typing over there. Nobody here moved the timer, so it isn't reported as
+  // a person's change (this device's timer would look like the newest one), unless an edit made here is still settling.
+  function arrive(change: () => void) {
+    const editing = syncAt != null && !elsewhere;
+    arriving = true;
+    try { change(); } finally { arriving = false; }
+    if (c.run?.kind === 'plan') syncAt = c.now() + 1200;
+    elsewhere = syncAt != null && !editing;
+  }
   function flushRunSync() {
     if (syncAt == null) return;
     const theirs = elsewhere, was = theirs ? JSON.stringify(c.run) : '';
@@ -502,7 +511,7 @@ export function makeTimer(c: Base & Parse & Rollup & Outline & Clock & Plan & Li
       segStart: c.now(), extra: (10 - items[i]!.mins) * 60000 });
     fired('focus', true); commit(); return true;
   }
-  function clearAsk() { if (c.run) c.run!.ask = null; c.askView = null; }
+  function clearAsk() { if (c.run) c.run.ask = null; }
   // Answer a line's "done?", whether or not the timer is asking about it right now. done checks it off (with the moment);
   // more plans one more pomodoro, or in a plan gives it 10 more minutes; later lets it be.
   function answerLine(docId: string, key: LineKey, act: 'done' | 'more' | 'later'): boolean {
@@ -528,6 +537,6 @@ export function makeTimer(c: Base & Parse & Rollup & Outline & Clock & Plan & Li
     const P = planSchedule(doc), i = P.tasks.findIndex((x) => x.line === l.line);
     return i >= 0 && !l.isBreak && (P.finished || (P.live && i < P.idx)) && !!tookOf(c.run?.log, l.key);
   }
-  return { tick, advance, runEditPending, followPage, holdsAt, restartPlan, startPomodoro, startTarget, targetIsRun, cmd, readyAction, readyPrimary, flushRunSync, syncRunFromDoc, breakNow, wonPrimary, takeBreather, doneRun, answerLine, isDue,
+  return { tick, advance, arrive, holdsAt, restartPlan, startPomodoro, startTarget, targetIsRun, cmd, readyAction, readyPrimary, flushRunSync, syncRunFromDoc, breakNow, wonPrimary, takeBreather, doneRun, answerLine, isDue,
     upNextAfter, breakFollows, finishedBranch, previewBreak };
 }
