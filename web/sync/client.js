@@ -85,10 +85,14 @@
   const shared = (p) => ({ kind: p.kind, name: p.name, text: p.text });
 
   function createSync({ host, storage, fetch: f, server }) {
-    const blank = () => ({ device: b64(random(9)), server: null, account: null, base: null, version: 0, links: {}, rooms: {}, archive: {}, runAt: 0, ringer: null, verifier: null });
+    const blank = () => ({ device: b64(random(9)), server: null, account: null, base: null, version: 0, links: {}, rooms: {}, sent: {}, archive: {}, runAt: 0, ringer: null, verifier: null });
     const load = () => { try { return { ...blank(), ...JSON.parse(storage.get() || '{}') }; } catch (e) { return blank(); } };
     let st = load(), status = { at: 0, error: '' };
     const keep = () => storage.set(JSON.stringify(st));
+    // A write can land while its answer is lost. Each one starts with a random 16 characters, noted before it's sent, so
+    // what comes back can be told from someone else's: if it's ours, it's what was last agreed.
+    const sending = (k, data) => { st.sent[k] = [...(st.sent[k] || []).slice(-7), data.slice(0, 16)]; keep(); return data; };
+    const isOurs = (k, data) => !!data && (st.sent[k] || []).includes(data.slice(0, 16));
     const serverURL = () => st.server || server;
 
     async function call(base, method, path, body, token) {
@@ -151,6 +155,7 @@
         const theirs = got.data ? await open(a.key, got.data) : got.version && got.version === st.version ? st.base : null;
         if (st.account !== a) return; // signed out while waiting
         if (host.busy()) return;
+        if (isOurs(a.id, got.data)) st.base = theirs;
         const mine = copy(snapshot());
         let local = linkWords(mine, st.base, theirs, linked), base = st.base;
         // Every page this device knew about is gone at once: that's lost storage, not a decision. Join afresh.
@@ -170,15 +175,15 @@
           host.apply(show, mine);
           st.runAt = merged.run ? merged.run.at : st.runAt; st.ringer = merged.run ? merged.run.by : st.ringer;
         }
-        if (theirs && M.same(merged, theirs)) { st.base = theirs; st.version = got.version; told(merged, linked); keep(); return; }
+        if (theirs && M.same(merged, theirs)) { st.base = theirs; st.version = got.version; delete st.sent[a.id]; told(merged, linked); keep(); return; }
         // Theirs is in the app now, so it's what the next round starts from, even if this write is refused. Otherwise
         // their words would look like ours next time, and come back beside their newer ones.
-        if (theirs) { st.base = theirs; st.version = got.version; keep(); }
+        if (theirs) { st.base = theirs; st.version = got.version; if (got.data) delete st.sent[a.id]; keep(); }
         let put;
-        try { put = await call(a.server, 'PUT', '/api/vault', { data: await seal(a.key, merged), version: got.version || 0 }, a.token); }
+        try { put = await call(a.server, 'PUT', '/api/vault', { data: sending(a.id, await seal(a.key, merged)), version: got.version || 0 }, a.token); }
         catch (e) { if (direct && e.status === 404) { keep(); continue; } throw e; }
         if (st.account !== a) return;
-        if (put.status !== 409) { st.base = copy(merged); st.version = put.version; told(merged, linked); keep(); return; }
+        if (put.status !== 409) { st.base = copy(merged); st.version = put.version; delete st.sent[a.id]; told(merged, linked); keep(); return; }
         keep(); // someone else wrote first: go round again
       }
     }
@@ -202,16 +207,16 @@
         const theirs = got.data ? cleanPage(await open(link.k, got.data), room.base && room.base.kind) : room.base;
         if (host.busy()) return;
         const page = host.page(id); if (!page || !theirs) return;
-        const mine = shared(page), merged = M.mergePage(room.base || undefined, mine, theirs);
+        const ours = isOurs(link.r, got.data), mine = shared(page), merged = M.mergePage((ours ? theirs : room.base) || undefined, mine, theirs);
         merged.kind = mine.kind;
         if (!M.same(merged, mine)) host.applyPage(id, merged);
-        const said = { mine: room.mine, copy: room.copy }; // what linkWords goes by
+        const said = { mine: ours || room.mine, copy: room.copy }; if (got.data) delete st.sent[link.r]; // what linkWords goes by
         if (M.same(merged, theirs)) { st.rooms[id] = { base: theirs, version: got.version, ...said }; keep(); return; }
         st.rooms[id] = { base: theirs, version: got.version, ...said }; keep(); // as in syncAccount: theirs is in the page now
         let put;
-        try { put = await call(link.s, 'PUT', `/api/rooms/${link.r}`, { data: await seal(link.k, merged), version: got.version }); }
+        try { put = await call(link.s, 'PUT', `/api/rooms/${link.r}`, { data: sending(link.r, await seal(link.k, merged)), version: got.version }); }
         catch (e) { if (direct && e.status === 404) continue; throw e; } // looking says properly that it has ended
-        if (put.status !== 409) { st.rooms[id] = { ...said, base: merged, version: put.version, mine: true }; keep(); return; }
+        if (put.status !== 409) { st.rooms[id] = { ...said, base: merged, version: put.version, mine: true }; delete st.sent[link.r]; keep(); return; }
       }
     }
 

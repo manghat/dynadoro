@@ -42,6 +42,9 @@ Proposed, for the owner to confirm:
 ## Live links
 A link holds a room ID and a key after the `#`. It shares one page (text and ticks), never settings or the timer. Needs: stop sharing, expiry, size and rate limits. Anyone with the link can edit. The current "copy" link stays.
 
+## When an answer is lost
+A write can land while its answer doesn't come back. The client notes the first 16 characters of each write before sending it (`sent` in its own state; they're random, so they name that write). If the server's copy starts with one of them, it's this device's own, and so what was last agreed. Without that, its own words would be merged as someone else's: a changed number would leave two lines, and a deleted line would come back. Not covered: another device writing before this one has looked again. Tests: "answer lost" in `tests/sync.test.mjs`.
+
 ## What a check costs
 A device asks "anything since version v?" far more often than it writes. On Redis, "no" takes 3 commands for an account (rate limit, session, the end of the vault's record) and 2 for a live link, plus one to set an expiry in each rate-limit window. The version is read from the record itself (`peek` in `server/redis.mjs`): it comes after `data`, so keep it, `owner` and `used` last, in that order. If they move, checks still work but read the whole blob again. A send is 5 commands for an account and 4 for a live link: `swap` compares the version and replaces the record in one script, without the lock. So nothing else may read a record and put it back (`touch` changes only `used`). Servers from 2.9 do, under the lock: while a deploy has both running, a write could be lost, so deploy at a quiet time. No second key holds the version, so an older server writing the same record can't make a change look like none. Upstash bills a script as one command plus one per call inside it (checked Dec 2026), so a script wouldn't make a check cheaper.
 
