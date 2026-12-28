@@ -46,7 +46,7 @@ function mount(root: HTMLElement) {
     switch (p.k) {
       case "text": return `<span class="a-${p.tone}${p.rest ? " b" : ""}">${esc(p.text)}</span>`;
       case "bar": return `<span class="a-bar"><i style="transform:scaleX(${p.frac.toFixed(3)})"></i></span>`;
-      case "clock": return `<span class="a-live${p.rest ? " b" : ""}">${esc(p.prefix ?? "")}<span data-clock></span>${esc(p.suffix ?? "")}</span>`;
+      case "clock": return `<span class="a-live${p.rest ? " b" : ""}">${esc(p.prefix ?? "")}<span data-clock></span><span class="a-sfx">${esc(p.suffix ?? "")}</span></span>`;
       case "dots": return `<span class="a-dots">${p.dots.map((d, n) => (p.key == null ? `<i class="dot ${d}"></i>`
         : `<button type="button" class="dot ${d}" data-c="${cmd(i, { do: "logPomodoro", docId: "p", key: p.key, index: n })}" aria-pressed="${d === "on" || d === "over"}" aria-label="Pomodoro ${n + 1}"><i></i></button>`)).join("")}</span>`;
       case "controls": return `<span class="a-ctl">${p.actions.filter((a) => a.cmd.do === "toggle" || a.cmd.do === "done" || a.cmd.do === "skip" || a.primary).map((a) => button(i, a, a.cmd.do === "toggle" ? "a-btn main" : a.icon && !a.primary ? "a-btn" : "a-go", !(a.primary && a.cmd.do !== "toggle"))).join("")}</span>`;

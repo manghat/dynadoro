@@ -53,7 +53,7 @@ async function open(theme, size) {
     const { core } = window.DynadoroTest;
     core.replace((s) => {
       s.docs = pages.map((p, i) => ({ ...s.docs[0], id: `d${i}`, progress: {}, took: {}, folded: {}, zoom: null, ...p })); s.current = "d0";
-      Object.assign(s.settings, { theme, guide: true });
+      Object.assign(s.settings, { theme, guide: false });
     });
     core.dispatch({ do: "select", docId: "d0" }); core.dispatch({ do: "start", docId: "d0", line: 2 });
   }, [PAGES, theme]);

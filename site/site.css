@@ -82,7 +82,7 @@ h1 { font: 600 clamp(29px, 5.35vw, 62px)/1.18 var(--mono); letter-spacing: -.045
 .split .lg { --ans: 178px; --fs: 16px; } .split .ans:has(.a-ask) :is(.a-dots, .a-ask > span:first-child) { display: none; }
 .lg-ink, .lg textarea { grid-area: 1 / 1; margin: 0 var(--ans) 0 0; padding: 0; border: 0; font: 400 var(--fs)/calc(var(--row) + 2 * var(--gap)) var(--mono); font-variant-ligatures: none; letter-spacing: 0; white-space: pre-wrap; overflow-wrap: anywhere; tab-size: 2; }
 .lg-ink { display: none; } .on .lg-ink { display: block; }
-.lg textarea { display: block; width: calc(100% - var(--ans)); resize: none; overflow: hidden; outline: none; color: var(--text); background: none; border-radius: 0; caret-color: var(--focus-ink); }
+.lg textarea { display: block; width: calc(100% - var(--ans)); field-sizing: content; resize: none; overflow: hidden; outline: none; color: var(--text); background: none; border-radius: 0; caret-color: var(--focus-ink); }
 .on .lg textarea { position: relative; height: 100%; color: transparent; -webkit-text-fill-color: transparent; }
 .lg textarea::selection { background: var(--select); }
 .lg:has(textarea:focus-visible)::after { content: ""; position: absolute; inset: -6px -12px; border-radius: 12px; box-shadow: 0 0 0 1.5px rgb(var(--rule) / .22); pointer-events: none; }
@@ -172,7 +172,7 @@ h1 { font: 600 clamp(29px, 5.35vw, 62px)/1.18 var(--mono); letter-spacing: -.045
   .lg-ans { width: calc(var(--ans) - 8px); } .ans { gap: 6px; font-size: 14px; }
   .ans > .a-time:not(:only-child), .a-wait, .a-bar, .a-ctl > :not(.main), .a-ask > :not(.main):not(:first-child) { display: none; }
   .a-dur { min-width: 0; } .a-ask > span:first-child, .ans:has(.a-ask) .a-dots { display: none; }
-  .a-question { max-width: 60vw; white-space: normal; text-align: right; line-height: 1.2; } .dot { padding-inline: 1.5px; }
+  .a-sfx { display: none; } .a-question { width: max-content; max-width: 56vw; white-space: normal; text-align: right; line-height: 1.2; } .dot { padding-inline: 1.5px; }
   .pg > footer { flex-direction: column; }
   .desk { margin-top: 28px; padding-bottom: 0; } .desk-wide { display: block; overflow: hidden; } .desk-wide img { width: 100%; border-radius: 10px; }
   .facts { grid-template-columns: 1fr; }
