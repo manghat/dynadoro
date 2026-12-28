@@ -174,3 +174,62 @@ test("the running line checked off through a live link: the timer follows after 
   core.replace(() => { go({ do: "text", docId, text: "✓ A - 30\nB - 10" }); }); expect(core.run()).toMatchObject({ won: false, title: "A" });
   pass(0.03); expect(core.run()!.won).toBe(true); expect(why).not.toContain("local");
 });
+
+/** A plan whose first block's time is up, with the next one waiting (or running) and the question open. */
+const asking = (text = "Write - 20\nBuild - 30", startNext: "ask" | "auto" = "ask") => {
+  const x = running(text, "plan", { startNext }), { core, docId } = x, page = () => core.doc(docId)!;
+  x.go({ do: "start", docId }); x.pass(20.02);
+  const chip = (line = 0) => core.rows(page())[line]!.parts.find((p) => p.k === "ask");
+  expect(core.ask()).toMatchObject({ key: "write", line: 0 });
+  return { ...x, page, chip, type: (t: string) => { x.go({ do: "text", docId, text: t }); } };
+};
+const took = [{ key: "writeup", mins: 20, planned: 20, breaks: 0 }];
+test("a line that's asking keeps its question through a new name, and through undoing it", () => {
+  const { core, docId, page, chip, type, pass } = asking();
+  for (const t of ["Writeu", "Writeup"]) type(`${t} - 20\nBuild - 30`);
+  for (const _ of [0, 1]) { expect(core.ask()).toMatchObject({ docId, key: "writeup", title: "Writeup", line: 0 }); expect(chip()).toMatchObject({ open: true, label: "time's up" }); pass(0.03); }
+  expect(core.state.run).toMatchObject({ ask: { key: "writeup", title: "Writeup" }, log: [{ key: "writeup", mins: 20, planned: 20 }] });
+  expect(core.run()).toMatchObject({ held: true, title: "Build" });
+  type("Write - 20\nBuild - 30"); pass(0.03); expect(core.ask()).toMatchObject({ key: "write", title: "Write" }); expect(chip()).toMatchObject({ open: true }); expect(page().took).toEqual({ write: { mins: 20, planned: 20 } });
+});
+test("a line that's asking keeps its question through a tag, a word replaced, a new parent name and a line above", () => {
+  const { core, type, pass, chip } = asking();
+  for (const t of ["Write #", "Write #deep", "Write"]) { type(`${t} - 20\nBuild - 30`); pass(0.03); expect(core.ask(), t).toMatchObject({ line: 0 }); expect(chip(), t).toMatchObject({ open: true }); }
+  for (const t of ["", "D", "Draft"]) type(`${t} - 20\nBuild - 30`); pass(0.03); expect(core.ask()).toMatchObject({ title: "Draft" });
+  type("Note\nDraft - 20\nBuild - 30"); type("Note\nDraft it - 20\nBuild - 30"); pass(0.03); expect(core.ask()).toMatchObject({ title: "Draft it", line: 1 });
+  const y = running("Post\n  Write - 20\nBuild - 30", "plan"); y.go({ do: "start", docId: y.docId }); y.pass(21);
+  y.go({ do: "text", docId: y.docId, text: "Blog post\n  Write - 20\nBuild - 30" }); expect(y.core.ask()).toMatchObject({ line: 1, title: "Write" });
+});
+test("answered later, then renamed: the line still says it's due, and can still be answered", () => {
+  const { core, docId, chip, type, go, pass, page } = asking(); go({ do: "answer", docId, key: "write", with: "later" });
+  type("Writeup - 20\nBuild - 30"); pass(0.03); expect(core.ask()).toBeNull(); expect(chip()).toMatchObject({ open: false, label: "done?", key: "writeup" });
+  expect(go({ do: "answer", docId, key: "writeup", with: "done" }).ok).toBe(true); expect(page().text).toBe("✓ Writeup - 20\nBuild - 30");
+});
+test("ten more minutes, then renamed: they're still extra time, not more planned", () => {
+  const { core, docId, type, go, pass } = asking(); go({ do: "answer", docId, key: "write", with: "more" }); pass(1);
+  type("Writeup - 20\nBuild - 30"); pass(9.1);
+  expect(core.state.run!.log).toEqual([...took, { key: "writeup", mins: 10, planned: 0, breaks: 0 }]); expect(core.ask()).toMatchObject({ key: "writeup" });
+});
+test("renamed on another device: a live link, the page alone, and with a Mac's run that kept the old name", () => {
+  const link = asking(), next = "Writeup - 20\nBuild - 30"; link.core.replace(() => link.type(next)); link.pass(0.03);
+  const alone = asking(), put = (x: typeof alone, run?: any) => x.core.replace((s) => { s.docs.find((d) => d.id === x.docId)!.text = next; if (run) s.run = run; }); put(alone); alone.pass(0.03);
+  const mac = asking(); put(mac, JSON.parse(JSON.stringify(mac.core.state.run))); mac.pass(0.03);
+  for (const x of [link, alone, mac]) { expect(x.core.ask()).toMatchObject({ key: "writeup", title: "Writeup" }); expect(x.chip()).toMatchObject({ open: true }); expect(x.core.state.run!.log).toEqual(took); }
+});
+test("a project step that's asking keeps its question through a new name", () => {
+  const { core, docId, go, pass } = running("Copy - 1\nShip - 1", "project"); go({ do: "start", docId }); pass(26);
+  go({ do: "text", docId, text: "Copy deck - 1\nShip - 1" }); expect(core.ask()).toMatchObject({ key: "copy deck", title: "Copy deck" });
+});
+test("a Mac that gets the renamed page and run shows the question on the line", () => {
+  const { core, docId, type, pass } = asking(); type("Writeup - 20\nBuild - 30"); pass(0.03);
+  const o = loadOracle(null, NOW + 21 * 60000), h = o.T.syncHost, copy = (x: unknown) => JSON.parse(JSON.stringify(x)), d = core.doc(docId)!;
+  h.apply({ pages: { ...h.pages(), [docId]: copy(d) }, order: [...h.order(), docId], run: { v: copy(core.state.run) } });
+  const S = o.T.state(), doc = S.docs.find((x: any) => x.id === docId);
+  expect(o.strip(o.T.ledgerRows(doc)[0].html)).toContain("time's up"); expect(o.strip(o.T.notesHTML("pop", "ask"))).toContain("Writeup");
+  expect(Object.keys(copy(core.state.run)).sort()).toEqual(Object.keys(copy(S.run)).sort()); o.close();
+});
+test("the shipped app drops the question on a rename, which is why this differs", () => {
+  const { core, docId } = asking(), o = loadOracle(JSON.parse(JSON.stringify(core.state)), NOW + 21 * 60000), S = o.T.state(), doc = S.docs.find((x: any) => x.id === docId);
+  expect(o.strip(o.T.ledgerRows(doc)[0].html)).toContain("time's up"); o.T.onDocText(doc, "Writeup - 20\nBuild - 30");
+  expect(o.strip(o.T.ledgerRows(doc)[0].html)).not.toContain("time's up"); expect(S.run.ask.key).toBe("write"); expect(S.run.log[0].key).toBe("write"); o.close();
+});

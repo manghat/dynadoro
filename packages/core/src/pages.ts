@@ -1,7 +1,7 @@
 // Changing a page's text, and what follows it around: progress, folds, zoom, the timer, linked lines and the "Plan for" lists.
 // Ported from web/app.js.
 import type { CommandResult, Doc, LineKey, PlanList } from "./types";
-import type { Base, PLine, Task } from "./ctx";
+import type { Base, LiveRun, PLine, Task } from "./ctx";
 import type { Clock } from "./clock";
 import type { Links } from "./links";
 import type { Outline } from "./outline";
@@ -44,25 +44,47 @@ export function makePages(c: Base & Parse & Rollup & Outline & Clock & Links) {
       if (c.run && c.run!.docId === t.doc.id) c.runEdited();
     });
   }
+  // Which line of the old text is which line of the new one, by position around the edit.
+  function lineUp(oldText: string, newText: string): Pair[] {
+    const a = oldText.split('\n'), b = newText.split('\n'), pairs: Pair[] = [];
+    let p = 0; while (p < a.length && p < b.length && a[p] === b[p]) p++;
+    let s = 0; while (s < a.length - p && s < b.length - p && a[a.length - 1 - s] === b[b.length - 1 - s]) s++;
+    for (let i = 0; i < p; i++) pairs.push([i, i]);
+    if (a.length === b.length) for (let i = p; i < a.length - s; i++) pairs.push([i, i]);
+    for (let k = 0; k < s; k++) pairs.push([a.length - 1 - k, b.length - 1 - k]);
+    return pairs;
+  }
+  const keysOf = (L: PLine[]) => new Set(L.filter((l) => l.type !== 'blank').map((l) => l.key));
+  // The lines whose key changed, old and new. A key that still exists elsewhere is never moved.
+  function rekeyed(A: PLine[], B: PLine[], pairs: Pair[]): [PLine, PLine][] {
+    const oldKeys = keysOf(A), newKeys = keysOf(B);
+    return pairs.map(([i, j]): [PLine, PLine] => [A[i]!, B[j]!]).filter(([o, n]) => o.type !== 'blank' && n.type !== 'blank' && o.key !== n.key && !newKeys.has(o.key) && !oldKeys.has(n.key));
+  }
+  // What the run remembers about a line it has been on: the time it took, the open "done?", and the ten more minutes
+  // it was given. The shipped app leaves these under the old name, which drops the question.
+  function carryAsked(r: LiveRun, o: PLine, n: PLine) {
+    if (r.log && !r.log.some((x) => x.key === n.key)) r.log.forEach((x) => { if (x.key === o.key) x.key = n.key; });
+    if (r.ask?.key === o.key) { r.ask.key = n.key; if (r.ask.title != null) r.ask.title = n.title; }
+    if (r.more === o.key) r.more = n.key;
+  }
+  // An account's sync hands over whole pages and the run as the other device had them. A shipped Mac renames a line
+  // without telling the question, so put that right while the old text is still known.
+  function carrySynced(before: Map<string, string>) {
+    const r = c.run, doc = r && docById(r.docId), was = doc && before.get(doc.id);
+    if (!r || !doc || was == null || was === doc.text) return;
+    rekeyed(parseLines(was, doc.kind), parseLines(doc.text, doc.kind), lineUp(was, doc.text)).forEach(([o, n]) => carryAsked(r, o, n));
+  }
   // Keep logged pomodoros, folds, zoom and the running timer attached to lines when they're renamed or re-parented.
   // Lines are matched by position around the edit; a key that still exists elsewhere is never moved.
   // A structural edit that knows where every line went (a move) passes `known` pairs of [old line, new line].
   function carryKeys(doc: Doc, oldText: string, newText: string, known?: Pair[]) {
     if (oldText === newText) return;
     const A = parseLines(oldText, doc.kind), B = parseLines(newText, doc.kind);
-    const a = oldText.split('\n'), b = newText.split('\n'), pairs: Pair[] = known || [];
-    let p = 0; while (!known && p < a.length && p < b.length && a[p] === b[p]) p++;
-    let s = 0; while (!known && s < a.length - p && s < b.length - p && a[a.length - 1 - s] === b[b.length - 1 - s]) s++;
-    for (let i = 0; i < p; i++) pairs.push([i, i]);
-    if (!known && a.length === b.length) for (let i = p; i < a.length - s; i++) pairs.push([i, i]);
-    for (let k = 0; k < s; k++) pairs.push([a.length - 1 - k, b.length - 1 - k]);
+    const pairs = known || lineUp(oldText, newText);
     if (doc.kind === 'plan') mirrorChecks(doc, A, B, pairs); else mirrorStepChecks(doc, A, B, pairs);
-    const keysOf = (L: PLine[]) => new Set(L.filter((l) => l.type !== 'blank').map((l) => l.key));
-    const oldKeys = keysOf(A), newKeys = keysOf(B), r = c.run, mine = r && r.docId === doc.id ? r : null;
+    const r = c.run, mine = r && r.docId === doc.id ? r : null;
     doc.folded = doc.folded || {};
-    pairs.forEach(([i, j]) => {
-      const o = A[i]!, n = B[j]!;
-      if (o.type === 'blank' || n.type === 'blank' || o.key === n.key || newKeys.has(o.key) || oldKeys.has(n.key)) return;
+    rekeyed(A, B, pairs).forEach(([o, n]) => {
       if (doc.progress[o.key] && !doc.progress[n.key]) { doc.progress[n.key] = doc.progress[o.key]!; delete doc.progress[o.key]; }
       if (doc.took && doc.took[o.key] && !doc.took[n.key]) { doc.took[n.key] = doc.took[o.key]!; delete doc.took[o.key]; }
       if (doc.folded[o.key]) { doc.folded[n.key] = true; delete doc.folded[o.key]; }
@@ -75,9 +97,10 @@ export function makePages(c: Base & Parse & Rollup & Outline & Clock & Links) {
         if (r.subKey === o.key) r.subKey = n.key;
         if (r.scope === o.key) r.scope = n.key;
         if (r.items) r.items.forEach((it) => { if (it.key === o.key) it.key = n.key; });
+        carryAsked(r, o, n);
       }
     });
-    if (doc.zoom && !newKeys.has(doc.zoom)) doc.zoom = null;
+    if (doc.zoom && !keysOf(B).has(doc.zoom)) doc.zoom = null;
   }
   // Renaming or re-parenting a line keeps its logged pomodoros, fold and zoom (carryKeys). A structural edit that knows
   // where every line went passes `pairs`.
@@ -181,5 +204,5 @@ export function makePages(c: Base & Parse & Rollup & Outline & Clock & Links) {
     if (now) out.push({ list: -1, name: `Take off ${docName(now.plan)}`, on: false });
     return out;
   }
-  return { carryKeys, onDocText, bumpEstimate, planLists, listDoc, plannedSteps, stepId, planFor, lists };
+  return { carryKeys, carrySynced, onDocText, bumpEstimate, planLists, listDoc, plannedSteps, stepId, planFor, lists };
 }
