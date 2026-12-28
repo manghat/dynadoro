@@ -118,7 +118,14 @@
     // A page with a live link reaches this account's devices twice: through the link, and in here. Merging it on both
     // routes would take the slower one's older text for someone else's edit. So the link decides its words, also
     // while its server can't be reached: they wait on this device until it can. In here they're a copy, put there only by the device that wrote them
-    // (`mine`) and only over words it has seen, so nobody ever puts older words back.
+    // (`mine`), and only over words the link has had. Versions up to 2.9 put words in here before the link gets them:
+    // writing the link's older ones over those would take the last few letters away from whoever is typing there.
+    // An entry without `mine` was saved by such a version: it may have words the account doesn't, so it counts.
+    const had = (room, t) => {
+      if (room.copy === t.text) return true; // it came from the link
+      const now = room.base.text.split('\n');
+      return t.text.split('\n').every((l) => now.some((x) => x.startsWith(l)));
+    };
     const linkedHere = () => Object.keys(st.links).filter((id) => st.rooms[id]);
     function linkWords(v, base, theirs, linked) {
       if (!linked.length) return v;
@@ -126,13 +133,13 @@
       for (const id of linked) {
         const room = st.rooms[id]; if (!pages[id] || !room) continue;
         const t = theirs && theirs.pages[id], b = base && base.pages[id];
-        const from = !t || (room.mine && b && b.text === t.text && b.name === t.name) ? room.base : t;
+        const from = !t || (room.mine !== false && b && b.text === t.text && b.name === t.name && had(room, t)) ? room.base : t;
         pages[id] = { ...pages[id], text: from.text, name: from.name };
       }
       return { ...v, pages };
     }
     // The account has this device's words for these pages now.
-    function told(v, linked) { for (const id of linked) { const room = st.rooms[id], p = v.pages[id]; if (room && p && p.text === room.base.text && p.name === room.base.name) delete room.mine; } }
+    function told(v, linked) { for (const id of linked) { const room = st.rooms[id], p = v.pages[id]; if (room && p && p.text === room.base.text && p.name === room.base.name) { room.mine = false; room.copy = p.text; } } }
 
     async function syncAccount() {
       const a = st.account; if (!a || !a.key) return;
@@ -154,7 +161,7 @@
         // `local` has the words to keep for these pages; they aren't merged again.
         for (const id of linked) if (merged.pages[id] && local.pages[id]) merged.pages[id] = { ...merged.pages[id], text: local.pages[id].text, name: local.pages[id].name };
         // A link that arrived through the account: the page came with it, so that's where this device starts from.
-        for (const id of Object.keys(merged.links || {})) if (!st.links[id] && !st.rooms[id] && theirs && theirs.pages[id]) st.rooms[id] = { base: shared(theirs.pages[id]), version: 0 };
+        for (const id of Object.keys(merged.links || {})) if (!st.links[id] && !st.rooms[id] && theirs && theirs.pages[id]) st.rooms[id] = { base: shared(theirs.pages[id]), version: 0, mine: false, copy: theirs.pages[id].text };
         st.links = copy(merged.links || {}); // a copy: the base must not move when a link is added or removed
         // What's on screen stays as it is where the link decides.
         const show = { ...merged, pages: { ...merged.pages } };
@@ -198,13 +205,13 @@
         const mine = shared(page), merged = M.mergePage(room.base || undefined, mine, theirs);
         merged.kind = mine.kind;
         if (!M.same(merged, mine)) host.applyPage(id, merged);
-        const said = room.mine ? { mine: true } : {}; // not in the account yet
+        const said = { mine: room.mine, copy: room.copy }; // what linkWords goes by
         if (M.same(merged, theirs)) { st.rooms[id] = { base: theirs, version: got.version, ...said }; keep(); return; }
         st.rooms[id] = { base: theirs, version: got.version, ...said }; keep(); // as in syncAccount: theirs is in the page now
         let put;
         try { put = await call(link.s, 'PUT', `/api/rooms/${link.r}`, { data: await seal(link.k, merged), version: got.version }); }
         catch (e) { if (direct && e.status === 404) continue; throw e; } // looking says properly that it has ended
-        if (put.status !== 409) { st.rooms[id] = { base: merged, version: put.version, mine: true }; keep(); return; }
+        if (put.status !== 409) { st.rooms[id] = { ...said, base: merged, version: put.version, mine: true }; keep(); return; }
       }
     }
 

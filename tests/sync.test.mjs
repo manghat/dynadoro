@@ -390,6 +390,41 @@ test('overlap: a shared page keeps its words when the link fails part of the tim
     assert.equal(a.docs.p.text, L(A, B)); assert.equal(b.docs.p.text, L(A, B));
   } finally { globalThis.fetch = real; }
 });
+test('overlap: words an older version put in the account before the link are never written over', async () => {
+  sub = 'person-11';
+  const a = device({ p: page('Write') }), b = device();
+  await signIn(a); await signIn(b); await b.sync.enterKey(a.sync.recoveryKey());
+  await a.sync.share('p'); await a.sync.sync(); await b.sync.sync();
+  // Up to 2.9 a device sent to the account first and the link second. Here is the moment in between.
+  const st = JSON.parse(b.saved), head = { authorization: `Bearer ${st.account.token}` };
+  const vault = async () => { const v = await (await ask('/api/vault?v=0', st.account.token)).json(); return { version: v.version, v: await C.open(st.account.key, v.data) }; };
+  const now = await vault(); now.v.pages.p.text = L('Write', 'Call mom');
+  await fetch(`${base}/api/vault`, { method: 'PUT', headers: head, body: JSON.stringify({ version: now.version, data: await C.seal(st.account.key, now.v) }) });
+  a.docs.p.text = 'Write more';
+  for (let i = 0; i < 3; i++) await a.sync.sync();
+  assert.equal((await vault()).v.pages.p.text, L('Write', 'Call mom'), 'still there for the device that wrote it');
+  // Then the link gets them, and the account's copy catches up.
+  b.docs.p.text = L('Write', 'Call mom');
+  for (let i = 0; i < 3; i++) { await b.sync.sync(); await a.sync.sync(); }
+  assert.equal(a.docs.p.text, L('Write more', 'Call mom')); assert.equal(b.docs.p.text, a.docs.p.text);
+  assert.equal((await vault()).v.pages.p.text, a.docs.p.text);
+});
+test('overlap: state saved by 2.9 carries over, words the account lacks included', async () => {
+  sub = 'person-12';
+  const a = device({ p: page('one') }), b = device();
+  await signIn(a); await signIn(b); await b.sync.enterKey(a.sync.recoveryKey());
+  await a.sync.share('p'); await a.sync.sync(); await b.sync.sync();
+  // As 2.9 leaves it when it sent to the link but not yet to the account: only { base, version }.
+  a.docs.p.text = L('one', 'two'); await a.sync.sync();
+  const st = JSON.parse(a.saved); st.rooms.p = { base: st.rooms.p.base, version: st.rooms.p.version }; st.base.pages.p.text = 'one';
+  const v = await (await ask('/api/vault?v=0', st.account.token)).json(), old = await C.open(st.account.key, v.data); old.pages.p.text = 'one';
+  await fetch(`${base}/api/vault`, { method: 'PUT', headers: { authorization: `Bearer ${st.account.token}` }, body: JSON.stringify({ version: v.version, data: await C.seal(st.account.key, old) }) });
+  a.saved = JSON.stringify({ ...st, version: v.version + 1 }); a.sync.reload();
+  await a.sync.sync(); await b.sync.sync();
+  assert.equal(a.docs.p.text, L('one', 'two')); assert.equal(b.docs.p.text, a.docs.p.text);
+  const after = await (await ask('/api/vault?v=0', st.account.token)).json();
+  assert.equal((await C.open(st.account.key, after.data)).pages.p.text, L('one', 'two'), 'the account has them now');
+});
 test('writes on Redis: one trip and few commands', { skip: !onRedis }, async () => {
   sub = 'person-9';
   const a = device({ p: page('one'), q: page('two', 'Q') });
