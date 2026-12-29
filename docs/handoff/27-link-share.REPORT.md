@@ -40,10 +40,12 @@ Each has a safe choice in place.
 | `bun run test` | core 49, sync 107, web 106, all pass |
 | `bun run check-types`, `bun run lint` | clean |
 | `e2e/view-only.spec.ts`, desktop and phone | 5 pass, 1 skipped (the shipped app, desktop only) |
-| Whole e2e suite | E2E_RESULT |
-| `./build.sh` | BUILD_RESULT |
+| Whole e2e suite | 351 pass, 204 skipped, **1 fails, and fails on `main`'s code too** (below) |
+| `./build.sh` | builds; the app in `dist/` has this `web/app.js` and `client.js`. Not opened or installed |
 
 The new e2e tests cover both apps: sharing a page and a line, changes arriving, ending, Keep a copy, a copy of a line, and links made in each app opened in the other. I looked at screenshots of the menus and viewers in the dark theme.
+
+**The failing test** is "a key costs less than a frame on a page of 500 lines" (`editor-live.spec.ts`, limit 16 ms). It was run in turn on this branch and on 5f51864, where the branch starts, with the Mac busy (load 10 to 25). In the three rounds that started with this branch, medians were 20 to 31 ms here and 20 to 33 ms there. Neither passed once, and this branch doesn't change the editor. Worth running again on a quiet Mac.
 
 ## Not tested
 - The Mac app itself: the shipped code ran in Chromium, not in its own window. Not tried: copying through the native bridge, the File menu, and a `dynadoro://` view-only link.
