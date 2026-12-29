@@ -197,7 +197,7 @@ export function makePages(c: Base & Parse & Rollup & Outline & Clock & Links) {
   }
   /** What "Plan for" offers for a line: the lists, and (list -1) taking a step off the one it's on. */
   function lists(docId: string, line: number): { list: number; name: string; on: boolean }[] {
-    const doc = docById(docId), l = doc && parseLines(doc.text, doc.kind)[line];
+    const doc = docById(docId), L = doc && parseLines(doc.text, doc.kind), l = L && L[itemOf(L, line)];
     if (!l || l.done || (l.type !== 'task' && !(doc.kind === 'plan' && l.type === 'group'))) return [];
     const now = doc.kind === 'project' ? plannedSteps().get(stepId(doc, l.key)) : null;
     const out = planLists().flatMap((x, i) => (listDoc(x) === doc ? [] : [{ list: i, name: listName(x), on: !!now && now.i === i }]));

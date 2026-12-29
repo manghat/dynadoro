@@ -26,6 +26,8 @@ export interface LedgerHandle {
   hasFocus(): boolean;
   /** Bring the line the timer is asking about into view and focus its answers. False when it isn't on this page. */
   focusAsk?(): boolean;
+  /** Caret in a line's subline (docs/PRODUCT.md "Sublines"), which is made if it has none. */
+  subline?(line: number): void;
 }
 export interface LedgerProps {
   ref?: Ref<LedgerHandle>;

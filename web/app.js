@@ -597,7 +597,7 @@ Marketing and planning - 3
       root = L.findIndex((l) => l.type !== 'blank' && l.key === doc.zoom);
       if (root >= 0) {
         from = root + 1; to = L[root].end;
-        let min = Infinity; for (let i = from; i <= to; i++) if (L[i].ind >= 0) min = Math.min(min, L[i].ind);
+        let min = Infinity; for (let i = from; i <= to; i++) if (L[i].ind >= 0 && !(L[i].type === 'sub' && L[i].at === root)) min = Math.min(min, L[i].ind);
         base = min === Infinity ? L[root].ind + 2 : min;
       }
     }
@@ -2128,7 +2128,7 @@ Marketing and planning - 3
   addEventListener('pointerdown', (e) => { if (forMenu && !forMenu.el.contains(e.target)) closeForMenu(); }, true);
   // ⇧⌘T: for the line the caret is on.
   function forKey() {
-    const ed = IS_POP ? popEd : homeEd, f = ed ? ed.caretLine() : -1; if (f < 0) return shake();
+    const ed = IS_POP ? popEd : homeEd, d = ed && docById(ed.docId), f = d ? itemOf(parseLines(d.text, d.kind), ed.caretLine()) : -1; if (f < 0) return shake();
     const el = ed.ta.closest('.ledger'), btn = el && el.querySelector(`.a-for[data-for="${f}"]`);
     openForMenu(ed.docId, f, btn || (document.getSelection().rangeCount ? document.getSelection().getRangeAt(0).startContainer.parentElement : ed.ta));
   }
@@ -4988,7 +4988,7 @@ Marketing and planning - 3
   // so they always match the current pomodoro length.
   function guideHTML(kind) {
     const pomo = S.settings.pomo;
-    const row = (code, read) => `<div class="g-row"><code>${(hlLine(code, kind))}</code><span class="g-arrow">→</span><span class="g-read">${read}</span></div>`;
+    const row = (code, read) => `<div class="g-row"><code>${/^\s+\/\/> /.test(code) ? hlSub(code) : hlLine(code, kind)}</code><span class="g-arrow">→</span><span class="g-read">${read}</span></div>`;
     const starters = starterTags(), eg = starters.find((s) => s.name === 'deep') || starters[0];
     const startRow = starters.length ? row(`Rewrite onboarding #${eg.name}`, `tags to start with: ${starters.map((s) => `<span class="g-tag" data-t="${esc(s.name)}" title="${esc(s.hint)}">#${esc(s.name)}</span>`).join(' ')}. Type # to pick one, or make up your own. Settings → Tags changes the list`) : '';
     const plan = (code) => parse(code, 'plan')[0];

@@ -1,12 +1,13 @@
 // The page you write on. <Ledger core doc /> puts CodeMirror in the middle and draws the rest around it: bands behind the
 // running line, bullets and guides, the answers. See docs/WEBAPP.md and docs/OUTLINE.md.
-import type { Line, Row } from "@dynadoro/core";
+import { subEnd, type Line, type Row } from "@dynadoro/core";
 import { ChevronDown, GripVertical, Play } from "lucide-react";
 import { memo, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
 import type { LedgerProps } from "../shell/ports";
 import { Answer, keepCaret, say, Tray } from "./Answers";
 import { calm, Controller, emptyBranch, isTouch, type Props, type Shot, type Spot } from "./controller";
+import { openSub } from "./commands";
 import { follow, gestures, SWIPE_W, type Swipe } from "./gestures";
 import { KeyRow, useKeyboard } from "./KeyRow";
 import { leadOf } from "./text";
@@ -23,7 +24,7 @@ export function Ledger({ core, doc, ref, touch = isTouch(), ...rest }: LedgerPro
   useLayoutEffect(() => { c?.show(doc.id); c?.set(props); });
   useImperativeHandle(ref, () => ({
     focus: (w) => c?.focus(w), focusLine: (n, o) => c?.focusLine(n, o), reveal: (n, o) => c?.reveal(n, o), caretLine: () => c?.placedLine() ?? null, selectedText: () => c?.selectedText() ?? "",
-    mark: () => c?.mark() ?? null, restore: (m) => c?.restore(m), sees: (n) => c?.sees(n) ?? false, hasFocus: () => !!c?.view.hasFocus, focusAsk: () => c?.focusAsk() ?? false,
+    mark: () => c?.mark() ?? null, restore: (m) => c?.restore(m), sees: (n) => c?.sees(n) ?? false, hasFocus: () => !!c?.view.hasFocus, focusAsk: () => c?.focusAsk() ?? false, subline: (n) => { if (c) openSub(c, n); },
   }), [c]);
   useSyncExternalStore(c?.subscribe ?? nothing, c?.getTick ?? zero);
   const s = c?.shot ?? null, keys = useKeyboard(!!s?.focused, !!s?.touch);
@@ -61,7 +62,7 @@ function Bands({ s }: { s: Shot }) {
 function Gutter({ c, s, hover }: { c: Controller; s: Shot; hover: number }) {
   const { lines: L, doc } = s.page;
   return <div className="lg-gut">{s.spots.map((p) => {
-    const l = L[p.line]; if (!l || l.type === "blank") return null;
+    const l = L[p.line]; if (!l || l.type === "blank" || l.type === "sub") return null;
     if (l.type === "code") return l.fence === "open" ? <Copy key={p.line} c={c} l={l} top={p.top} /> : null;
     const bullet = bulleted(s, l), shut = !!l.kids && (!!doc.folded[l.key] || !firstKid(s, l));
     return <Mark key={p.line} c={c} p={p} l={l} bullet={bullet} shut={shut} grip={hover === p.line && !s.touch} phone={s.phone} />;
@@ -72,10 +73,10 @@ const bulleted = (s: Shot, l: Line) => s.outlined && !((l.parent < 0 || l.parent
 function Guides({ s }: { s: Shot }) {
   return <>{s.spots.map((p) => {
     const l = s.page.lines[p.line]; if (!l?.kids || l.type === "blank" || l.type === "code" || !bulleted(s, l) || s.page.doc.folded[l.key] || !firstKid(s, l)) return null;
-    const top = p.top + p.height; return <span key={p.line} className="lg-guide" style={{ transform: `translate(${p.x}px, ${top}px)`, height: s.bottomOf(lastKid(s, l)) - top }} />;
+    const top = s.bottomOf(subEnd(s.page.lines, p.line)); return <span key={p.line} className="lg-guide" style={{ transform: `translate(${p.x}px, ${top}px)`, height: s.bottomOf(lastKid(s, l)) - top }} />;
   })}</>;
 }
-const firstKid = (s: Shot, l: Line) => { for (let i = l.line + 1; i <= l.end; i++) if (!s.hidden(i)) return true; return false; };
+const firstKid = (s: Shot, l: Line) => { for (let i = subEnd(s.page.lines, l.line) + 1; i <= l.end; i++) if (!s.hidden(i)) return true; return false; };
 const lastKid = (s: Shot, l: Line) => { for (let i = l.end; i > l.line; i--) if (!s.hidden(i)) return i; return l.line; };
 interface MarkProps { c: Controller; p: Spot; l: Line; bullet: boolean; shut: boolean; grip: boolean; phone: boolean }
 const Mark = memo(function Mark({ c, p, l, bullet, shut, grip, phone }: MarkProps) {

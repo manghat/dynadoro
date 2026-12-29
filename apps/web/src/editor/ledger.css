@@ -48,6 +48,8 @@
 /* ─── Colours in the text ─── */
 .lg .hl-note, .lg-ghost .hl-note { color: var(--text-2); }
 .hl-break { color: var(--break-text); } .hl-q { color: var(--muted); } .hl-sep { color: var(--ghost); } .hl-paren { color: var(--muted); } .hl-comment { color: var(--muted); }
+/* A subline (docs/PRODUCT.md): smaller and quieter than its item, right under it. */
+.hl-sub { color: var(--muted); } .lg .cm-line.ln-sub, .lg-ghost .cm-line.ln-sub { font-size: .86em; line-height: calc(var(--row) * .84); padding-top: 0; }
 .lg-len { white-space: pre; } .hl-num { color: var(--focus-ink); border-radius: 5px; } .hl-break .hl-num { color: var(--break-ink); }
 .hl-num.hl-est { color: var(--muted); text-decoration: underline dotted; text-decoration-color: color-mix(in srgb, var(--muted) 60%, transparent); text-underline-offset: 4px; }
 .hl-num.hl-est.over { color: var(--over); text-decoration-color: color-mix(in srgb, var(--over) 50%, transparent); }

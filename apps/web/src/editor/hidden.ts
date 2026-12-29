@@ -3,7 +3,7 @@
 // you can't see can't be lost by typing (docs/OUTLINE.md, "Interactions").
 import { Annotation, EditorSelection, EditorState, RangeSet, StateEffect, StateField, Transaction, type Text, type TransactionSpec } from "@codemirror/state";
 import { Decoration, EditorView, type DecorationSet } from "@codemirror/view";
-import { columns, leadOf } from "./text";
+import { columns, leadOf, subMarks } from "./text";
 
 /** The change came from the core (sync, a button, a structural command): take it as it is. */
 export const external = Annotation.define<boolean>();
@@ -63,7 +63,13 @@ export function neighbour(state: EditorState, pos: number, dir: -1 | 1) {
   const r = hiddenAt(h, p); if (r) p = dir < 0 ? r.from - 1 : r.to + 1;
   return p < 0 || p > state.doc.length ? null : state.doc.lineAt(p);
 }
-export const textStart = (l: { from: number; text: string }) => l.from + leadOf(l.text).length;
+const marks = new WeakMap<Text, number[]>();
+/** The length of a subline's mark, or 0: how the editor knows one without parsing the page. */
+export function subMark(state: EditorState, l: { number: number }): number {
+  let m = marks.get(state.doc); if (!m) marks.set(state.doc, (m = subMarks(state.doc.toString()))); return m[l.number - 1] ?? 0;
+}
+/** Where a line's own text starts: after its indentation, and a subline's mark. */
+export const textStart = (state: EditorState, l: { from: number; number: number; text: string }) => l.from + leadOf(l.text).length + subMark(state, l);
 
 const passes = (tr: Transaction) => tr.annotation(external) || tr.annotation(structural) || tr.isUserEvent("undo") || tr.isUserEvent("redo");
 
@@ -122,7 +128,7 @@ const guardCaret = (touch: () => boolean) => EditorState.transactionFilter.of((t
   const place = (p: number, old: number) => {
     let q = Math.max(span.from, Math.min(span.to, p));
     const r = hiddenAt(h, q); if (r) q = p < old ? r.from - 1 : Math.min(span.to, r.to + 1);
-    const l = state.doc.lineAt(q), t = textStart(l);
+    const l = state.doc.lineAt(q), t = textStart(state, l);
     if (q >= t) return q;
     // Going left from where the text starts leaves the line; anything else lands on the text.
     if (p < old && old <= t && old >= l.from) { const up = neighbour(state, l.from, -1); return up ? up.to : t; }

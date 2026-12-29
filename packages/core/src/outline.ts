@@ -1,5 +1,5 @@
 // Changes to a page's shape, worked out on its text: check off, move, drop. Ported from web/app.js.
-import type { Kind, LineKey } from "./types";
+import type { Kind, Line, LineKey } from "./types";
 import type { PLine } from "./ctx";
 import type { Parse } from "./parse";
 import { DONE_RE, MD_BOX_RE, dedent, leadOf } from "./text";
@@ -10,10 +10,10 @@ interface DropOpts { above?: number; min?: number }
 
 const PLAIN = ["blank", "q", "comment", "code", "sub"];
 /** The item line f belongs to (itself, unless it's a subline), and the last of an item's own sublines (or the item). */
-export const itemOf = (L: PLine[], f: number): number => (L[f]?.type === "sub" ? L[f].at! : f);
+export const itemOf = (L: Line[], f: number): number => (L[f]?.type === "sub" ? (L[f].at as number) : f);
 /** Lines, with each subline standing for its item. */
 const itemsOf = (L: PLine[], fs: number[]) => (fs.some((f) => L[f]?.type === "sub") ? [...new Set(fs.map((f) => itemOf(L, f)))] : fs);
-export const subEnd = (L: PLine[], f: number): number => { while (L[f + 1]?.type === "sub") f++; return f; };
+export const subEnd = (L: Line[], f: number): number => { while (L[f + 1]?.type === "sub") f++; return f; };
 
 export type Outline = ReturnType<typeof makeOutline>;
 export function makeOutline({ parseLines }: Parse) {

@@ -124,7 +124,7 @@ function LineName({ doc, title }: { doc: Doc; title: string }) {
     <h1 aria-label={title} className="grid min-w-0 flex-1 text-[25px] leading-tight font-bold tracking-[-.025em] *:[grid-area:1/1] touch:*:py-1.5">
       <span aria-hidden="true" className="invisible break-words whitespace-pre-wrap">{value || " "}</span>
       <textarea data-line-name aria-label="Line" rows={1} value={value} spellCheck={false} enterKeyHint="done" onChange={(e) => write(e.target.value.replace(/\s*\n\s*/g, " "))} onBlur={() => setDraft(null)}
-        onKeyDown={(e) => { if (e.nativeEvent.isComposing || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return; if (e.key === "Enter" || e.key === "Escape" || (e.key === "ArrowDown" && e.currentTarget.selectionEnd === value.length)) { e.preventDefault(); down(); } }}
+        onKeyDown={(e) => { if (e.nativeEvent.isComposing || e.metaKey || e.ctrlKey || e.altKey) return; if (e.key === "Enter" && e.shiftKey) { e.preventDefault(); if (line >= 0) s.ledger.current?.subline?.(line); return; } if (e.shiftKey) return; if (e.key === "Enter" || e.key === "Escape" || (e.key === "ArrowDown" && e.currentTarget.selectionEnd === value.length)) { e.preventDefault(); down(); } }}
         className="w-full resize-none overflow-hidden bg-transparent break-words outline-none" />
     </h1>
   );

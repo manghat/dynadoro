@@ -3,7 +3,7 @@
 import { history, historyKeymap, isolateHistory } from "@codemirror/commands";
 import { Compartment, EditorSelection, EditorState, Prec, Transaction } from "@codemirror/state";
 import { BlockType, EditorView, keymap, placeholder } from "@codemirror/view";
-import type { ActionPart, Command, CommandResult, Core, Doc, Line, Row } from "@dynadoro/core";
+import { itemOf, type ActionPart, type Command, type CommandResult, type Core, type Doc, type Line, type Row } from "@dynadoro/core";
 import { Merge } from "@dynadoro/sync";
 import type { CaretMark, LedgerProps } from "../shell/ports";
 import { baseKeys } from "./basekeys";
@@ -228,7 +228,7 @@ export class Controller {
     for (let i = hidden.length; i < state.doc.lines; i++) hidden.push(i < v.from || i > v.to);
     const zoomed = v.root != null && v.root >= 0, L = this.core.lines(d);
     let pad = 0;
-    if (zoomed) { let min = Infinity; for (let i = v.from; i <= v.to; i++) if (L[i] && L[i].ind >= 0) min = Math.min(min, L[i].ind); pad = min === Infinity ? L[v.root!].ind + 2 : min; }
+    if (zoomed) { let min = Infinity; for (let i = v.from; i <= v.to; i++) if (L[i] && L[i].ind >= 0 && !(L[i].type === "sub" && L[i].at === v.root)) min = Math.min(min, L[i].ind); pad = min === Infinity ? L[v.root!].ind + 2 : min; }
     const caretLine = state.doc.lineAt(state.selection.main.head).number - 1, was = state.field(hiddenField), shown = (n: number) => !hiddenAt(was, state.doc.line(n + 1).from);
     // The blank line you're about to write on isn't in the branch yet, but it's where you are.
     if (this.view.hasFocus && zoomed && caretLine > v.to && !state.doc.line(caretLine + 1).text.trim()) {
@@ -367,6 +367,8 @@ export class Controller {
     const hit = s.find((p) => y >= top + p.top && y < top + p.top + p.height);
     return hit ? hit.line : -1;
   }
+  /** The item at a height: a subline there stands for its own. */
+  itemAtY(y: number) { const n = this.lineAtY(y); return n < 0 ? n : itemOf(this.page(this.view.state).lines, n); }
   /** The keyboard came up or the bars moved: the line being written on stays in sight. */
   keepInSight() { if (this.view.hasFocus && !this.view.composing) this.view.dispatch({ effects: EditorView.scrollIntoView(this.view.state.selection.main.head) }); }
   hover(line: number) { if (line !== this.hoverLine) { this.hoverLine = line; this.tell(); } }
@@ -384,7 +386,7 @@ export class Controller {
   /** Caret on a line, which is opened if something hides it and scrolled to only if it's out of view. */
   focusLine(line: number, o: { col?: number; glow?: boolean } = {}) {
     if (!this.bring(line)) return this.focus();
-    const l = this.view.state.doc.line(line + 1), pos = Math.min(l.to, Math.max(textStart(l), l.from + (o.col ?? l.length))), sees = this.sees(line); this.placed = false;
+    const l = this.view.state.doc.line(line + 1), pos = Math.min(l.to, Math.max(textStart(this.view.state, l), l.from + (o.col ?? l.length))), sees = this.sees(line); this.placed = false;
     this.view.dispatch({ selection: { anchor: pos }, effects: sees ? [] : EditorView.scrollIntoView(pos, { y: "center" }) }); this.view.focus(); if (o.glow) this.flash(line);
   }
   reveal(line: number, o: { glow?: boolean } = {}) {

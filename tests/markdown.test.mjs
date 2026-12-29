@@ -169,6 +169,18 @@ eq('foreign front matter is written back unchanged', M.toMarkdown({ ...f2, id: '
 const tx = foreign('Plain text\n  indented\n', 'note.txt');
 eq('foreign: plain text unchanged', tx.text, 'Plain text\n  indented');
 
+// ── Sublines (docs/PRODUCT.md "Sublines"): the item's own next line, so other apps show it as part of the list item
+suite('sublines', [
+  'A - 5\n  //> one\n  //> two - 20 #x\nB\n  //> \n  c - 1\n    //> ```\n    //> - [ ] x', '//> a\nA\n\n  //> b\n```\n  //> c\n```\n  //> d', '✓ A\n    //> deep\n\t//> tab', 'A\n  //>x\n  //>',
+].map((t, i) => page('plan', `Sublines ${i + 1}`, t)));
+const sub = page('project', 'Sub', 'Launch\n  Copy - 2\n    //> ask Sam');
+eq('a subline is written as a continuation line', M.toMarkdown(sub, 'Sub.md').split('---\n').pop().trim(), '- Launch\n  - [ ] Copy - 2\n    //> ask Sam');
+eq('one written as a list item (an older version does) reads the same', M.fromMarkdown(M.toMarkdown(sub, 'Sub.md').replace('    //> ', '    - //> '), 'Sub.md').text, sub.text);
+// Random pages, with sublines in and out of place. The same every run.
+let seed = 28; const rnd = (n) => { seed = (seed * 48271) % 2147483647; return seed % n; };
+const BITS = ['Copy - 2', '✓ Hero - 1', 'a note', '- item', '- [ ] box', '//> sub', '//> sub - 20', '//> ', '//>', '//>x', '// quiet', '# head', '', '```', '? left', '1. one', '> q'];
+suite('random pages with sublines', Array.from({ length: 400 }, (_, i) => page(i % 2 ? 'plan' : 'project', `Random ${i}`, Array.from({ length: 1 + rnd(12) }, () => ' '.repeat(2 * rnd(4)) + BITS[rnd(BITS.length)]).join('\n'))));
+
 // ── Editing the file elsewhere
 const base = page('project', 'Edit', 'Build - 2\n  auth - 1', { progress: { build: 1 } });
 const bmd = M.toMarkdown(base, 'Edit.md');

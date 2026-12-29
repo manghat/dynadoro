@@ -30,6 +30,9 @@ test('merge: the same change arriving twice counts once', () => {
   assert.equal(M.mergeText('a', L('a', 'b'), L('a', 'b')), L('a', 'b'));
   assert.equal(M.mergeText('a', L('a', 'b', 'c'), L('a', 'b')), L('a', 'b', 'c'));
 });
+test('merge: an item changed on one side and its subline on the other', () => {
+  assert.equal(M.mergeText(L('A - 5', '  //> a', 'B - 5'), L('✓ A - 5', '  //> a', 'B - 5'), L('A - 5', '  //> a, and b', '  //> c', 'B - 5')), L('✓ A - 5', '  //> a, and b', '  //> c', 'B - 5'));
+});
 test('merge: a deleted line stays deleted unless the other side changed it', () => {
   assert.equal(M.mergeText(L('a', 'b', 'c'), L('a', 'c'), L('a', 'b', 'c', 'd')), L('a', 'c', 'd'));
   assert.equal(M.mergeText(L('a', 'write - 1', 'c'), L('a', 'c'), L('a', 'write - 2', 'c')), L('a', 'write - 2', 'c'));
