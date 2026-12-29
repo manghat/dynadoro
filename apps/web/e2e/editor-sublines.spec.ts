@@ -63,7 +63,7 @@ test("copying an item takes its subline along", async () => {
 });
 test("the mark is never drawn, and a subline has no bullet and no answer", async () => {
   await setup(page, "project", "A\n  B - 1\n    //> **o|ne** - 20 #x\n  C - 1");
-  expect((await lines(page))[2]).toBe("**one** - 20 #x"); // the caret is in the bold words, so their own marks show
+  await expect.poll(async () => (await lines(page))[2]).toBe("**one** - 20 #x"); // the caret is in the bold words, so their own marks show
   await expect(line(page, 2)).toHaveClass(/ln-sub/); await expect(line(page, 2).locator(".md-b")).toHaveCount(1); await expect(line(page, 2).locator(".hl-tag")).toHaveCount(1);
   await expect(page.locator('.lg-gut [aria-label^="Open one"]')).toHaveCount(0);
   const x = (n: number) => line(page, n).evaluate((e) => { const r = document.createRange(), w = document.createTreeWalker(e, NodeFilter.SHOW_TEXT); let t: Node | null; while ((t = w.nextNode())) if (t.textContent!.trim()) { r.selectNodeContents(t); return r.getBoundingClientRect().left; } return -1; });

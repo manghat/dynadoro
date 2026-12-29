@@ -3,6 +3,8 @@
 // text and the caret are compared the same way. Indentation is written as two spaces per level, as the page stores it.
 (() => {
   const results = [];
+  // ?only=keys or ?only=arrivals runs one half: blood-browser has a limit on how much one page may do.
+  const only = new URLSearchParams(location.search).get('only');
   const frame = document.getElementById('app');
   frame.addEventListener('load', async () => {
     const W = frame.contentWindow, T = W.TempoTest, D = W.document;
@@ -51,6 +53,7 @@
     }
     const typeText = async (ed, s) => { for (const ch of s) await press(ed, ch); };
     async function check(name, kind, before, keys, after, opts = {}) {
+      if (only === 'arrivals') return;
       try {
         const { d, ed } = await setup(kind, before, opts.doc);
         for (const k of keys) { if (typeof k === 'function') await k(ed, d); else if (k.startsWith('type:')) await typeText(ed, k.slice(5)); else await press(ed, k); }
@@ -268,6 +271,7 @@
         ed.ta.dispatchEvent(new W.CompositionEvent('compositionend', { bubbles: true })); await tick();
       }
     }
+    if (only === 'keys') return done(results);
     await arrivals(W, 'Window');
     const pop = document.createElement('iframe'); pop.src = '../web/?view=pop&test'; pop.style.width = '360px';
     const up = new Promise((r) => pop.addEventListener('load', r)); document.body.append(pop); await up; await new Promise((r) => setTimeout(r, 400));
