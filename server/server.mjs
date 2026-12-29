@@ -8,7 +8,7 @@ import { extname, join, normalize, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createPush } from './push.mjs';
 
-const DAY = 864e5, ROOM_IDLE = 30 * DAY, SESSION_IDLE = 90 * DAY;
+const DAY = 864e5, ROOM_IDLE = 30 * DAY, SESSION_IDLE = 90 * DAY, SESSION_KNOWN = 60e3;
 const ROOM_MAX = 4e5, VAULT_MAX = 4e6; // under Vercel's 4.5 MB request limit
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json', '.m4a': 'audio/mp4', '.png': 'image/png', '.svg': 'image/svg+xml', '.woff2': 'font/woff2', '.webmanifest': 'application/manifest+json' };
 
@@ -64,21 +64,19 @@ export async function createApp(options = {}) {
 
   // ─── Limits ───
   const hits = new Map();
-  function limit(req, bucket, max, per) {
-    const ip = (env.TRUST_PROXY && String(req.headers['x-forwarded-for'] || '').split(',').pop().trim()) || req.socket.remoteAddress;
-    return count(`${bucket} ${ip}`, max, per);
+  const address = (req) => (env.TRUST_PROXY && String(req.headers['x-forwarded-for'] || '').split(',').pop().trim()) || req.socket.remoteAddress;
+  const limit = (req, bucket, max, per) => count(`${bucket} ${address(req)}`, max, per);
+  // Counted in this process only. Enough to stop a runaway client, and free, so every request can have it.
+  function countHere(key, max, per) {
+    const now = Date.now();
+    let h = hits.get(key);
+    if (!h || now > h.until) { if (hits.size >= 5e4) hits.clear(); hits.set(key, (h = { n: 0, until: now + per })); }
+    if (++h.n > max) throw fail(429, 'too many requests, try again shortly');
   }
+  // Counted across instances where the store can: for the few things worth guarding exactly.
   async function count(key, max, per) {
-    let n;
-    if (store.hit) n = await store.hit(sha(key), per);
-    else {
-      const now = Date.now();
-      let h = hits.get(key);
-      if (!h || now > h.until) hits.set(key, (h = { n: 0, until: now + per }));
-      n = ++h.n;
-      if (hits.size > 5e4) hits.clear();
-    }
-    if (n > max) throw fail(429, 'too many requests, try again shortly');
+    if (!store.hit) return countHere(key, max, per);
+    if ((await store.hit(sha(key), per)) > max) throw fail(429, 'too many requests, try again shortly');
   }
   async function body(req, max) {
     // Some hosts (Vercel's Node functions) have read the body already.
@@ -99,15 +97,23 @@ export async function createApp(options = {}) {
   const push = createPush({ store, env, contact: publicURL, queue: options.queue, limit, count, body });
   await push.start();
 
+  // A session looked up in the last minute isn't looked up again. So after signing out, its token can go on working
+  // for up to a minute on another instance. A deleted account ends at once everywhere: its vault is gone (see below).
+  const known = new Map();
   async function signedIn(req) {
-    const token = bearer(req), key = token && sha(token);
-    const s = key && (await store.get('sessions', key));
-    if (!s || Date.now() - s.seen > SESSION_IDLE) throw fail(401, 'signed out');
-    if (Date.now() - s.seen > DAY) await store.put('sessions', key, { ...s, seen: Date.now() }, SESSION_IDLE);
+    const token = bearer(req), key = token && sha(token), now = Date.now();
+    const had = key && known.get(key);
+    if (had && now < had.until) return { s: had.s, key };
+    known.delete(key);
+    let s = key && (await store.get('sessions', key));
+    if (!s || now - s.seen > SESSION_IDLE) throw fail(401, 'signed out');
+    if (now - s.seen > DAY) await store.put('sessions', key, (s = { ...s, seen: now }), SESSION_IDLE);
+    if (known.size >= 1e4) known.clear();
+    known.set(key, { s, until: now + SESSION_KNOWN });
     return { s, key };
   }
-  async function session(req, known) {
-    const { s, key } = known || (await signedIn(req));
+  async function session(req, who) {
+    const { s, key } = who || (await signedIn(req));
     const account = await store.get('accounts', s.account);
     if (!account) throw fail(401, 'signed out');
     return { account, key };
@@ -140,7 +146,7 @@ export async function createApp(options = {}) {
 
   async function api(req, url) {
     const path = url.pathname, m = req.method;
-    await limit(req, 'all', 900, 60e3);
+    countHere(`all ${address(req)}`, 900, 60e3);
 
     if (path === '/api/config' && m === 'GET') return { out: { dynadoro: 1, google: !!google } };
 
@@ -174,17 +180,17 @@ export async function createApp(options = {}) {
 
     // ─── Accounts ───
     if (path === '/api/vault') {
-      const known = await signedIn(req);
+      const who = await signedIn(req);
       // Deleting an account deletes its vault first, so a vault that's there answers for the account too.
-      if (m === 'GET' && (await unchanged('vaults', known.s.account, url))) return { out: { version: +url.searchParams.get('v') } };
+      if (m === 'GET' && (await unchanged('vaults', who.s.account, url))) return { out: { version: +url.searchParams.get('v') } };
       // The same goes for replacing a vault. A first write (version 0) checks the account like everything else.
       if (m === 'PUT' && store.swap) {
         const b = await body(req, VAULT_MAX);
-        if (!(b.version | 0)) await session(req, known);
-        try { return await swap('vaults', known.s.account, blob(b, VAULT_MAX), b.version | 0); }
-        catch (e) { if (e.status === 404) await session(req, known); throw e; }
+        if (!(b.version | 0)) await session(req, who);
+        try { return await swap('vaults', who.s.account, blob(b, VAULT_MAX), b.version | 0); }
+        catch (e) { if (e.status === 404) await session(req, who); throw e; }
       }
-      const { account } = await session(req, known);
+      const { account } = await session(req, who);
       if (m === 'GET') {
         const v = await store.get('vaults', account.id);
         if (!v) return { out: { version: 0 } };
@@ -202,7 +208,7 @@ export async function createApp(options = {}) {
     }
     if (path === '/api/auth/logout' && m === 'POST') {
       const { key } = await session(req);
-      await store.del('sessions', key);
+      await store.del('sessions', key); known.delete(key);
       return { out: {} };
     }
 

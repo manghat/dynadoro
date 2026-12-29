@@ -60,6 +60,7 @@ export function lineColours(ctrl: Controller) {
         if (dim?.[n]) cls += " ln-quiet";
         if (hits?.size && !hits.has(n) && line?.type !== "blank") cls += " ln-ctx";
         if (row && row.parts.length) cls += ctrl.below(n, row) ? " ln-under" : ctrl.wide(row) ? " ln-ans ln-wide" : " ln-ans";
+        if (line?.kids && !code && line.type !== "blank") cls += " ln-kids";
         if (code) cls += ` ln-code ln-code-${line.fence as string}`;
         // A subline sits under its item's own words, not a level in.
         const own = line?.type === "sub" ? itemOf(lines, n) : -1, x = own < 0 ? cols - h.pad : own === ctrl.root ? 0 : lines[own].ind - h.pad;

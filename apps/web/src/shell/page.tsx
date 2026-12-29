@@ -30,7 +30,8 @@ export function PageView({ id, at, tag }: { id: string; at?: string; tag?: strin
   }, [s, core, id, at, tag, gone]);
   const zoom = doc?.zoom ?? undefined;
   useEffect(() => {
-    if (!doc || zoom === was.current) return;
+    // On arrival this runs with the zoom from before the effect above set it: following that would add a step to go back over.
+    if (!doc || zoom === was.current || (core.doc(id)?.zoom ?? undefined) !== zoom) return;
     const renamed = !!was.current && !core.lines(doc).some((l) => l.key === was.current);
     // One that came from another device isn't somewhere you went: no step to go back over, and nothing moves under your hands.
     const quiet = renamed || s.zoomCame(id);

@@ -54,13 +54,13 @@ When a block ends and the app is closed, the server sends the ring through the b
 
 | | Queue operations | Redis commands |
 |---|---|---|
-| Start, resume, +5 or another change | 1, and 2 more when the message it replaced arrives | 4, and 1 more then |
-| Pause or end | 0, and 2 more as above | 3, and 1 more then |
+| Start, resume, +5 or another change | 1, and 2 more when the message it replaced arrives | 3, and 1 more then |
+| Pause or end | 0, and 2 more as above | 2, and 1 more then |
 | A ring | 2, and 2 more if another follows | 1 |
 
 Each rate limit adds a Redis command when its window starts.
 
-Someone with 20 rings and 10 changes a day comes to about a fifth of a cent a month for Queues and half a cent for Redis, plus function time. A phone signed in to an account also checks once per ring whether another device has taken over (3 Redis commands).
+Someone with 20 rings and 10 changes a day comes to about a fifth of a cent a month for Queues and half a cent for Redis, plus function time. A phone signed in to an account also checks once per ring whether another device has taken over (1 or 2 Redis commands).
 
 **Limits:** 40 rings up to 20 hours ahead; 300 changes per address and 60 per subscription in 10 minutes. It only ever calls the push services named in `push.mjs`. A subscription that's gone is dropped, and nothing is kept longer than a day.
 
