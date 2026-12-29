@@ -188,9 +188,9 @@ test('Vercel: a message delivered twice doesn’t split the chain, and what’s 
 test('Vercel: what it costs in Redis commands', async () => {
   const s = await vercel(); try {
     const b = browser(), timer = id(), ends = (x) => [{ at: Date.now() + x, data: words(x) }];
-    await s.post({ timer, sub: b.sub, ends: ends(9e5) }); out.redis = []; await s.post({ timer, sub: b.sub, ends: ends(700) }); assert.deepEqual(out.redis, ['INCR', 'INCR', 'INCR', 'SET']);
+    await s.post({ timer, sub: b.sub, ends: ends(9e5) }); out.redis = []; await s.post({ timer, sub: b.sub, ends: ends(700) }); assert.deepEqual(out.redis, ['INCR', 'INCR', 'SET']);
     out.redis = []; await until(() => out.pushes.length); await wait(100); assert.deepEqual(out.redis, ['GET']);
-    out.redis = []; await s.post({ timer, ends: [] }); assert.deepEqual(out.redis, ['INCR', 'INCR', 'DEL']);
+    out.redis = []; await s.post({ timer, ends: [] }); assert.deepEqual(out.redis, ['INCR', 'DEL']);
   } finally { await s.close(); }
 });
 test('Vercel: the queue’s door takes nothing but the queue’s messages', async () => {
