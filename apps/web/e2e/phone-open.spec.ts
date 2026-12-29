@@ -72,7 +72,7 @@ for (const width of [390, 360]) test(`marks keep clear of the words and of each 
   await page.setViewportSize({ width, height: 1600 });
   const long = "words that go on for rather longer than one row of a phone";
   await load(page, `Launch ${long}\n  Site ${long}\n    Copy ${long}\n      Hero ${long} - 2\n        a note\n      About`); await shot(page, `long-${width}`);
-  const got = await page.evaluate(() => {
+  const measure = () => page.evaluate(() => {
     const words = [...document.querySelectorAll(".cm-line:not(.lg-gone)")].flatMap((e) => { const w = document.createTreeWalker(e, NodeFilter.SHOW_TEXT), out: DOMRect[] = []; for (let n = w.nextNode() as Text | null; n; n = w.nextNode() as Text | null) if (n.data.trim()) { const r = document.createRange(); r.setStart(n, n.data.search(/\S/)); r.setEnd(n, n.data.trimEnd().length); out.push(...r.getClientRects()); } return out; });
     // What a finger gets, walking out from the middle of each mark.
     return [...document.querySelectorAll(".lg-gut button")].map((b) => {
@@ -80,7 +80,8 @@ for (const width of [390, 360]) test(`marks keep clear of the words and of each 
       return { name: b.getAttribute("aria-label"), left: a, w: z - a, h: r.height, over: words.some((w) => w.left < r.right - 1 && w.right > r.left + 1 && w.top < r.bottom - 8 && w.bottom > r.top + 8) };
     });
   });
-  expect(got.length).toBe(10); expect(got.filter((g) => g.over)).toEqual([]);
+  // The marks are placed a moment after the words when a page opens, so wait for them to settle.
+  await expect.poll(async () => { const m = await measure(); return { marks: m.length, over: m.filter((g) => g.over) }; }).toEqual({ marks: 10, over: [] }); const got = await measure(); expect(got.filter((g) => g.over)).toEqual([]);
   // The outermost bullet's room ends at the edge of the screen.
   expect(got.filter((g) => g.h < 38 || g.w < (g.left <= 1 ? 30 : 42))).toEqual([]);
   expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
