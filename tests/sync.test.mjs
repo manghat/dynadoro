@@ -102,6 +102,8 @@ function fakeRedis() {
   });
   return { server, data, log, hook };
 }
+let from = 0;
+test.beforeEach(() => { from++; });
 test.before(async () => {
   google = createServer(async (req, res) => {
     for await (const _ of req);
@@ -111,9 +113,11 @@ test.before(async () => {
   await new Promise((ok) => google.listen(0, ok));
   dir = await mkdtemp(join(tmpdir(), 'dyna-'));
   http = createServer();
+  // Each test comes from its own address: together they ask more in a minute than one address may.
+  http.on('request', (req) => { req.headers['x-forwarded-for'] ??= `test-${from}`; });
   await new Promise((ok) => http.listen(0, ok));
   base = `http://localhost:${http.address().port}`;
-  const env = { DATA_DIR: dir, PUBLIC_URL: base, GOOGLE_CLIENT_ID: 'client', GOOGLE_CLIENT_SECRET: 'secret', GOOGLE_TOKEN_URL: `http://localhost:${google.address().port}/token` };
+  const env = { DATA_DIR: dir, PUBLIC_URL: base, TRUST_PROXY: '1', GOOGLE_CLIENT_ID: 'client', GOOGLE_CLIENT_SECRET: 'secret', GOOGLE_TOKEN_URL: `http://localhost:${google.address().port}/token` };
   if (!onRedis) return http.on('request', (await createApp(env)).handler);
   // As deployed: the Vercel function, reached the way vercel.json's rewrite reaches it.
   redis = fakeRedis();
@@ -903,7 +907,7 @@ test('a server from before view-only links: none is made, rather than one anyone
 test('view-only links on Redis: few commands', { skip: !onRedis }, async () => {
   next('view-redis');
   const a = device({ p: page('x') }), url = await a.sync.shareView('p'), l = C.readLink(codeOf(url), 'V'), w = JSON.parse(a.saved).views[l.r].w, spent = async (f) => { redis.log.length = 0; await f(); return redis.log.map((c) => c[0]).filter((c) => c !== 'PEXPIRE'); };
-  assert.deepEqual(await spent(() => ask(`/api/views/${l.r}?v=1`)), ['INCR', 'GETRANGE']);
-  const data = await C.seal(l.k, page('y')); assert.deepEqual(await spent(() => send('PUT', `/api/views/${l.r}`, { data, version: 1 }, w)), ['INCR', 'GETRANGE', 'EVAL']);
-  assert.deepEqual(await spent(() => send('PUT', `/api/views/${l.r}`, { data, version: 2 })), ['INCR', 'GETRANGE'], 'refused before anything is written');
+  assert.deepEqual(await spent(() => ask(`/api/views/${l.r}?v=1`)), ['GETRANGE']);
+  const data = await C.seal(l.k, page('y')); assert.deepEqual(await spent(() => send('PUT', `/api/views/${l.r}`, { data, version: 1 }, w)), ['GETRANGE', 'EVAL']);
+  assert.deepEqual(await spent(() => send('PUT', `/api/views/${l.r}`, { data, version: 2 })), ['GETRANGE'], 'refused before anything is written');
 });
