@@ -16,10 +16,11 @@ A subline is `//> text`, indented, directly under its item or another of its sub
 - **An older version** shows `//> call Sam first` as an indented comment under the item. The item gets a bullet and can be folded; it's still the same step. When it saves, it writes `- //> …`, which reads back the same. 6,000 random pages went new → 2.9.4 → new without a change.
 - In an older version the line has no special keys: Enter or a move treats it as any indented line, so someone could separate it from its item there. It then becomes a comment; the words stay.
 
-## For the owner
-Nothing blocks the merge. Two choices are easy to change:
-1. **Enter inside a subline makes another line of it** (as in Dynalist); Enter on an empty one moves on to the next item. The other way is Enter always leaving.
-2. **A folded item keeps its subline on show.** It could hide with the children instead.
+## Decided by the owner (29 Dec 2026)
+1. **Enter in a subline opens the next line of the page**, not another line of the subline. ⇧↵ is the way in. (The first build stayed in the subline, as Dynalist does.)
+2. **A folded item keeps its subline on show.**
+
+So a subline wraps, but typing makes only one per item. Several still work: pasting lines into one makes a subline of each.
 
 ## Keys
 | | |
@@ -27,7 +28,7 @@ Nothing blocks the merge. Two choices are easy to change:
 | ⇧↵ on an item | To the end of its subline, made if there's none. It was the same as Enter before, and still is on a blank line and in code, so nothing else is lost |
 | ⇧↵ in a subline | To the end of the item, or to the heading when the item is the open page |
 | ⇧↵ in the heading | To the open item's subline |
-| Enter in a subline | Another line of it; on an empty last one, the next line of the page, in one undo step |
+| Enter in a subline | The next line of the page, from anywhere in it, in one undo step. Its words aren't split; an empty one goes |
 | Enter at the end of an item | The new line goes after its sublines |
 | Backspace, Delete | Remove an empty subline. At the edge between an item and a subline they never join the two |
 | Tab, ⇧Tab, ⌥⇧↑↓, ⌘⇧↵, ⌘., Plan for | From a subline, act on its item |
@@ -37,7 +38,7 @@ Splitting an item in the middle leaves the subline with the second half, as chil
 ## Existing functions changed
 - **`web/app.js` and its port in `packages/core`:** `parseLines` (new type `sub`, inside the item's `end` but not in `kids`), `toggleChecks`, `moveBlock`, `dragBlocks`, `dropDepths`, `dropBlock`, `mdWriteLine`, `linkable`, search (`findHits`, hit ranges), hide done, `projectView`, `unhide` (`reveal` in core), `planFor`, `lists`, `splitTask`, `lineMarks`, the colouring of a line.
 - **`web/app.js` editor:** `leadAt`, `paint`, `layoutAnswers`, `indentOp`, `moveOp`, `tabKey`, `enterKey`, `backspaceKey`, `deleteKey`, `pasteText`, `record`, `openLine`, `forKey`, the heading's keys, grips.
-- **`apps/web`:** `textStart` now takes the editor state, `backspace` and `del` take the controller. Also `enter`, `indent`, `tab`, `move`, `check`, `zoomIn`, `toggleFold`, paste, `lineColours`, `lift`, touch and hover (a subline stands for its item), `Gutter`, `Guides`. **Possible merge conflicts with `phone-zoom`** in `controller.ts`, `gestures.ts`, `KeyRow.tsx` and `ledger.css`.
+- **`apps/web`:** `textStart` now takes the editor state, `backspace` and `del` take the controller. Also `enter`, `indent`, `tab`, `move`, `check`, `zoomIn`, `toggleFold`, paste, `lineColours`, `lift`, touch and hover (a subline stands for its item), `Gutter`, `Guides`. `phone-zoom` touched some of the same files; it's already merged into this branch.
 - **Fixed on the way:** in the web app, the copy that follows the pointer in a drag broke any line with a `[[link]]` over several rows.
 - `tests/editor.html` takes `?only=keys` or `?only=arrivals`. With the new cases, blood-browser stops the whole page with "Frame handle limit".
 
@@ -46,12 +47,13 @@ Splitting an item in the middle leaves the subline with the second half, as chil
 |---|---|
 | Pages without sublines, new code against the unchanged app | 16 of 16 comparison tests, 500 random pages each |
 | Port against `web/app.js`, sublines on random pages | in `bun run test` |
-| `node --test tests/*.test.mjs` | 85: 81 pass, 4 skipped (4 were skipped before too) |
+| `node --test tests/*.test.mjs` | 86: 81 pass, 5 skipped |
 | `bun run test` | core 57, web 106, sync 107, all pass |
 | `check-types`, `lint`, `node --check` | clean |
-| `tests/editor.html` | keys 98 of 98; arrivals 38 of 46 |
-| `tests/outline.html` | 100 of 100 |
-| Playwright, `apps/web` | 401 passed, 1 failed (below), 244 skipped (each case is for a desk or a phone) |
+| `tests/editor.html` | keys 103 of 103; arrivals 38 of 46 |
+| `tests/outline.html` | 100 of 100, before the Enter change |
+| Playwright, `apps/web`: sublines, keys, hidden marks, seams, phone | 180 passed, 146 skipped (each case is for a desk or a phone) |
+| Playwright, `apps/web`, everything | 401 passed, 1 failed (below), 244 skipped. Run before the Enter change and the merge of `main`, not since |
 | Plain `./build.sh` | builds, with this `web/app.js` in it. Not launched or installed |
 
 **The one Playwright failure is a speed limit**, "a key costs less than a frame on a page of 500 lines": 22 ms against 16, on a busy Mac. Run by turns with the original code, three times each, the original also failed once. Medians for a plan: 20.8, 15.2, 11.9 ms before; 18.4, 11.8, 11.8 ms now. Sublines don't slow typing.
