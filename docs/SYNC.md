@@ -99,6 +99,8 @@ Signing out takes the account's entries off that device: the links go on from th
 ### On the viewer's side
 A view-only page isn't one of the viewer's pages. It's read into memory and shown on a screen of its own, which says "View only", and nothing is stored or synced, so there's no state to migrate and no older version that could try to edit it. The link stays in the address, so a reload shows it again. **Keep a copy** makes a page of their own from what's on the screen. When the link ends, what was there stays on screen until it's closed, and says it has ended. It checks every 4 seconds (2 while changes arrive), and not while hidden.
 
+It shows only what's true for someone else. Pomodoros logged aren't shared, and start times would come from the viewer's clock, so neither is shown, and `?` questions that need them have no answer.
+
 ### Not built
 Editing a single line together. The same lines would then have two sources, the page and the line's own room, and merging both ways is what doubled lines in 2.9.
 
@@ -163,7 +165,7 @@ The 45s rule lets a pause made on another device arrive before this one rings. W
 - Site copy that says "No account, no network" changes to say both are optional.
 
 ## State of the build (Dec 2026)
-Built: merge (`web/sync/merge.js`), client and encryption (`web/sync/client.js`), server (`server/`), offline web app (`web/sw.js`), live links, Google sign-in, sync of pages, settings, timer and wins, quiet on devices you aren't using, a privacy page. Tests: `node --test tests/sync.test.mjs` (files), and with `STORE=redis` in front (the Vercel function on Redis).
+Built: merge (`web/sync/merge.js`), client and encryption (`web/sync/client.js`), server (`server/`), offline web app (`web/sw.js`), live links, view-only links, Google sign-in, sync of pages, settings, timer and wins, quiet on devices you aren't using, a privacy page. Tests: `node --test tests/sync.test.mjs` (files), and with `STORE=redis` in front (the Vercel function on Redis).
 
 Hosting is on Vercel (owner, Dec 2026): `api/index.mjs` with Upstash Redis (`server/redis.mjs`), at `https://www.dynadoro.app`.
 
