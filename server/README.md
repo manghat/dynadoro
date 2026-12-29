@@ -68,4 +68,4 @@ Someone with 20 rings and 10 changes a day comes to about a fifth of a cent a mo
 
 **What the server can see:** Google account ids and emails, sizes and times. Pages and settings arrive encrypted. With push: when blocks end and the push address of the browser to ring, for up to a day. The words arrive encrypted with a key only that device has.
 
-**Limits:** with a data folder, run one process (writes are locked in memory). Live links expire after 30 days without use.
+**Limits:** with a data folder, run one process (writes are locked in memory). Live links, view-only ones too, expire after 30 days without use.

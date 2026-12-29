@@ -91,6 +91,18 @@ test("checking, moving, dropping and editing carry everything along", () => each
   expect(plain(kept(c.S))).toEqual(plain(kept(o.T.state())));
 }), 120_000);
 
+test("a line cut out to share is that line and what's under it, and nothing else", () => each((r) => {
+  for (const [d, was] of pages(r)) {
+    const L = c.parseLines(d.text, d.kind), lines = d.text.split("\n");
+    for (let i = -1; i <= lines.length; i++) {
+      const b = c.branchPage(d, i); expect(plain(b)).toEqual(plain(o.T.branchPage(was, i)));
+      if (!b) continue;
+      expect(Object.keys(b).sort()).toEqual(["kind", "name", "text"]);
+      expect(b.text.split("\n").map((x) => x.trim())).toEqual(lines.slice(i, L[i]!.end! + 1).map((x) => x.trim()));
+    }
+  }
+}), 120_000);
+
 test("page lists, zoom headings, search, tags and links", () => each((r) => {
   for (const [d, was] of pages(r)) {
     const L = c.parseLines(d.text, d.kind), W = o.T.parseLines(was.text, was.kind);

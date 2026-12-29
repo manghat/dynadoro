@@ -642,6 +642,8 @@
       quiet: () => !!(st.account && st.account.key && st.ringer && st.ringer !== st.device),
       linked: (id) => st.links[id] || null,
       shareView, stopView, viewOf,
+      // Lines of this page shared by themselves: where each is, -1 for one that's gone.
+      linesOf: (id) => onPage(id).filter(isLine).map((r) => (st.at[r] === undefined ? st.views[r].i : st.at[r])),
       follow(here = true) { if (!liveViews().length) return; if (!lanes.size) st = load(); follow(here); },
       active: () => !!((st.account && st.account.key) || Object.keys(st.links).length || liveViews().length),
       account: () => st.account,

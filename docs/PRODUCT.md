@@ -291,7 +291,7 @@ The owner picked four of five prototypes (`prototypes/delight/`; the receipt was
 - Press on a line's number and drag up or down to turn it: fives for minutes (ones below five, or with ⇧), half hours, whole pomodoros. Later times roll as they change. It types into the text; one ⌘Z undoes the drag and Esc cancels it. A sideways drag still selects, a click still places the caret.
 
 ### A page as a link
-- The Share button on a page offers two choices: **Edit together** (a live link, docs/SYNC.md) and **Send a copy** (owner: two look-alike buttons were confusing). File → Send a Copy as a Link (⇧⌘C) sends a copy.
+- The Share button on a page offers **Edit together** (a live link, docs/SYNC.md), **View only** and **Send a copy** (owner: one button, as two look-alike ones were confusing). File → Send a Copy as a Link (⇧⌘C) sends a copy.
 - A copy: The whole page is in the link, after the `#`, so it never reaches a server. Ticks come off: you send the plan, not your day.
 - It opens in the browser version, which offers "Open in the Mac app". A page that arrives is added to yours and nothing is replaced.
 
@@ -306,6 +306,17 @@ The owner picked four of five prototypes (`prototypes/delight/`; the receipt was
 - At narrow widths the "numbers are minutes / pomodoros" label under the title is hidden for space, and the menu bar panel never shows it; the placeholder and the guide still say it.
 - The menu bar panel's answer column is narrow, so long answers (`? focus` → "3h 50m of fo…") are cut off. Widening it wraps task names instead, which is worse.
 - Signed ad hoc and built for `arm64` only; fine for this Mac, not for distribution (no Developer ID signing or notarisation yet).
+
+## View-only links, and sharing one line (built, Dec 2026)
+Owner: "View only version of the link. Zoomed in view only: if I have opened a particular bullet and shared it, then it should show that particular bullet only and not the rest." How it works and what holds: docs/SYNC.md, "View-only links".
+
+- **Share is about what's open.** On a page, the page. Zoomed into a line, that line and what's under it, for a view-only link and for a copy. The first words in the menu say which one.
+- Nothing else about the page goes with a line: not its name, not the lines above, not what's logged.
+- Whoever opens a view-only link sees changes as they're made and can't make any. The server refuses their writes; it isn't only a hidden editor. Their screen says "View only" and offers **Keep a copy**.
+- Pomodoros logged and start times aren't shown to them: the first isn't shared, the second would be worked out from their clock.
+- Each link ends by itself: ending the view-only one leaves the editable one, and the other way round. A line that's deleted takes its link with it, and the app says so.
+- The page's Share menu lists the lines shared by themselves, so none is forgotten.
+- Editing one line together isn't offered. The same words would have two sources (docs/SYNC.md, "Not built").
 
 ## Sync and accounts (built, Dec 2026)
 Local-first: everything keeps working offline with no account. Live links need no account. An optional account (Google first, Apple later) syncs everything between your own devices, end-to-end encrypted. This replaces "no account, no sync" for the browser version. The code is public and anyone may run their own server; running it for people is the paid part. Design: `docs/SYNC.md`.

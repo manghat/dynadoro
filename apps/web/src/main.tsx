@@ -17,7 +17,7 @@ async function open() {
   keepLook(platform.core);
   const router = createRouter({ routeTree, history: shell.history, scrollRestoration: () => false }); // the shell's settle() does it; `false` would still jump to the top
   shell.use(router);
-  const follow = async (m: RegExpMatchArray, was?: string) => { const to = await platform.openLink(m[1] as "p" | "auth", m[2]!); if (to.docId) shell.openPage(to.docId, { replace: shell.history.location.href === was }); else if (to.settings) shell.openSettings(to.settings); };
+  const follow = async (m: RegExpMatchArray, was?: string) => { const to = await platform.openLink(m[1] as "p" | "auth", m[2]!); if (to.docId) shell.openPage(to.docId, { replace: shell.history.location.href === was }); else if (to.view) shell.openView(to.view, shell.history.location.href === was); else if (to.settings) shell.openSettings(to.settings); };
   // Opened while this is running. `popstate` comes before `hashchange`, and the router would take the link for a place that
   // isn't there. So the address goes back to where you are before it looks, and the page then takes that step's place.
   addEventListener("popstate", () => { const was = shell.history.location.href, m = take(`#${was}`); if (m) void follow(m, was); }, true);

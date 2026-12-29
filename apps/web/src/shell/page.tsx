@@ -12,7 +12,7 @@ import { Actions } from "./run-card";
 import { useCore, useShell } from "./shell";
 import { useSize, useTouch } from "./size";
 
-const PageMenus = later(() => import("./menus").then((m) => m.PageMenus));
+const PageMenus = later(() => import("./menus").then((m) => m.PageMenus)), ShareMenu = later(() => import("./menus").then((m) => m.ShareMenu));
 
 export function PageView({ id, at, tag }: { id: string; at?: string; tag?: string }) {
   const s = useShell(), core = useCore(), phone = useSize() === "phone", touch = useTouch(), doc = core.doc(id), find = s.ui.use((u) => u.find);
@@ -94,10 +94,13 @@ function ZoomHead({ doc, z }: { doc: Doc; z: { title: string; summary: string; c
   const s = useShell(), phone = useSize() === "phone";
   return (
     <header className="pb-4">
-      <nav aria-label="Where this line sits" className="-ml-2 flex min-w-0 items-center overflow-hidden text-[13px] text-muted phone:text-[15px]">
+      <div className="flex items-center gap-1">
+      <nav aria-label="Where this line sits" className="-ml-2 flex min-w-0 flex-1 items-center overflow-hidden text-[13px] text-muted phone:text-[15px]">
         <IconButton small label="Up one level" onClick={() => s.openPage(doc.id, { at: z.crumbs.at(-1)?.key ?? null })}><ArrowLeft size={16} /></IconButton>
         {z.crumbs.map((c, i) => <span key={i} className="flex min-w-0 items-center">{!!i && <span className="px-1 text-ghost">›</span>}<button type="button" onClick={() => s.openPage(doc.id, { at: c.key })} className="truncate rounded-xs px-1 py-1 hover:text-ink touch:py-3">{c.title || pageName(doc)}</button></span>)}
       </nav>
+      {phone ? <IconButton label="This page" onClick={() => s.ui.set({ sheet: "page" })} className="-mr-2.5"><Ellipsis size={22} /></IconButton> : <Soon of={ShareMenu} ids={["share"]} doc={doc} now={() => <IconButton label="Share this line" onClick={() => s.ui.set({ menu: "share" })}><Share size={17} strokeWidth={1.8} /></IconButton>} />}
+      </div>
       <div className="flex items-baseline justify-between gap-x-4 phone:flex-col phone:items-stretch"><LineName doc={doc} title={z.title} /><span className="shrink-0 text-[13px] text-muted nums phone:text-[15px]">{z.summary}</span></div>
       {!phone && s.core.summary(doc).canStart && !s.core.summary(doc).running && <Button look="soft" size="pill" className="mt-1" onPointerDown={(e) => e.preventDefault()} onClick={s.start}><Play size={10} fill="currentColor" strokeWidth={0} />Start this part</Button>}
     </header>

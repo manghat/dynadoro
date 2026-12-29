@@ -3,6 +3,7 @@ import type { Kind, LineKey } from "./types";
 import type { PLine } from "./ctx";
 import type { Parse } from "./parse";
 import { DONE_RE, MD_BOX_RE, dedent, leadOf } from "./text";
+import type { Doc } from "./types";
 
 /** `order[new line] = old line`, so what's kept per line can follow it. */
 export interface Moved { text: string; order: number[]; at: number; shift: number }
@@ -134,5 +135,12 @@ export function makeOutline({ parseLines }: Parse) {
     const tops = bs.map(([a]) => order.indexOf(a));
     return { text: outText, order, at: tops[0]!, tops, shift: shiftOf(bs[0]![0]), shiftOf, parent: pick.parent >= 0 ? L[pick.parent]!.key : null };
   }
-  return { toggleChecks, moveBlock, dropDepths, dropBlock };
+  // One line and what's under it as a page of its own, for sharing (docs/SYNC.md, "Sharing one line"). The only place
+  // that cuts it out: nothing else about the page may be in here.
+  function branchPage(doc: Pick<Doc, "kind" | "text">, line: number): { kind: Kind; name: string; text: string } | null {
+    const l = parseLines(doc.text, doc.kind)[line]; if (!l || l.type === 'blank' || l.type === 'code') return null;
+    const text = doc.text.split('\n').slice(line, l.end + 1).map((raw) => (raw.trim() ? dedent(raw, l.ind) : '')).join('\n');
+    return { kind: doc.kind, name: l.title!.slice(0, 60), text };
+  }
+  return { toggleChecks, moveBlock, dropDepths, dropBlock, branchPage };
 }

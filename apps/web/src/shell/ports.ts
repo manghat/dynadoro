@@ -83,7 +83,10 @@ export interface PlatformStatus {
   online: boolean;
   sync: { state: "off" | "ok" | "busy" | "offline" | "locked" | "error"; email?: string; at?: number; error?: string };
   offer: Offer | null;
+  /** One entry for each link there is, so whoever shows them hears of a new one. */
+  shared: string[];
 }
+export interface SharedPage { kind: Doc["kind"]; name: string; text: string }
 export interface Platform {
   core: Core;
   status(): PlatformStatus;
@@ -95,10 +98,17 @@ export interface Platform {
   exportPages(docId?: string): Promise<void>;
   importFiles(files: File[]): Promise<{ docIds: string[] }>;
   /** Share → "Send a copy" and "Edit together". They do the clipboard and say what happened. */
-  sendCopy(docId: string): Promise<void>;
-  live: { available: boolean; shared(docId: string): boolean; share(docId: string): Promise<void>; stop(docId: string): Promise<void> };
+  sendCopy(docId: string, line?: number | null): Promise<void>;
+  live: {
+    available: boolean; shared(docId: string): boolean; share(docId: string): Promise<void>; stop(docId: string): Promise<void>;
+    /** View-only links, to the page (`line` null) or to one line and what's under it. `lines`: the page's lines that have one. */
+    viewed(docId: string, line: number | null): boolean; lines(docId: string): number[];
+    shareView(docId: string, line: number | null): Promise<void>; stopView(docId: string, line: number | null, link?: string | null): Promise<void>;
+  };
+  /** What a view-only link shows now; no page when nothing has changed since `version`. Throws `{ status: 404 }` once it has ended. */
+  look(code: string, version: number): Promise<{ version: number; page: SharedPage | null }>;
   /** `#p=…` and `#auth=…` in the address, already taken out of it. Answers the page to show, if there is one. */
-  openLink(kind: "p" | "auth", code: string): Promise<{ docId?: string; settings?: SettingsSection }>;
+  openLink(kind: "p" | "auth", code: string): Promise<{ docId?: string; settings?: SettingsSection; view?: string }>;
 
   /** Settings → Sync and Settings → This device: rows for a shell `Group` (packages/ui "settings"). */
   SyncSettings: ComponentType;
