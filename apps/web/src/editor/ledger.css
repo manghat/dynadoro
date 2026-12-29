@@ -2,7 +2,7 @@
    (bands), .lg-ed (the text), .lg-over (bullets, answers, what floats). Positions come from the text's own layout. */
 /* A row of text is --row; a line has --pad above and below, so a wrapped line holds together and lines stay apart. */
 .lg { --fs: 17px; --row: calc(26px * var(--ed-lhk, 1)); --pad: calc(5px * var(--ed-lhk, 1)); --lh: calc(var(--row) + 2 * var(--pad)); --ans-w: 250px; --gap: 28px; --bul: 22px; --chev: 18px; position: relative; color: var(--text); }
-.lg.phone { --fs: 16.5px; --row: calc(24px * var(--ed-lhk, 1)); --pad: calc(7px * var(--ed-lhk, 1)); --ans-w: 72px; --gap: 10px; --bul: 26px; }
+.lg.phone { --fs: 16.5px; --row: calc(24px * var(--ed-lhk, 1)); --pad: calc(7px * var(--ed-lhk, 1)); --ans-w: 72px; --gap: 10px; --bul: 26px; --fold: 44px; }
 /* A finger on a wide screen: a row is 44px, so what's in it is big enough to hit. */
 .lg.touch:not(.phone) { --pad: calc(9px * var(--ed-lhk, 1)); }
 .lg button, .lg-swipe button { font: inherit; color: inherit; background: none; border: 0; padding: 0; margin: 0; cursor: pointer; -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
@@ -30,6 +30,8 @@
 /* The answer takes room from the first row only: the rest of a long line runs the full width under it. */
 .lg.phone .cm-line.ln-ans::before { content: ""; float: right; width: calc(var(--ans-w) + var(--gap)); height: var(--row); }
 .lg.phone .cm-line.ln-wide { --ans-w: 118px; }
+/* A parent's first row also leaves room for the chevron that folds it. */
+.lg.phone .cm-line.ln-kids::before { content: ""; float: right; width: calc(var(--ans-w) + 8px + var(--fold)); height: var(--row); }
 .lg .cm-line.lg-gone { height: 0; padding: 0; overflow: hidden; }
 .lg .lg-drawn .cm-content { caret-color: transparent; }
 .lg-caret { position: absolute; z-index: 3; left: 0; top: 0; pointer-events: none; display: none; overflow: hidden; white-space: pre; text-align: center; border-radius: 1.5px; background: var(--focus-ink); color: var(--bg); }
@@ -98,7 +100,7 @@
 .lg-bul:hover i { background: var(--focus-b); transform: scale(1.35); } .lg-bul.grip { cursor: grab; } .lg-bul.grip:hover { color: var(--text); }
 .lg-gut .lg-fold { width: var(--chev); height: var(--lh); margin-left: calc(var(--bul) * -1 - var(--chev)); display: grid; place-items: center; color: var(--muted); opacity: 0; transition: opacity .15s; } .lg-fold svg { transition: transform .2s var(--ease); } .lg-fold.shut svg { transform: rotate(-90deg); }
 .lg-fold.hov, .lg-fold:hover, .lg-fold:focus-visible, .lg.touch .lg-fold { opacity: 1; } .lg-fold:hover { color: var(--text); }
-.lg.phone .lg-gut .lg-fold { width: var(--bul); margin-left: calc(var(--bul) * -1); opacity: 1; } .lg.phone .lg-fold.shut { color: var(--text); }
+.lg.phone .lg-gut .lg-fold { left: auto; right: calc(var(--ans-w) + 8px); width: var(--fold); margin: 0; opacity: 1; } .lg.phone .lg-gut .lg-fold.wide { --ans-w: 118px; } .lg.phone .lg-gut .lg-fold.away { opacity: 0; } .lg.phone .lg-gut .lg-fold::after { content: none; } .lg.phone .lg-fold.shut { color: var(--text); }
 /* A finger needs more than the mark it aims at, mostly toward the edge, where there's no text to hit by mistake. */
 .lg.touch :is(.lg-bul, .lg-fold)::after { content: ""; position: absolute; inset: 0 0 0 -18px; }
 .lg-lines { position: absolute; inset: 0; pointer-events: none; } .lg-guide { position: absolute; left: 0; top: 0; width: 1px; margin-left: calc(var(--bul) / -2); background: rgb(var(--rule) / .1); }

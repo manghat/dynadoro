@@ -39,7 +39,7 @@ export function Ledger({ core, doc, ref, touch = isTouch(), ...rest }: LedgerPro
       <div className="lg-under" aria-hidden>{s && c && <Bands s={s} />}</div>
       <div className="lg-lines" aria-hidden>{s && <Guides s={s} />}</div>
       <div ref={host} className="lg-ed" />
-      {c && s && <div className="lg-over"><Gutter c={c} s={s} hover={c.hoverLine} /><Answers c={c} s={s} />{swipe && <SwipeLayer c={c} s={s} w={swipe} close={() => close.current()} />}{!keys && <Suggest c={c} at={s.hang} />}<Chip c={c} s={s} /></div>}
+      {c && s && <div className="lg-over"><Gutter c={c} s={s} hover={c.hoverLine} swiped={swipe?.line ?? -1} /><Answers c={c} s={s} />{swipe && <SwipeLayer c={c} s={s} w={swipe} close={() => close.current()} />}{!keys && <Suggest c={c} at={s.hang} />}<Chip c={c} s={s} /></div>}
       {c && s?.empty && <button type="button" className="lg-first" onClick={() => c.focus()}>{emptyBranch(doc.kind)}</button>}
     </div>
     {c && s && <Slots c={c} s={s} />}
@@ -58,16 +58,17 @@ function Bands({ s }: { s: Shot }) {
     return row?.band ? <div key={p.line} className={`band ${row.band}${/paused/.test(row.cls) ? " paused" : ""}`} style={at}>{row.band.startsWith("now") && <i data-fill />}</div> : null;
   })}</>;
 }
-function Gutter({ c, s, hover }: { c: Controller; s: Shot; hover: number }) {
+function Gutter({ c, s, hover, swiped }: { c: Controller; s: Shot; hover: number; swiped: number }) {
   const { lines: L, doc } = s.page;
   return <div className="lg-gut">{s.spots.map((p) => {
     const l = L[p.line]; if (!l || l.type === "blank") return null;
     if (l.type === "code") return l.fence === "open" ? <Copy key={p.line} c={c} l={l} top={p.top} /> : null;
     const bullet = bulleted(s, l), shut = !!l.kids && (!!doc.folded[l.key] || !firstKid(s, l));
-    return <Mark key={p.line} c={c} p={p} l={l} bullet={bullet} shut={shut} grip={hover === p.line && !s.touch} phone={s.phone} />;
+    return <Mark key={p.line} c={c} p={p} l={l} bullet={bullet} shut={shut} grip={hover === p.line && !s.touch} phone={s.phone} wide={s.phone && !!s.page.rows[p.line] && c.wide(s.page.rows[p.line]!)} away={swiped === p.line} />;
   })}</div>;
 }
-const bulleted = (s: Shot, l: Line) => s.outlined && !((l.parent < 0 || l.parent === s.root) && (!l.kids || l.type === "q"));
+/** Inside an opened line, a phone marks the first level too: there's no pointer or key to open those lines with. */
+const bulleted = (s: Shot, l: Line) => s.outlined && !((l.parent < 0 || l.parent === s.root) && (l.type === "q" || (!l.kids && !(s.phone && l.parent >= 0))));
 /** A thin line down from each open parent, behind the text. */
 function Guides({ s }: { s: Shot }) {
   return <>{s.spots.map((p) => {
@@ -77,17 +78,18 @@ function Guides({ s }: { s: Shot }) {
 }
 const firstKid = (s: Shot, l: Line) => { for (let i = l.line + 1; i <= l.end; i++) if (!s.hidden(i)) return true; return false; };
 const lastKid = (s: Shot, l: Line) => { for (let i = l.end; i > l.line; i--) if (!s.hidden(i)) return i; return l.line; };
-interface MarkProps { c: Controller; p: Spot; l: Line; bullet: boolean; shut: boolean; grip: boolean; phone: boolean }
-const Mark = memo(function Mark({ c, p, l, bullet, shut, grip, phone }: MarkProps) {
+interface MarkProps { c: Controller; p: Spot; l: Line; bullet: boolean; shut: boolean; grip: boolean; phone: boolean; wide: boolean; away: boolean }
+const Mark = memo(function Mark({ c, p, l, bullet, shut, grip, phone, wide, away }: MarkProps) {
   if (!bullet && !grip) return null;
   const at = { transform: `translate(${p.x}px, ${p.top}px)` }, fold = () => c.run({ do: "fold", docId: c.docId, key: l.key }), kids = !!l.kids, name = l.title || "this line";
-  // A phone has room for one mark: a parent's is its chevron, which folds. Opening a line is a swipe, or in its tray.
+  // The bullet opens the line, everywhere. A phone has no room for two marks before the words, so there the chevron that
+  // folds is on the right, beside the answer (`ln-kids` keeps the words clear of it).
   return <>
-    {bullet && !(phone && kids) && <button type="button" data-grip={p.line} tabIndex={-1} className={`lg-bul${kids ? " par" : ""}${shut ? " shut" : ""}${grip ? " grip" : ""}`} style={at} title="Zoom in  ⌘.  ·  Drag to move" aria-label={`Open ${name}`} onMouseDown={keepCaret} onClick={(e) => { if (e.altKey && kids) fold(); else c.zoom(l.key); }}>{grip ? <GripVertical size={13} /> : <i />}</button>}
+    {bullet && <button type="button" data-grip={p.line} tabIndex={-1} className={`lg-bul${kids ? " par" : ""}${shut ? " shut" : ""}${grip ? " grip" : ""}`} style={at} title="Zoom in  ⌘.  ·  Drag to move" aria-label={`Open ${name}`} onMouseDown={keepCaret} onClick={(e) => { if (e.altKey && kids) fold(); else c.zoom(l.key); }}>{grip ? <GripVertical size={13} /> : <i />}</button>}
     {!bullet && grip && <button type="button" data-grip={p.line} tabIndex={-1} className="lg-bul grip" style={at} title="Drag to move" aria-label={`Move ${name}`} onMouseDown={keepCaret}><GripVertical size={13} /></button>}
-    {bullet && kids && <button type="button" data-grip={phone ? p.line : undefined} className={`lg-fold${shut ? " shut" : ""}${grip ? " hov" : ""}`} style={at} title={shut ? "Unfold" : "Fold"} aria-label={`${shut ? "Unfold" : "Fold"} ${name}`} aria-expanded={!shut} onMouseDown={keepCaret} onClick={fold}><ChevronDown size={phone ? 15 : 12} strokeWidth={2.2} /></button>}
+    {bullet && kids && <button type="button" className={`lg-fold${shut ? " shut" : ""}${grip ? " hov" : ""}${wide ? " wide" : ""}${away ? " away" : ""}`} style={phone ? { transform: `translateY(${p.top}px)` } : at} title={shut ? "Unfold" : "Fold"} aria-label={`${shut ? "Unfold" : "Fold"} ${name}`} aria-expanded={!shut} onMouseDown={keepCaret} onClick={fold}><ChevronDown size={phone ? 15 : 12} strokeWidth={2.2} /></button>}
   </>;
-}, (a, b) => a.p.x === b.p.x && a.p.top === b.p.top && a.p.height === b.p.height && a.p.line === b.p.line && a.l.key === b.l.key && !!a.l.kids === !!b.l.kids && a.bullet === b.bullet && a.shut === b.shut && a.grip === b.grip && a.phone === b.phone);
+}, (a, b) => a.p.x === b.p.x && a.p.top === b.p.top && a.p.height === b.p.height && a.p.line === b.p.line && a.l.key === b.l.key && !!a.l.kids === !!b.l.kids && a.bullet === b.bullet && a.shut === b.shut && a.grip === b.grip && a.phone === b.phone && a.wide === b.wide && a.away === b.away);
 
 function Copy({ c, l, top }: { c: Controller; l: Line; top: number }) {
   const [did, setDid] = useState(false);
