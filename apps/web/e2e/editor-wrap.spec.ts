@@ -4,8 +4,9 @@ import { line, open, select, setup, shown, text } from "./editor-kit";
 let errors: string[] = []; test.beforeEach(async ({ page }) => { await page.setViewportSize({ width: 390, height: 844 }); errors = await open(page); }); test.afterEach(() => expect(errors).toEqual([]));
 
 for (const kind of ["plan", "project"] as const) for (const len of ["- 45", "- 15m", "- 1.5h", "- 3p", ": 20", "-  5", "- 2h\n  step - 1h"]) for (const mark of ["", "✓ "]) test(`${kind}: "${mark}… ${len.replace("\n", " / ")}" wraps as one`, async ({ page }) => {
+  // A parent's first row is shorter by the chevron that folds it, so its names start shorter.
   // Tall, so every line is drawn. Names one letter longer each time, so the row runs out at every place it can.
-  await page.setViewportSize({ width: 390, height: 4200 }); const all = Array.from({ length: 22 }, (_, i) => `${mark}Write the #deep ${"abcdefghijklmnopqrstuvw".slice(0, i + 1)} ${len}`).join("\n"); await setup(page, kind, all);
+  await page.setViewportSize({ width: 390, height: 4200 }); const all = Array.from({ length: 22 }, (_, i) => `${mark}Write ${len.includes("\n") ? "" : "the "}#deep ${"abcdefghijklmnopqrstuvw".slice(0, i + 1)} ${len}`).join("\n"); await setup(page, kind, all);
   const got = await page.locator(".cm-line").evaluateAll((els) => els.filter((e) => /#deep/.test(e.textContent!)).map((e) => {
     const lens = [...e.querySelectorAll(".lg-len")], box = e.getBoundingClientRect(), r = lens[0]?.getClientRects(), row = parseFloat(getComputedStyle(e).lineHeight);
     return { n: lens.length, rows: new Set([...(r ?? [])].map((x) => Math.round(x.top))).size, tall: !!r?.[0] && r[0].height > row * 1.3, out: !!r?.[0] && r[0].right > box.right + 1, says: lens[0]?.textContent, wrapped: box.height > row * 1.9 };

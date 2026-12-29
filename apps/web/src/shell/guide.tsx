@@ -25,7 +25,7 @@ export function Guide({ kind, closable }: { kind: Kind; closable: boolean }) {
         {closable && <IconButton small label="Close" onClick={() => s.set({ guide: false })}><X size={15} /></IconButton>}</div>
       <dl className="mt-3 divide-y divide-line">{rows.map(([code, read]) => <div key={code} className="grid grid-cols-[minmax(190px,auto)_1fr] items-baseline gap-x-5 py-1.75 phone:grid-cols-1"><dt className="page-text text-[13.5px] whitespace-pre phone:text-[15px]">{code}</dt><dd className="text-[13px] text-muted phone:text-[14px]">{read}</dd></div>)}</dl>
       <p className="mt-3 max-w-[68ch] text-[13px] text-pretty text-muted phone:text-[14px]">
-        {touch ? "Swipe a line right to check it off, left for more. Press and hold to move it." : <>The page is the timer. {keyFor("start")} starts from the line you’re on, {keyFor("toggle")} pauses, {keyFor("done")} checks off the running step. <button type="button" className="text-focus-ink underline underline-offset-2" onClick={() => s.ui.set({ keys: true })}>Every key</button></>}
+        {touch ? "Swipe a line right to check it off, left for more. Tap its dot to open it. Press and hold to move it." : <>The page is the timer. {keyFor("start")} starts from the line you’re on, {keyFor("toggle")} pauses, {keyFor("done")} checks off the running step. <button type="button" className="text-focus-ink underline underline-offset-2" onClick={() => s.ui.set({ keys: true })}>Every key</button></>}
         {!!tags.length && <> Tags to start with: {tags.map((t, i) => <span key={t.name}>{!!i && ", "}<span data-t={t.name} title={t.hint} className="text-tag">#{t.name}</span></span>)}.</>}
       </p>
     </section>

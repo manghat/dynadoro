@@ -317,7 +317,7 @@ export class Controller {
       const now = Date.now(); for (const [k, t] of this.flashes) if (t < now) this.flashes.delete(k);
       return {
         page, spots, col, width: this.host.clientWidth, phone: this.phone, touch: this.touch, pad: h.pad, root: this.root, hidden,
-        outlined: L.some((l) => l.kids && l.type !== "code" && !hidden(l.line)), bottomOf,
+        outlined: L.some((l) => (l.kids || (this.phone && this.root != null && l.parent === this.root && l.type !== "q" && l.type !== "blank")) && l.type !== "code" && !hidden(l.line)), bottomOf,
         caret: view.hasFocus ? doc.lineAt(state.selection.main.head).number - 1 : -1, focused: view.hasFocus, empty: span.from > span.to, blank: doc.length === 0,
         slots: new Map(this.slotEls), tray: this.tray, flash: new Map(this.flashes), hang: this.hanging(),
       };
