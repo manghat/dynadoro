@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createRequire } from 'node:module';
 import { createApp } from '../server/server.mjs';
+import { redisStore } from '../server/redis.mjs';
 
 const require = createRequire(import.meta.url);
 const M = require('../web/sync/merge.js');
@@ -305,8 +306,9 @@ test('checks on Redis: few commands, never the whole blob, and the daily touch s
   await signIn(a); await a.sync.share('p'); await a.sync.sync(); await a.sync.sync();
   const st = JSON.parse(a.saved), token = st.account.token, vault = `/api/vault?v=${st.version}`, room = `/api/rooms/${st.links.p.r}?v=1`;
   const spent = async (path, t) => { redis.log.length = 0; const r = await ask(path, t); assert.equal(r.status, 200); return redis.log.map((c) => c[0]).filter((c) => c !== 'PEXPIRE'); };
-  assert.deepEqual(await spent(vault, token), ['INCR', 'GET', 'GETRANGE']);
-  assert.deepEqual(await spent(room), ['INCR', 'GETRANGE']);
+  await ask(vault, token); // the session is known for a minute from here
+  assert.deepEqual(await spent(vault, token), ['GETRANGE']);
+  assert.deepEqual(await spent(room), ['GETRANGE']);
 
   // An instance from before this change writes the same record and nothing else: it's still noticed.
   const vk = `dyna-preview:vaults:${st.account.id}`, rk = `dyna-preview:rooms:${st.links.p.r}`;
@@ -315,24 +317,50 @@ test('checks on Redis: few commands, never the whole blob, and the daily touch s
   assert.ok((await (await ask(vault, token)).json()).data);
 
   const old = Date.now() - 2 * 864e5, sk = [...redis.data.keys()].find((k) => k.includes(':sessions:') && JSON.parse(redis.data.get(k).v).account === st.account.id);
-  edit(sk, (x) => ({ ...x, seen: old })).until = Date.now() + 5000;
-  edit(rk, (x) => ({ ...x, used: old })).until = Date.now() + 5000;
-  await ask(vault, token); await ask(room);
+  edit(sk, (x) => ({ ...x, seen: old })).until = Date.now() + 12e4;
+  edit(rk, (x) => ({ ...x, used: old })).until = Date.now() + 12e4;
+  const real = Date.now; Date.now = () => real() + 61e3; // past the minute a session is known for
+  try { await ask(vault, token); await ask(room); } finally { Date.now = real; }
   for (const [k, field] of [[sk, 'seen'], [rk, 'used']]) {
     const x = redis.data.get(k);
     assert.ok(JSON.parse(x.v)[field] > old, field); assert.ok(x.until > Date.now() + 864e5, `${field}: expiry moved`);
   }
 });
 
-test('checks: every request counts towards the limit', { skip: !onRedis }, async () => {
-  const hits = () => [...redis.data].filter(([k]) => k.includes(':hits:')).reduce((n, [, x]) => n + +x.v, 0);
-  const before = hits(); for (let i = 0; i < 5; i++) await ask('/api/config');
-  assert.equal(hits() - before, 5);
-  for (const [k, x] of redis.data) if (k.includes(':hits:')) { assert.ok(x.until > 0, 'expires'); x.v = '900'; }
-  // The window may roll over mid-test; asking twice in one can't.
-  const codes = [(await ask('/api/config')).status];
-  assert.ok(codes[0] === 429 || new Date().getSeconds() < 2);
-  redis.data.forEach((_x, k) => { if (k.includes(':hits:')) redis.data.delete(k); });
+test('limits: every request is counted here for free, new links across instances', { skip: !onRedis }, async () => {
+  const store = redisStore(`http://localhost:${redis.server.address().port}`, 't', 'limits');
+  const start = async () => { const { handler } = await createApp({ store, PUBLIC_URL: base, TRUST_PROXY: '1' }); const s = createServer(handler); await new Promise((ok) => s.listen(0, ok)); return s; };
+  const one = await start(), two = await start();
+  const on = (s, path, ip, o = {}) => fetch(`http://localhost:${s.address().port}${path}`, { ...o, headers: { 'x-forwarded-for': ip } }).then(async (r) => { await r.text(); return r.status; });
+  try {
+    redis.log.length = 0;
+    for (let i = 0; i < 900; i++) assert.equal(await on(one, '/api/config', '1.1.1.1'), 200);
+    assert.equal(await on(one, '/api/config', '1.1.1.1'), 429);
+    assert.equal(await on(one, '/api/config', '2.2.2.2'), 200, 'someone else is fine');
+    assert.equal(redis.log.length, 0);
+    const make = (s) => on(s, '/api/rooms', '3.3.3.3', { method: 'POST', body: JSON.stringify({ data: 'x'.repeat(40) }) });
+    const codes = []; for (let i = 0; i < 31; i++) codes.push(await make(i % 2 ? one : two));
+    // The hour may roll over mid-test.
+    assert.ok(codes[30] === 429 || new Date().getMinutes() === 0); assert.ok(codes.slice(0, 30).every((c) => c === 200));
+  } finally { one.close(); two.close(); }
+});
+
+test('a session is remembered for a minute: signing out ends it here at once, elsewhere within the minute', { skip: !onRedis }, async () => {
+  sub = 'person-known';
+  const a = device({ p: page('Write - 20') }); await signIn(a);
+  const { version } = JSON.parse(a.saved), token = a.sync.account().token, path = `/api/vault?v=${version}`;
+  const store = redisStore(`http://localhost:${redis.server.address().port}`, 't', 'dyna-preview');
+  const other = createServer((await createApp({ store, PUBLIC_URL: base })).handler); await new Promise((ok) => other.listen(0, ok));
+  const there = () => fetch(`http://localhost:${other.address().port}${path}`, { headers: { authorization: `Bearer ${token}` } }).then(async (r) => { await r.text(); return r.status; });
+  const real = Date.now;
+  try {
+    assert.equal(await there(), 200);
+    await a.sync.signOut();
+    assert.equal((await ask(path, token)).status, 401);
+    assert.equal(await there(), 200);
+    Date.now = () => real() + 61e3;
+    assert.equal(await there(), 401);
+  } finally { Date.now = real; other.close(); }
 });
 
 // ─── Overlapping edits ───
@@ -464,8 +492,8 @@ test('writes on Redis: one trip and few commands', { skip: !onRedis }, async () 
   const cost = () => redis.log.reduce((n, c) => n + (c[0] === 'PEXPIRE' ? 0 : c[0] === 'EVAL' ? 3 : 1), 0);
   const st = JSON.parse(a.saved);
   const put = async (path, version, token) => { redis.log.length = 0; const r = await fetch(base + path, { method: 'PUT', headers: token ? { authorization: `Bearer ${token}` } : {}, body: JSON.stringify({ data: 'x'.repeat(40), version }) }); return [r.status, cost()]; };
-  assert.deepEqual(await put('/api/vault', st.version, st.account.token), [200, 5]);
-  assert.deepEqual(await put(`/api/rooms/${st.links.q.r}`, 1), [200, 4]);
+  assert.deepEqual(await put('/api/vault', st.version, st.account.token), [200, 3]);
+  assert.deepEqual(await put(`/api/rooms/${st.links.q.r}`, 1), [200, 3]);
   assert.equal((await put('/api/vault', st.version, st.account.token))[0], 409);
   assert.equal((await put('/api/rooms/nosuchroom12', 0))[0], 404);
   const room = JSON.parse(redis.data.get(`dyna-preview:rooms:${st.links.q.r}`).v);

@@ -131,6 +131,13 @@ Dynalist-style depth inside the same ledger. Full design and the psychology behi
 - Nudges: `split` on steps over ~4 pomodoros, `first step?` on a goal with nothing runnable under it, the next step's play button always visible, a branch glows and gets its own message when its last step finishes.
 - Plans log how long each block really took; done lines and the done screen show it (gold when over). A checked line keeps its took time across runs, restarts and relaunches (owner, Dec 2026): it's saved with the page. Running the line again replaces it. Questions indented under a branch answer for that branch.
 
+## Opening a line on a phone (built, Dec 2026)
+The owner: "on the mobile, we are unable to zoom into one bullet which is nested." Details: `docs/handoff/26-phone-zoom.REPORT.md`.
+- **A tap on the bullet opens the line**, with or without children, as a click does on a desktop. Before, a parent on a phone showed its fold chevron in the bullet's place, so a tap there folded it.
+- **The chevron that folds is on the right on a phone**, just before the answer. There's no room for two marks before the words.
+- **Inside an opened line, every line has a bullet on a phone**, the first level too: a phone has no ⌘. to open those with. Top-level lines of a page with nothing under them stay bare, as on a desktop; a swipe left opens them.
+- The swipe's Open and the tray's Open stay.
+
 ## Drag to move (built, Dec 2026)
 The owner: "I want to be able to drag and drop re-arrange the items." Details: `docs/handoff/15-drag.REPORT.md`.
 - **A grip on every line, on hover** (owner's call, Dec 2026). While the pointer is on a line, a faint six-dot grip takes the place of its bullet (or sits where a bullet would be on a bare top-level line). It sits in the bullet's spot rather than beside it because a parent's fold chevron already fills the space to its left, right at the page's edge. A click on it still does what the bullet does (zoom; ⌥-click folds); a drag starts once the pointer has moved 5px. The bullet itself drags too. Nothing new on the page until you reach for it.
