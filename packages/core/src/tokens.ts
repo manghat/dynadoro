@@ -68,7 +68,7 @@ export function makeTokens({ resolveLink }: Links) {
         // `# `…`###### ` is a heading (still never a step); `//` and `#` before a digit or symbol stay quiet comments.
         const h = body.match(/^(#{1,6})(\s+|$)/);
         if (h) { add(a, end, `md-tok md-h md-h${h[1]!.length}`); add(a, a + h[0].length, "md-mk"); return inline(a + h[0].length, end); }
-        const sub = body.match(SUB_RE);
+        const sub = line?.type === "sub" && body.match(SUB_RE);
         if (sub) { add(a, end, "md-tok hl-sub"); add(a, a + sub[0].length, "md-mk"); return inline(a + sub[0].length, end); }
         add(at, end, "hl-comment"); return decorate(at, end);
       }
@@ -112,7 +112,7 @@ export function makeTokens({ resolveLink }: Links) {
   const memo = new Map<string, Token[]>();
   function tokens(raw: string, _kind: Kind, line?: PLine): Token[] {
     if (raw.includes("[[")) return colour(raw, line);
-    const code = line?.type === "code" ? `${line.fence}|${line.one ? 1 : 0}|${line.marks || 0}|${line.code ? 1 : 0}` : "", key = `${code}|${line?.est || ""}|${raw}`;
+    const code = line?.type === "code" ? `${line.fence}|${line.one ? 1 : 0}|${line.marks || 0}|${line.code ? 1 : 0}` : line?.type === "sub" ? "sub" : "", key = `${code}|${line?.est || ""}|${raw}`;
     let had = memo.get(key);
     if (!had) { if (memo.size > 5000) memo.clear(); memo.set(key, (had = colour(raw, line))); }
     return had;

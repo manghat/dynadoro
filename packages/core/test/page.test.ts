@@ -72,7 +72,7 @@ test("colours", () => each((r) => {
       if (L[i]!.type === "code" || /\([^)]*[[*_`~h(]/.test(raw)) return; // code has no hook; the shipped spans can overlap in brackets
       const l = { ...L[i]!, est: L[i]!.type === "group" ? est[i] : undefined } as PLine, on: string[][] = Array.from({ length: raw.length }, () => []);
       for (const t of c.tokens(raw, d.kind, l)) for (let k = t.from; k < t.to; k++) on[k]!.push(...t.cls.split(" "));
-      const want = painted(o.T.hlLine(raw, was.kind, W[i].type === "group" ? est[i] : undefined));
+      const want = painted(W[i].type === "sub" ? o.T.hlSub(raw) : o.T.hlLine(raw, was.kind, W[i].type === "group" ? est[i] : undefined));
       if (want.length === raw.length) expect(on.map((x) => x.sort().join(" ")), raw).toEqual(want);
     });
   }

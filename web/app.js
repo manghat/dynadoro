@@ -1005,6 +1005,12 @@ Marketing and planning - 3
     for (const m of s.matchAll(MD_CODE_RE)) { out += plain(s.slice(i, m.index)) + mdTok('md-code', m[1], esc(m[2])); i = m.index + m[0].length; }
     return out + plain(s.slice(i));
   }
+  // A subline, wherever a line is quoted: its words, the mark hidden. (A `//> ` that isn't one stays a comment.)
+  function hlSub(raw) {
+    const n = raw.length - raw.trimStart().length, m = raw.slice(n).match(SUB_RE)[0];
+    return `${esc(raw.slice(0, n))}<span class="md-tok hl-sub"><span class="md-mk">${esc(m)}</span>${mdInline(raw.slice(n + m.length))}</span>`;
+  }
+  const hlOf = (l, raw, kind) => (l.type === 'sub' ? hlSub(raw) : hlLine(raw, kind));
   // `estimate` marks a parent's own number as an estimate ('est', or 'over' when its steps add up to more), so it never
   // reads as the total, which is in the answer column.
   function hlLine(raw, kind, estimate) {
@@ -1016,8 +1022,6 @@ Marketing and planning - 3
       // `# `…`###### ` is a heading (still never a step); `//` and `#` before a digit or symbol stay quiet comments.
       const h = body.match(/^(#{1,6})(\s+|$)/);
       if (h) return `${esc(ws)}<span class="md-tok md-h md-h${h[1].length}"><span class="md-mk">${esc(h[0])}</span>${mdInline(body.slice(h[0].length))}</span>`;
-      const sb = body.match(SUB_RE);
-      if (sb) return `${esc(ws)}<span class="md-tok hl-sub"><span class="md-mk">${esc(sb[0])}</span>${mdInline(body.slice(sb[0].length))}</span>`;
       return `<span class="hl-comment">${decorate(esc(raw))}</span>`;
     }
     if (/^(?:-{3,}|\*{3,}|_{3,})\s*$/.test(body)) return `${esc(ws)}<span class="md-tok md-hr">${esc(body)}</span>`;
@@ -3288,7 +3292,12 @@ Marketing and planning - 3
         subMarks = [];
         if (val.includes('//>')) {
           const ls = val.split('\n'), F = codeFences(ls), v = ed.view, inCode = !!v && v.root >= 0 && FENCE_RE.test(rawLine(v, v.root).trim());
-          if (!inCode) ls.forEach((t, i) => { const m = !F[i] && t.replace(LEAD_RE, '').match(SUB_RE); if (m) subMarks[i] = m[0].length; });
+          // As parseLines has it: indented, under an item or its other sublines. A zoomed line is the first one's item.
+          let host = v && v.root >= 0 ? -1 : Infinity;
+          if (!inCode) ls.forEach((t, i) => {
+            const n = t.match(LEAD_RE)[0].length, m = !F[i] && n > host && t.slice(n).match(SUB_RE);
+            if (m) subMarks[i] = m[0].length; else host = F[i] || !t.trim() ? Infinity : n;
+          });
         }
       }
       return subMarks[k] || 0;
@@ -4933,7 +4942,7 @@ Marketing and planning - 3
   // tests/outline.html loads the app with ?test and checks the roll-up through these (no effect otherwise).
   if (/[?&]test\b/.test(location.search)) {
     window.TempoTest = { state: () => S, onDocText, planFor, plannedSteps, parseLines, writeUnits, measure, pomoSegs, rollup, projectStats, planSnapshot, planSchedule, ledgerRows, answerQ, zoomSummary,
-      dockHTML, budgetMarks, hlLine, toggleChecks, moveBlock, carryKeys, doneBranches, lineMarks, renderAll: () => renderAll(),
+      dockHTML, budgetMarks, hlLine, hlSub, toggleChecks, moveBlock, carryKeys, doneBranches, lineMarks, renderAll: () => renderAll(),
       tokenAt, resolveLink, tagIndex, tagged, litLines, backlinks, linkTextFor, tagSuggestions, starterTags, tagsHTML: () => tagsHTML(),
       editors, curDoc: () => curDoc(), select: (id) => select(id),
       nextTask, winsAnswer, syncRunFromDoc, advance, projectRunMins, restartPlan, segInfo, runEyebrow, runCardHTML, timeline, notesHTML, doneRun, askAct, wonPrimary,
@@ -5191,7 +5200,7 @@ Marketing and planning - 3
         return `<div class="fv-group"><button class="fv-gh" data-fon="${g.doc.id}" title="Open ${esc(docName(g.doc))}, showing only what matches">${glyph(g.doc)}<b>${esc(docName(g.doc))}</b><i>${kind(g.doc)}</i><span class="fv-cnt">${matches(g.lines.length)}</span></button>
           <div class="fv-res">${g.lines.slice(0, MAX).map((l) => {
             const t = (raw[l.line] || '').trim(), path = l.path.map(plainText).join(' › ');
-            return `<button class="fv-it tv-line${l.done ? ' done' : ''}" data-fgo="${g.doc.id}:${l.line}">${path ? `<span class="tv-path">${markHTML(esc(path), hitRanges(path, terms))}</span>` : ''}<span class="tv-text">${markHTML(hlLine(t, g.doc.kind), hitRanges(t, terms))}</span></button>`;
+            return `<button class="fv-it tv-line${l.done ? ' done' : ''}" data-fgo="${g.doc.id}:${l.line}">${path ? `<span class="tv-path">${markHTML(esc(path), hitRanges(path, terms))}</span>` : ''}<span class="tv-text">${markHTML(hlOf(l, t, g.doc.kind), hitRanges(t, terms))}</span></button>`;
           }).join('')}
           ${more > 0 ? `<button class="fv-it fv-more" data-fon="${g.doc.id}">${more === 1 ? '1 more' : `${more} more`} on this page</button>` : ''}</div></div>`;
       }).join('');
@@ -5235,7 +5244,7 @@ Marketing and planning - 3
     setHTML('#backlinks', bl.length ? `<div class="bl"><div class="bl-head">Linked from ${plural(bl.length, 'place')}</div>${bl.map((x) => {
       const where = [docName(x.doc), ...x.line.path.map(plainText)].join(' › ');
       const raw = x.doc.text.split('\n')[x.line.line] || '';
-      return `<button class="bl-row" data-goto="${x.doc.id}:${x.line.line}"><span class="bl-where">${esc(where)}${x.target ? ` <i>→ ${esc(plainText(x.target.title).replace(TAG_RE, '$1').trim())}</i>` : ''}</span><span class="bl-text">${hlLine(raw.trim(), x.doc.kind)}</span></button>`;
+      return `<button class="bl-row" data-goto="${x.doc.id}:${x.line.line}"><span class="bl-where">${esc(where)}${x.target ? ` <i>→ ${esc(plainText(x.target.title).replace(TAG_RE, '$1').trim())}</i>` : ''}</span><span class="bl-text">${hlOf(x.line, raw.trim(), x.doc.kind)}</span></button>`;
     }).join('')}</div>` : '');
   }
   // The main window's list of every line with a tag, page by page (from the sidebar, or "Every page" on a filtered page).
@@ -5254,7 +5263,7 @@ Marketing and planning - 3
       ${!n ? `<p class="tv-empty">Add <span class="tv-eg" data-t="${esc(tagView)}">#${esc(tagView)}</span> to any line, in a plan or a project, and it shows up here.</p>` : ''}
       ${kids.length ? `<div class="tv-kids">${kids.map(([t, c]) => `<button class="tv-kid" data-tag="${esc(t)}" data-t="${esc(t)}">#${esc(t)} <span>${c}</span></button>`).join('')}</div>` : ''}
       ${groups.map((g) => `<div class="tv-page"><button class="tv-pname" data-goto="${g.doc.id}:-1" data-tagfilter="${esc(tagView)}">${esc(docName(g.doc))}<span>${g.doc.kind === 'plan' ? 'Plan' : 'Project'}</span></button>
-        ${g.lines.map((l) => `<button class="tv-line${l.done ? ' done' : ''}" data-goto="${g.doc.id}:${l.line}" data-tagfilter="${esc(tagView)}">${l.path.length ? `<span class="tv-path">${esc(l.path.map(plainText).join(' › '))}</span>` : ''}<span class="tv-text">${(hlLine((g.doc.text.split('\n')[l.line] || '').trim(), g.doc.kind))}</span></button>`).join('')}</div>`).join('')}`);
+        ${g.lines.map((l) => `<button class="tv-line${l.done ? ' done' : ''}" data-goto="${g.doc.id}:${l.line}" data-tagfilter="${esc(tagView)}">${l.path.length ? `<span class="tv-path">${esc(l.path.map(plainText).join(' › '))}</span>` : ''}<span class="tv-text">${hlOf(l, (g.doc.text.split('\n')[l.line] || '').trim(), g.doc.kind)}</span></button>`).join('')}</div>`).join('')}`);
   }
 
   // ─── The page's own chrome, now that there's no dock (docs/PRODUCT.md, "The run lives on its line") ───
