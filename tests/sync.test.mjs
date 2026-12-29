@@ -130,6 +130,12 @@ test.before(async () => {
 });
 test.after(async () => { http.close(); google.close(); redis?.server.close(); await rm(dir, { recursive: true, force: true }); });
 
+// What the apps' branchPage does (tested against each other in packages/core), enough for these pages.
+function cutOut(p, line) {
+  const l = p.text.split('\n'), ind = (x) => x.length - x.trimStart().length; if (!l[line]?.trim()) return null;
+  let end = line; while (end + 1 < l.length && l[end + 1].trim() && ind(l[end + 1]) > ind(l[line])) end++;
+  return { kind: p.kind, name: l[line].trim().replace(/ - .*/, ''), text: l.slice(line, end + 1).map((x) => x.slice(ind(l[line]))).join('\n') };
+}
 function device(pages = {}) {
   const d = {
     docs: structuredClone(pages), settings: { pomo: 25, theme: 'dark' }, run: null, notes: [], n: 0, net: true, samples: new Set(), saved: null, hang: null, held: [], lose: 0, // how many writes land without their answer getting here
@@ -141,7 +147,7 @@ function device(pages = {}) {
     page: (id) => (d.docs[id] ? { ...d.docs[id] } : null),
     applyPage: (id, p) => { Object.assign(d.docs[id], p); },
     addPage: (p) => { const id = `got${d.n++}${Math.random()}`; d.docs[id] = { ...p }; return id; },
-    untouched: (id) => d.samples.has(id), busy: () => false, backup: () => {}, changed: () => {}, note: (t) => d.notes.push(t),
+    branch: (id, line) => cutOut(d.docs[id], line), untouched: (id) => d.samples.has(id), busy: () => false, backup: () => {}, changed: () => {}, note: (t) => d.notes.push(t),
   };
   d.sync = C.createSync({ host, server: base, storage: { get: () => d.saved, set: (s) => { d.saved = s; } }, fetch: async (u, o) => {
     if (!d.net) throw new TypeError('offline');
@@ -691,4 +697,185 @@ test('with nothing new, a round asks once for the account and once for each link
     try { await a.sync.sync(); } finally { globalThis.fetch = real; }
     assert.deepEqual(asked.sort(), ['GET rooms', 'GET rooms', 'GET vault']);
   }
+});
+
+// ─── View-only links (docs/SYNC.md) ───
+const next = (who) => { ahead += 3601e3; Date.now = () => realNow() + ahead; sub = who; };
+const codeOf = (url) => url.split('#p=')[1], see = async (url) => (await C.look(fetch, codeOf(url))).page;
+const ended = async (url) => { await assert.rejects(C.look(fetch, codeOf(url)), (e) => e.status === 404); };
+const send = (method, path, body, token) => fetch(base + path, { method, headers: { 'content-type': 'application/json', ...(token ? { authorization: `Bearer ${token}` } : {}) }, body: body && JSON.stringify(body) });
+/** Everything the server has stored, as text. */
+async function stored() {
+  if (onRedis) return [...redis.data].map(([k, x]) => [k, x.v]);
+  const out = []; for (const kind of await readdir(dir)) for (const f of await readdir(join(dir, kind))) out.push([`:${kind}:${f.replace(/\.json$/, '')}`, await readFile(join(dir, kind, f), 'utf8')]);
+  return out;
+}
+const SECRET = L('Sam’s surprise party', '  Book the zeppelin - 20', 'Launch', '  Copy - 30', '    Hero', '    Pricing', '  Build - 60', 'Quarterly numbers - 25');
+const secret = () => ({ ...page(SECRET, 'Private notebook'), progress: { 'launch › copy': 2, 'quarterly numbers': 1 }, folded: { launch: true }, meta: ['client: Umbrella'] });
+const PRIVATE = /party|zeppelin|launch|build|quarterly|private|notebook|umbrella/i;
+
+test('view-only link: changes arrive, and nobody without the secret can write or end it', async () => {
+  next('view-1');
+  const a = device({ p: page('Write - 20') }), url = await a.sync.shareView('p'), code = codeOf(url), l = C.readLink(code, 'V');
+  assert.deepEqual(await see(url), page('Write - 20'));
+  a.docs.p.text = L('✓ Write - 20', 'Email - 10'); await a.sync.sync();
+  const got = await C.look(fetch, code, 1); assert.equal(got.page.text, a.docs.p.text); assert.equal((await C.look(fetch, code, got.version)).page, null);
+
+  // Someone with the link and their own client. They have the key, so what they send would open.
+  const forged = await C.seal(l.k, page('Send money to Mallory')), at = `/api/views/${l.r}`, body = { data: forged, version: got.version };
+  const editable = await device({ q: page('q') }); await editable.sync.share('q'); const theirOwn = editable.sync.linked('q').o;
+  const mine = await (await send('POST', '/api/views', { data: forged })).json();
+  for (const token of [undefined, l.r, l.k, theirOwn, mine.owner, 'undefined', '']) for (const [m, b] of [['PUT', body], ['DELETE']]) assert.equal((await send(m, at, b, token)).status, 403, `${m} with ${token}`);
+  for (const [m, b] of [['PUT', body], ['PUT', { ...body, version: 0 }], ['DELETE'], ['GET']]) assert.equal((await send(m, `/api/rooms/${l.r}`, b)).status, 404, `${m} as if it could be edited`);
+  assert.equal((await send('PUT', at, { ...body, owner: 'x', w: l.k })).status, 403);
+  assert.deepEqual((await see(url)).text, a.docs.p.text);
+
+  // The secret isn't in the link, in what's stored, or in what the server answers.
+  const w = JSON.parse(a.saved).views[l.r].w, plainLink = Buffer.from(code.slice(1), 'base64url').toString();
+  assert.ok(w); assert.ok(!plainLink.includes(w)); assert.ok(!(await stored()).some(([, x]) => x.includes(w) || x.includes(l.k)));
+  assert.ok(!(await (await send('GET', `${at}?v=0`)).text()).includes('owner'));
+  assert.equal(C.readLink(code), null, 'not a link to edit with'); assert.equal(C.readLink('L' + code.slice(1), 'V'), null);
+  await assert.rejects(device().sync.join('L' + code.slice(1)), (e) => e.status === 404);
+  assert.equal((await send('PUT', at, body, w)).status, 200, 'and the secret is what it takes');
+});
+
+test('view-only link of a line: nothing else on the page leaves the device', async () => {
+  next('view-line');
+  const a = device({ p: secret() }), before = new Set((await stored()).map(([k]) => k)), url = await a.sync.shareView('p', 3), l = C.readLink(codeOf(url), 'V');
+  assert.deepEqual(await see(url), { kind: 'plan', name: 'Copy', text: L('Copy - 30', '  Hero', '  Pricing') });
+  const edits = [(t) => t.replace('Hero', 'Hero image'), (t) => `Another party\n${t}`, (t) => t.replace('Copy - 30', '✓ Copy - 45'), (t) => t.replace('Build - 60', 'Build it in private - 60'), (t) => t.replace('    Pricing', '    Pricing\n    Footer')];
+  for (const f of edits) {
+    a.docs.p.text = f(a.docs.p.text); a.sync.follow(); await a.sync.sync();
+    const fresh = (await stored()).filter(([k]) => !before.has(k) && !/:(hits|lock):/.test(k)); assert.equal(fresh.length, 1);
+    const [[key, record]] = fresh; assert.match(key, /:views:/);
+    // The whole of what's in there, not only the parts the app reads.
+    const all = JSON.stringify(await C.open(l.k, JSON.parse(record).data)); assert.doesNotMatch(all, PRIVATE); assert.match(all, /Hero/);
+  }
+  assert.deepEqual(await see(url), { kind: 'plan', name: '✓ Copy', text: L('✓ Copy - 45', '  Hero image', '  Pricing', '  Footer') });
+  assert.doesNotMatch(url + Buffer.from(codeOf(url).slice(1), 'base64url'), PRIVATE);
+});
+
+test('view-only and editable links on one page: separate keys, and ending one leaves the other', async () => {
+  next('view-both');
+  const a = device({ p: secret() }), b = device(), edit = await a.sync.share('p'), whole = await a.sync.shareView('p'), line = await a.sync.shareView('p', 3);
+  const E = C.readLink(codeOf(edit)), W = C.readLink(codeOf(whole), 'V'), N = C.readLink(codeOf(line), 'V');
+  assert.equal(new Set([E.k, W.k, N.k]).size, 3); assert.equal(new Set([E.r, W.r, N.r]).size, 3);
+  const room = (await (await send('GET', `/api/rooms/${E.r}?v=0`)).json()).data, views = (await (await send('GET', `/api/views/${W.r}?v=0`)).json()).data;
+  for (const [k, data] of [[N.k, room], [N.k, views], [W.k, room]]) await assert.rejects(C.open(k, data), (e) => e.wrongKey);
+  // Someone editing through the other link: viewers see it once the sharer's device has it.
+  const id = await b.sync.join(codeOf(edit)); b.docs[id].text = b.docs[id].text.replace('Hero', 'Hero, from b'); await b.sync.sync(); await a.sync.sync(); await a.sync.sync();
+  assert.match((await see(line)).text, /from b/); assert.match((await see(whole)).text, /from b/);
+  await a.sync.stopView(a.sync.viewOf('p')); await ended(whole); assert.ok(await see(line)); await b.sync.sync(); assert.equal(b.notes.length, 0);
+  await a.sync.stop('p'); assert.ok(await see(line)); a.docs.p.text = a.docs.p.text.replace('Pricing', 'Prices'); await a.sync.sync(); assert.match((await see(line)).text, /Prices/);
+  const again = await a.sync.share('p'); await a.sync.stopView(a.sync.viewOf('p', 3)); await ended(line);
+  const c = device(); assert.ok(await c.sync.join(codeOf(again)), 'the editable link lives on');
+});
+
+test('following a shared line: where it goes, and when it’s taken for gone', () => {
+  const at = (before, after, i, here) => C.track(L(...before), L(...after), i, here);
+  assert.equal(at(['a', 'Copy - 3', 'b'], ['a', '✓ Copy - 4', 'b'], 1), 1, 'ticked, new number');
+  assert.equal(at(['a', 'Copy', 'b'], ['new', 'a', 'Copy', 'b'], 1), 2);
+  assert.equal(at(['a', 'Copy', '  x', 'b'], ['a', 'b', '  Copy', '    x'], 1), 2, 'moved and indented');
+  assert.equal(at(['a', 'Copy', 'b'], ['a', 'b'], 1, true), -1, 'deleted');
+  assert.equal(at(['Write intro', 'b'], ['Zebra', 'b'], 0, true), 0, 'typed over here'); assert.equal(at(['Write intro', 'b'], ['Zebra', 'b'], 0, false), -1, 'replaced from elsewhere');
+  assert.equal(at(['a', 'Write intro', 'b'], ['a', 'Write outro', 'more', 'b'], 1, false), -1, 'only alike');
+  // Two lines with one name.
+  const two = ['Email', '  to Ann', 'Email', '  to Bob'];
+  assert.equal(at(two, ['Email', '  to Bob'], 0, true), -1); assert.equal(at(two, ['Email', '  to Bob'], 2, true), 0); assert.equal(at(two, ['Email', '  to Ann'], 0, true), 0);
+  assert.equal(at(two, ['Email', '  to Bob', 'Email', '  to Ann'], 0, true), 2, 'swapped');
+  assert.equal(at(['Email', '  to Ann'], two.slice(2).concat('Email', '  to Ann'), 0, true), 2, 'another put above it');
+  assert.equal(at(two, ['Email', '  to Ann', '  and Cat', 'Email', '  to Bob'], 0, false), 0); assert.equal(at(two, ['Email', '  to Ann', '  and Cat', 'Email', '  to Bob'], 2, false), 3);
+  assert.equal(at(['Email', 'Emai'], ['Email', 'Email'], 0, true), 0, 'typing the same name lower down');
+  assert.equal(at(['Notes', '  mine', 'x'], ['x', 'Notes', '  other'], 0, false), -1, 'the same name over other lines');
+});
+
+test('following a shared line: random edits never show another branch', () => {
+  let seed = 23; const rnd = (n) => (seed = (seed * 16807) % 2147483647) % n; let kept = 0;
+  for (let round = 0; round < 3000; round++) {
+    // Every branch has its number on each line under it, and the names repeat.
+    const make = (n) => [['Email', 'Call', 'Email Bob'][rnd(3)], ...Array.from({ length: 1 + rnd(2) }, (_, i) => `  child ${n}.${i}`)];
+    let all = Array.from({ length: 2 + rnd(4) }, (_, n) => ({ n, l: make(n) })); const mine = all[rnd(all.length)];
+    const text = () => all.flatMap((b) => b.l).join('\n'), index = () => { let i = 0; for (const b of all) { if (b === mine) return i; i += b.l.length; } return -1; };
+    const before = text(), i = index(), how = rnd(5), other = rnd(all.length), here = !rnd(2);
+    if (how === 0) all.splice(other, 1); else if (how === 1) all.splice(other, 0, { n: 90 + round, l: make(90) }); else if (how === 2) all.unshift(...all.splice(other, 1));
+    else if (how === 3) all[other].l.push('  child new'); else all[other].l[0] = `✓ ${all[other].l[0]}`;
+    const to = C.track(before, text(), i, here), want = index();
+    if (to >= 0) { assert.equal(to, want, JSON.stringify({ before, after: text(), i, how })); kept++; } else assert.ok(want < 0 || how !== 3, JSON.stringify({ before, after: text(), i, how }));
+  }
+  assert.ok(kept > 2200, `${kept} followed`);
+});
+
+test('a shared line renamed, moved, deleted: the link follows, waits for an undo, then ends', async () => {
+  next('view-gone');
+  const a = device({ p: secret() }), url = await a.sync.shareView('p', 3), edit = async (f) => { a.docs.p.text = f(a.docs.p.text); a.sync.follow(); await a.sync.sync(); };
+  for (const t of ['W', 'Wo', 'Words']) await edit((x) => x.split('\n').map((l, i) => (i === 3 ? `  ${t}` : l)).join('\n'));
+  assert.equal((await see(url)).text, L('Words', '  Hero', '  Pricing')); assert.ok(a.sync.viewOf('p', 3));
+  const whole = a.docs.p.text, without = L(...whole.split('\n').filter((_, i) => i < 3 || i > 5));
+  await edit(() => without); assert.match((await see(url)).text, /Hero/, 'as it was');
+  await edit((x) => x + L('', 'Words', '  about the party')); assert.doesNotMatch((await see(url)).text, PRIVATE, 'a new line with its name isn’t it');
+  await edit(() => L(without, 'Words', '  Hero', '  Pricing', '  Pasted')); assert.doesNotMatch((await see(url)).text, /Pasted/);
+  await edit(() => whole); await edit((x) => x.replace('Hero', 'Hero 2')); assert.match((await see(url)).text, /Hero 2/, 'undone');
+  await edit((x) => x.split('\n').filter((_, i) => i < 3 || i > 5).join('\n')); ahead += 61e3; await a.sync.sync(); await ended(url);
+  assert.deepEqual(a.notes, ['The line you shared is gone, so its view-only link has ended.']); assert.doesNotMatch(a.saved, /Hero/);
+  const other = await a.sync.shareView('p'); delete a.docs.p; await a.sync.sync(); await ended(other);
+});
+
+test('view-only links on your other devices: any can publish and end one, whoever is offline', async () => {
+  next('view-devices');
+  const a = device({ p: secret() }), b = device(); await signIn(a); await signIn(b); await b.sync.enterKey(a.sync.recoveryKey());
+  const url = await a.sync.shareView('p', 3); await a.sync.sync(); await b.sync.sync();
+  assert.ok(b.sync.viewOf('p', 3)); assert.equal(Object.keys(b.settings).filter((k) => k.startsWith('link.')).length, 0, 'the app isn’t told');
+  a.net = false; for (const [x, y] of [['Hero', 'Hero by b'], ['  Copy - 30', '  Wholly renamed']]) { b.docs.p.text = b.docs.p.text.replace(x, y); b.sync.follow(); } await b.sync.sync(); assert.equal((await see(url)).text, L('Wholly renamed', '  Hero by b', '  Pricing'));
+  // It wakes with older words, and doesn't put them back.
+  a.net = true; a.sync.reload(); const v = (await C.look(fetch, codeOf(url))).version; await a.sync.sync(); await a.sync.sync(); await b.sync.sync();
+  assert.equal((await C.look(fetch, codeOf(url))).version, v); assert.ok(a.sync.viewOf('p', 3), 'it knows the line by its new name');
+  a.docs.p.text = a.docs.p.text.replace('Pricing', 'Prices by a'); a.sync.follow(); await a.sync.sync(); assert.match((await see(url)).text, /Hero by b\n {2}Prices by a/);
+  await b.sync.sync(); const quiet = [JSON.parse(a.saved).version, JSON.parse(b.saved).version]; for (let i = 0; i < 3; i++) { await a.sync.sync(); await b.sync.sync(); } assert.deepEqual([JSON.parse(a.saved).version, JSON.parse(b.saved).version], [Math.max(...quiet), Math.max(...quiet)], 'and they’re done');
+  await b.sync.stopView(b.sync.viewOf('p', 3)); await ended(url); await b.sync.sync(); await a.sync.sync(); assert.equal(a.sync.viewOf('p', 3), null); assert.deepEqual(a.notes, []);
+  await a.sync.sync(); await b.sync.sync(); assert.equal(b.sync.viewOf('p', 3), null, 'nor does it come back');
+  const last = await a.sync.shareView('p'); await a.sync.sync(); await a.sync.signOut(); assert.equal(a.sync.active(), false); await b.sync.sync(); b.docs.p.text += '\nstill going'; await b.sync.sync(); assert.match((await see(last)).text, /still going/);
+});
+
+test('a view-only link outlives an older app writing the account', async () => {
+  next('view-old');
+  const a = device({ p: page(L('x', 'Copy', '  Hero')) }); await signIn(a); const url = await a.sync.shareView('p', 1); await a.sync.sync();
+  const acc = a.sync.account(), key = JSON.parse(a.saved).account.key, r = a.sync.viewOf('p', 1);
+  // What 2.9.4 writes back: the parts it knows, with every setting it was given.
+  const old = async (f) => { const got = await (await ask('/api/vault?v=0', acc.token)).json(), v = await C.open(key, got.data); const { pages, order, settings, links, wins, pomoStreak, run } = v; const now = { pages, order, settings, links, wins, pomoStreak, run }; f(now); assert.equal((await send('PUT', '/api/vault', { data: await C.seal(key, now), version: got.version }, acc.token)).status, 200); };
+  await old((v) => { assert.ok(v.settings[`link.${r}`]); v.pages.p.text = v.pages.p.text.replace('Hero', 'Hero, old app'); });
+  await a.sync.sync(); assert.match((await see(url)).text, /old app/);
+  // One that was put back from a newer version doesn't have it among its settings, and leaves it out.
+  await old((v) => { v.settings = Object.fromEntries(Object.entries(v.settings).filter(([k]) => !k.startsWith('link.'))); });
+  await a.sync.sync(); assert.ok(a.sync.viewOf('p', 1)); const v = JSON.parse(a.saved).version; await a.sync.sync(); assert.equal(JSON.parse(a.saved).version, v);
+  // And a device that updates from 2.9.4 finds its links where that kept them.
+  const st = JSON.parse(a.saved); for (const k of ['views', 'on', 'at', 'lost', 'had', 'put']) delete st[k];
+  const b = device(a.docs); b.saved = JSON.stringify(st); b.sync.reload(); assert.ok(b.sync.viewOf('p') === null); await b.sync.sync(); assert.equal(b.sync.viewOf('p', 1), r);
+  await b.sync.stopView(r); await ended(url);
+});
+
+test('a view-only link: answers lost, two writing at once, and one that stays alive by being looked at', async () => {
+  next('view-lost');
+  const a = device({ p: page('one') }), url = await a.sync.shareView('p'); a.lose = 1; a.docs.p.text = 'two'; await a.sync.sync(); a.docs.p.text = 'three'; await a.sync.sync(); assert.equal((await see(url)).text, 'three');
+  const w = JSON.parse(a.saved).views[a.sync.viewOf('p')], v = (await C.look(fetch, codeOf(url))).version;
+  await send('PUT', `/api/views/${w.r}`, { data: await C.seal(w.k, page('from my phone')), version: v }, w.w);
+  a.docs.p.text = 'four'; await a.sync.sync(); assert.equal((await see(url)).text, 'four');
+  const real = globalThis.fetch, asked = []; globalThis.fetch = (u, o) => { if (String(u).startsWith(`${base}/api/`)) asked.push(`${o?.method} ${new URL(u).pathname.split('/')[2]}`); return real(u, o); };
+  try { await a.sync.sync(); assert.deepEqual(asked, [], 'nothing new, nothing asked'); ahead += 25 * 3600e3; await a.sync.sync(); assert.deepEqual(asked, ['GET views']); } finally { globalThis.fetch = real; }
+  // Not one of the sharer's devices for a month, and nobody reading.
+  ahead += 31 * 864e5; await ended(url); a.docs.p.text = 'five'; await a.sync.sync(); assert.equal(a.sync.viewOf('p'), null); assert.deepEqual(a.notes, ['A view-only link of yours has ended.']);
+});
+
+test('a server from before view-only links: none is made, rather than one anyone can edit', async () => {
+  next('view-older-server');
+  const a = device({ p: page('x') }), real = globalThis.fetch; globalThis.fetch = (u, o) => real(String(u).replace('/api/views', '/api/nothing'), o);
+  try { await assert.rejects(a.sync.shareView('p'), (e) => e.status === 404); } finally { globalThis.fetch = real; }
+  assert.equal(a.sync.viewOf('p'), null); assert.equal(a.sync.active(), false);
+});
+
+test('view-only links on Redis: few commands', { skip: !onRedis }, async () => {
+  next('view-redis');
+  const a = device({ p: page('x') }), url = await a.sync.shareView('p'), l = C.readLink(codeOf(url), 'V'), w = JSON.parse(a.saved).views[l.r].w, spent = async (f) => { redis.log.length = 0; await f(); return redis.log.map((c) => c[0]).filter((c) => c !== 'PEXPIRE'); };
+  assert.deepEqual(await spent(() => ask(`/api/views/${l.r}?v=1`)), ['INCR', 'GETRANGE']);
+  const data = await C.seal(l.k, page('y')); assert.deepEqual(await spent(() => send('PUT', `/api/views/${l.r}`, { data, version: 1 }, w)), ['INCR', 'GETRANGE', 'EVAL']);
+  assert.deepEqual(await spent(() => send('PUT', `/api/views/${l.r}`, { data, version: 2 })), ['INCR', 'GETRANGE'], 'refused before anything is written');
 });

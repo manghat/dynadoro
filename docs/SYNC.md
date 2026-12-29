@@ -67,7 +67,7 @@ Additions only; `/api/rooms` is as it was.
 | `DELETE /api/views/:id` | the secret | 403 without it |
 
 - Its own path and its own kind of record (`views`), so `/api/rooms/<a view's id>` finds nothing: there's no way to write to one by calling it an ordinary link. And a server from before this answers 404 to `POST /api/views`; a flag on `/api/rooms` would have been ignored there, and made a link anyone can edit.
-- The record is the one live links have (`data`, `version`, `owner`, `used`, in that order), so the scripts in `server/redis.mjs` work unchanged. `peek` now also answers `owner`. A write is 6 Redis commands: a live link's, plus the look at the record's end. The secret of a record never changes, so checking it before the swap is safe.
+- The record is the one live links have (`data`, `version`, `owner`, `used`, in that order), so the scripts in `server/redis.mjs` work unchanged. `peek` now also answers `owner`. A write is 5 Redis commands: a live link's 4, plus the look at the record's end. The secret of a record never changes, so checking it before the swap is safe.
 - 30 days unread and unwritten and it's gone, like any live link. A sharer's device looks once a day, so it lives as long as one of them is in use.
 
 ### What someone can do
@@ -85,8 +85,8 @@ What the line itself says is shared, so a `[[Page › Line]]` written in it is t
 
 **Following the line.** A line has no ID, and two lines can have the same name, so its key isn't enough: delete the first "Email" and the key means the second. Instead the client keeps the page's text as it last saw it and where the line was, and works out where each edit took it (`track` in `web/sync/client.js`). Renamed, ticked, moved, indented: the link follows. When it can't tell, it takes the line for gone. Being wrong that way ends a link; being wrong the other way would publish someone's words.
 
-- **Gone or emptied:** nothing more is sent. If it's back within a minute (undo, cut and paste) the link carries on. After that the link ends, as an editable link does when its page is deleted, and the app says so.
-- **An edit that arrives from elsewhere** gets less benefit of the doubt than one made here: a line replaced by an unrelated one in the same place counts as gone, unless the device that did it says it's the same line.
+- **Gone or emptied:** nothing more is sent. If it's back within a minute, with the same lines under it (undo, cut and paste), the link carries on; so does a line emptied and typed again. After that the link ends, as an editable link does when its page is deleted, and the app says so.
+- **An edit that arrives from elsewhere** gets less benefit of the doubt than one made here: a line replaced by an unrelated one in the same place counts as gone, unless the device that did it says it's the same line. And it waits ten minutes before ending the link, as this device may only be behind.
 - **The page deleted:** the link ends.
 
 ### The sharer's other devices

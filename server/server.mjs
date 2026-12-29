@@ -15,6 +15,7 @@ const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; ch
 const id = (n = 16) => randomBytes(n).toString('base64url');
 const sha = (s) => createHash('sha256').update(s).digest('base64url');
 const equal = (a, b) => { const x = Buffer.from(String(a)), y = Buffer.from(String(b)); return x.length === y.length && timingSafeEqual(x, y); };
+const isLink = (kind) => kind === 'rooms' || kind === 'views'; // live links, and view-only ones
 const fail = (status, message) => Object.assign(new Error(message), { status });
 
 // One file per record. Writes are temp + rename; `lock` makes read-check-write one step (one server process).
@@ -119,22 +120,22 @@ export async function createApp(options = {}) {
   async function unchanged(kind, key, url) {
     const v = +url.searchParams.get('v');
     const p = v > 0 && store.peek ? await store.peek(kind, key) : null;
-    return !!p && p.version === v && (kind !== 'rooms' || Date.now() - p.used <= DAY);
+    return !!p && p.version === v && (!isLink(kind) || Date.now() - p.used <= DAY);
   }
 
   // Compare-and-swap on a versioned blob: the write lands only if it was made against the current version.
   // `data` has only base64url characters (see `blob`), so a store may put it in a record as it is.
   async function swap(kind, key, data, version) {
-    const r = store.swap ? await store.swap(kind, key, data, version, kind === 'rooms' ? ROOM_IDLE : 0, kind === 'vaults') : undefined;
+    const r = store.swap ? await store.swap(kind, key, data, version, isLink(kind) ? ROOM_IDLE : 0, kind === 'vaults') : undefined;
     if (r === undefined) return lockedSwap(kind, key, data, version);
     if (!r) throw fail(404, 'gone');
     return { code: r.ok ? 200 : 409, out: { version: r.version } };
   }
   const lockedSwap = (kind, key, data, version) => store.lock(`${kind}/${key}`, async () => {
     const cur = await store.get(kind, key);
-    if (!cur && (version || kind === 'rooms')) throw fail(404, 'gone');
+    if (!cur && (version || isLink(kind))) throw fail(404, 'gone');
     if ((cur ? cur.version : 0) !== version) return { code: 409, out: { version: cur.version } };
-    await store.put(kind, key, { ...cur, data, version: version + 1, used: Date.now() }, kind === 'rooms' ? ROOM_IDLE : 0);
+    await store.put(kind, key, { ...cur, data, version: version + 1, used: Date.now() }, isLink(kind) ? ROOM_IDLE : 0);
     return { code: 200, out: { version: version + 1 } };
   });
 
@@ -146,28 +147,35 @@ export async function createApp(options = {}) {
 
     if (path === '/api/push') return push.api(req, m); // rings for a closed app (push.mjs)
 
-    // ─── Live links ───
-    if (path === '/api/rooms' && m === 'POST') {
+    // ─── Live links, and view-only ones ───
+    // Anyone with a live link's id may write to it. A view-only link (docs/SYNC.md) is the same record under a kind of
+    // its own, so its id means nothing at /api/rooms, and writing takes the owner's secret, which isn't in the link.
+    const fresh = /^\/api\/(rooms|views)$/.exec(path);
+    if (fresh && m === 'POST') {
       await limit(req, 'new room', 30, 3600e3);
-      const data = blob(await body(req, ROOM_MAX), ROOM_MAX), room = id(), owner = id(24);
-      await store.put('rooms', room, { data, version: 1, owner: sha(owner), used: Date.now() }, ROOM_IDLE);
-      return { out: { id: room, version: 1, owner } };
+      const data = blob(await body(req, ROOM_MAX), ROOM_MAX), link = id(), owner = id(24);
+      await store.put(fresh[1], link, { data, version: 1, owner: sha(owner), used: Date.now() }, ROOM_IDLE);
+      return { out: { id: link, version: 1, owner } };
     }
-    const r = /^\/api\/rooms\/([\w-]{10,40})$/.exec(path);
+    const r = /^\/api\/(rooms|views)\/([\w-]{10,40})$/.exec(path);
     if (r) {
-      if (m === 'GET' && (await unchanged('rooms', r[1], url))) return { out: { version: +url.searchParams.get('v') } };
-      const write = async () => { const b = await body(req, ROOM_MAX); return swap('rooms', r[1], blob(b, ROOM_MAX), b.version | 0); };
-      if (m === 'PUT' && store.swap) return write(); // it finds out for itself whether the link is still there
-      const room = await store.get('rooms', r[1]);
-      if (!room || Date.now() - room.used > ROOM_IDLE) throw fail(404, 'gone');
+      const [, kind, link] = r, gone = (x) => !x || Date.now() - x.used > ROOM_IDLE;
+      const owns = (x) => { if (!x.owner || !equal(sha(bearer(req)), x.owner)) throw fail(403, m === 'PUT' ? 'this link is view only' : 'only the person who made the link can end it'); };
+      if (m === 'GET' && (await unchanged(kind, link, url))) return { out: { version: +url.searchParams.get('v') } };
+      const write = async () => { const b = await body(req, ROOM_MAX); return swap(kind, link, blob(b, ROOM_MAX), b.version | 0); };
+      if (m === 'PUT' && kind === 'rooms' && store.swap) return write(); // it finds out for itself whether the link is still there
+      // A record's owner never changes, so it can be checked before the write rather than in one step with it.
+      const tail = m === 'PUT' && store.peek ? await store.peek(kind, link) : null;
+      const room = tail || (await store.get(kind, link));
+      if (gone(room)) throw fail(404, 'gone');
       if (m === 'GET') {
-        if (Date.now() - room.used > DAY && !(store.touch && (await store.touch('rooms', r[1], ROOM_IDLE)))) await store.lock(`rooms/${r[1]}`, async () => { const c = await store.get('rooms', r[1]); if (c) await store.put('rooms', r[1], { ...c, used: Date.now() }, ROOM_IDLE); });
+        if (Date.now() - room.used > DAY && !(store.touch && (await store.touch(kind, link, ROOM_IDLE)))) await store.lock(`${kind}/${link}`, async () => { const c = await store.get(kind, link); if (c) await store.put(kind, link, { ...c, used: Date.now() }, ROOM_IDLE); });
         return { out: +url.searchParams.get('v') === room.version ? { version: room.version } : { version: room.version, data: room.data } };
       }
-      if (m === 'PUT') return write();
+      if (m === 'PUT') { if (kind === 'views') owns(room); return write(); }
       if (m === 'DELETE') {
-        if (!equal(sha(bearer(req)), room.owner)) throw fail(403, 'only the person who made the link can end it');
-        await store.lock(`rooms/${r[1]}`, () => store.del('rooms', r[1]));
+        owns(room);
+        await store.lock(`${kind}/${link}`, () => store.del(kind, link));
         return { out: {} };
       }
     }
@@ -290,7 +298,7 @@ export async function createApp(options = {}) {
 
   async function sweep() {
     const now = Date.now();
-    for (const [kind, old] of [['rooms', (x) => now - x.used > ROOM_IDLE], ['sessions', (x) => now - x.seen > SESSION_IDLE], ['codes', (x) => now > x.until]]) {
+    for (const [kind, old] of [['rooms', (x) => now - x.used > ROOM_IDLE], ['views', (x) => now - x.used > ROOM_IDLE], ['sessions', (x) => now - x.seen > SESSION_IDLE], ['codes', (x) => now > x.until]]) {
       for (const key of await store.list(kind)) { const x = await store.get(kind, key); if (x && old(x)) await store.del(kind, key); }
     }
   }
