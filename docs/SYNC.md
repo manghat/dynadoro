@@ -42,6 +42,66 @@ Proposed, for the owner to confirm:
 ## Live links
 A link holds a room ID and a key after the `#`. It shares one page (text and ticks), never settings or the timer. Needs: stop sharing, expiry, size and rate limits. Anyone with the link can edit. The current "copy" link stays.
 
+## View-only links
+Agreed as brief 27 (Dec 2026). A second kind of live link: whoever opens it sees a page, or one line and what's under it, and its changes as they happen, and can't change anything.
+
+**A view-only link is a published copy, not a way into the page.** Each one is its own record on the server, with its own key. The sharer's devices write to it; nobody else can. It has nothing in common with the page's editable link: not the ID, not the key. So a line's link can't open the page, ending one leaves the other, and there's nothing in it to work backwards from. The cost: a change someone else makes through the editable link reaches viewers once one of the sharer's own devices has it. With all of them closed, viewers keep seeing the last version.
+
+### Keys
+| | Made by | In the link | On the sharer's devices | On the server |
+|---|---|---|---|---|
+| ID, 128 bits | server | yes | yes | yes |
+| Reading key, AES-256 | sharer's device | yes, after the `#` | yes | never |
+| Writing secret, 192 bits | server, told once in the answer that makes the record | **no** | yes | its SHA-256 only |
+
+The secret is random, not derived from the ID or the reading key. The link is `#p=V` + `[server, id, reading key]`. Editable links start with `L` and copies with `0` or `1`; an app that doesn't know `V` says the link doesn't open.
+
+### What the server checks
+Additions only; `/api/rooms` is as it was.
+
+| Request | Needs | |
+|---|---|---|
+| `POST /api/views` | rate limit shared with new live links | → `{ id, version, owner }`; `owner` is the writing secret |
+| `GET /api/views/:id?v=` | the ID | as for a live link, with the same cheap "nothing new" |
+| `PUT /api/views/:id` | the secret as `Authorization: Bearer` | 403 without it; then the usual compare-and-swap on `version` |
+| `DELETE /api/views/:id` | the secret | 403 without it |
+
+- Its own path and its own kind of record (`views`), so `/api/rooms/<a view's id>` finds nothing: there's no way to write to one by calling it an ordinary link. And a server from before this answers 404 to `POST /api/views`; a flag on `/api/rooms` would have been ignored there, and made a link anyone can edit.
+- The record is the one live links have (`data`, `version`, `owner`, `used`, in that order), so the scripts in `server/redis.mjs` work unchanged. `peek` now also answers `owner`. A write is 6 Redis commands: a live link's, plus the look at the record's end. The secret of a record never changes, so checking it before the swap is safe.
+- 30 days unread and unwritten and it's gone, like any live link. A sharer's device looks once a day, so it lives as long as one of them is in use.
+
+### What someone can do
+| Holding | Can | Can't |
+|---|---|---|
+| A view-only link (with their own client) | read what's shared, now and until it ends; pass it on; keep what they've read | write, end it, find the editable link, see the rest of the page or that there is one |
+| An editable link | read and change the page, as today; make view-only links of their own | change or end the sharer's view-only links, or learn there are any |
+| The server | see IDs, sizes, times and the secret's hash; withhold a version or serve an older one | read, or make up words: they wouldn't open with the key |
+| A view-only link that has ended | nothing: the record is deleted | |
+
+### Sharing one line
+Zoomed into a line, Share is about that line and everything under it. What's sent is `{ kind, name, text }`, made from the branch alone: `text` is the line and the lines under it, moved to the left edge, and `name` is the line's own title. The page's name, the lines above it, progress, folds, front matter and backlinks aren't in it, because they're never handed to the code that encrypts. A copy (`Send a copy`) of a line is made from the same thing. `branchPage` in `web/app.js` and `packages/core` is the one place that cuts it out.
+
+What the line itself says is shared, so a `[[Page › Line]]` written in it is too.
+
+**Following the line.** A line has no ID, and two lines can have the same name, so its key isn't enough: delete the first "Email" and the key means the second. Instead the client keeps the page's text as it last saw it and where the line was, and works out where each edit took it (`track` in `web/sync/client.js`). Renamed, ticked, moved, indented: the link follows. When it can't tell, it takes the line for gone. Being wrong that way ends a link; being wrong the other way would publish someone's words.
+
+- **Gone or emptied:** nothing more is sent. If it's back within a minute (undo, cut and paste) the link carries on. After that the link ends, as an editable link does when its page is deleted, and the app says so.
+- **An edit that arrives from elsewhere** gets less benefit of the doubt than one made here: a line replaced by an unrelated one in the same place counts as gone, unless the device that did it says it's the same line.
+- **The page deleted:** the link ends.
+
+### The sharer's other devices
+A link's entry (`{ d, s, r, k, w }`, plus `t` and `i`, the line's words and place) syncs with the account, so any of your devices can publish, and end it. It travels among the settings, as `link.<id>`. That's deliberate: versions up to 2.9.4 write back only the parts of the account they know, so a new part would be lost whenever one of them wrote, and put back by a newer one, for ever. Settings they don't know they carry faithfully. The client takes these entries out before the app sees its settings. An ended link leaves `0`, since those versions never delete a setting.
+
+A device publishes after a round with the account, and only when its own words for the link have changed since it last published. So a device that wakes with old words doesn't put them over newer ones. If two write at once, the second looks, and leaves it if it already says the same.
+
+Signing out takes the account's entries off that device: the links go on from the others.
+
+### On the viewer's side
+A view-only page isn't one of the viewer's pages. It's read into memory and shown on a screen of its own, which says "View only", and nothing is stored or synced, so there's no state to migrate and no older version that could try to edit it. The link stays in the address, so a reload shows it again. **Keep a copy** makes a page of their own from what's on the screen. When the link ends, what was there stays on screen until it's closed, and says it has ended. It checks every 4 seconds (2 while changes arrive), and not while hidden.
+
+### Not built
+Editing a single line together. The same lines would then have two sources, the page and the line's own room, and merging both ways is what doubled lines in 2.9.
+
 ## When an answer is lost
 A write can land while its answer doesn't come back. The client notes each write before sending it (`sent` in its own state): the first 16 characters, which are random and so name that write. Its words go in `said`, apart from the names, so that 2.9.2 can still read `sent` if someone goes back to it. What's stored also carries `past`, the names (8 characters each) of the last 40 writes it was built on. So a device finds its own write even when others have written on top, and what it said then is what was last agreed. Without that, its own words would be merged as someone else's: a changed number would leave two lines, and a deleted line would come back.
 
