@@ -7,7 +7,8 @@ import type { Pages } from "./pages";
 import type { Parse } from "./parse";
 import type { Plan } from "./plan";
 import type { Rollup } from "./rollup";
-import { TAG_RE, fmtDur, plural } from "./text";
+import { itemOf, subEnd } from "./outline";
+import { SUB_RE, TAG_RE, fmtDur, plural } from "./text";
 
 type Term = { tag: string; text?: undefined } | { text: string; tag?: undefined };
 
@@ -56,7 +57,7 @@ export function makeView(c: Base & Parse & Rollup & Clock & Plan & Links & Pages
     const m = hitMemo.get(d.id);
     if (m && m.text === d.text && m.q === q) return m.hits;
     const terms = findTerms(q), L = parseLines(d.text, d.kind), raw = d.text.split('\n'), hits: PLine[] = [];
-    const hay = (i: number) => fold((raw[i] || '').trim());
+    const hay = (i: number) => { const t = (raw[i] || '').trim(); return fold(L[i]!.type === 'sub' ? t.replace(SUB_RE, '') : t); };
     if (terms.length) L.forEach((l) => {
       if (l.type === 'blank') return;
       const own = terms.map((t) => termIn(l, hay(l.line), t));
@@ -67,9 +68,14 @@ export function makeView(c: Base & Parse & Rollup & Clock & Plan & Links & Pages
     hitMemo.set(d.id, { text: d.text, q, hits });
     return hits;
   }
+  // A subline's mark is never drawn, so nothing is found in it.
+  const rangesIn = (l: PLine, terms: Term[]) => {
+    const n = l.type === 'sub' ? l.raw.length - l.raw.trimStart().replace(SUB_RE, '').length : 0;
+    return hitRanges(l.raw.slice(n), terms).map(([a, b]): [number, number] => [a + n, b + n]);
+  };
   function find(q: string, docId?: string): Hit[] {
     const terms = findTerms(q);
-    return c.S.docs.filter((d) => !docId || d.id === docId).flatMap((d) => findHits(d, q).map((l) => ({ docId: d.id, line: l.line, ranges: hitRanges(l.raw, terms) })));
+    return c.S.docs.filter((d) => !docId || d.id === docId).flatMap((d) => findHits(d, q).map((l) => ({ docId: d.id, line: l.line, ranges: rangesIn(l, terms) })));
   }
 
   // Hide done (⇧⌘H, View → Hide Done; docs/PRODUCT.md "Hide done"), as Dynalist hides checked items: the page lines to
@@ -108,7 +114,7 @@ export function makeView(c: Base & Parse & Rollup & Clock & Plan & Links & Pages
     const L = parseLines(d.text, d.kind), at = noteDone(d), now = c.now(), keep = doneShown.get(d.id);
     const hide = new Set<number>();
     L.forEach((l) => {
-      if (l.type === 'blank' || !at.has(l.key)) return;
+      if (l.type === 'blank' || l.type === 'sub' || !at.has(l.key)) return; // a subline goes when its item does
       const left = at.get(l.key)! + DONE_GRACE - now;
       if (keep && keep.has(l.key)) return;
       if (left > 0) { settleAt = Math.min(settleAt, now + left); return; }
@@ -143,6 +149,8 @@ export function makeView(c: Base & Parse & Rollup & Clock & Plan & Links & Pages
     if (q) {
       only = new Set();
       for (const l of hits) { only.add(l.line); for (let a = l.parent; a >= 0 && !only.has(a); a = L[a]!.parent) only.add(a); }
+      // An item that shows brings its sublines.
+      for (const l of L) if (l.type === 'sub' && only.has(l.at!)) only.add(l.line);
       if (!inside(only)) only = null;
     }
     if (only) { for (const i of only) if (i >= from && i <= to) hidden[i] = false; return { from, to, root, hidden, dim: L.map(() => false) }; }
@@ -153,7 +161,8 @@ export function makeView(c: Base & Parse & Rollup & Clock & Plan & Links & Pages
         const l = L[i]!;
         if (leaveOut?.has(i)) { i = l.end; continue; }
         hidden[i] = false; if (l.type !== 'blank') any = true;
-        if (l.kids && folded[l.key]) i = l.end;
+        // A folded item keeps its sublines on show: they're part of it, not under it.
+        if (l.kids && folded[l.key]) { for (let j = i + 1; j <= subEnd(L, i); j++) hidden[j] = false; i = l.end; }
       }
       return any;
     };
@@ -165,7 +174,7 @@ export function makeView(c: Base & Parse & Rollup & Clock & Plan & Links & Pages
     keepDone(d, f);
     const rg = scopeRange(L, d.zoom);
     if (d.zoom && !(rg && f > rg[2]! && f <= rg[1])) d.zoom = null;
-    for (let a = l.parent; a >= 0; a = L[a]!.parent) if (d.folded) delete d.folded[L[a]!.key];
+    for (let a = L[itemOf(L, f)]!.parent; a >= 0; a = L[a]!.parent) if (d.folded) delete d.folded[L[a]!.key];
     return true;
   }
 
@@ -215,6 +224,8 @@ export function makeView(c: Base & Parse & Rollup & Clock & Plan & Links & Pages
   // Per line classes for the ledger: done, running, and in focus mode everything off the running branch fades back.
   function lineMarks(doc: Doc): string[] {
     const marks = runMarks(doc);
+    // A subline fades with its item.
+    parseLines(doc.text, doc.kind).forEach((l) => { if (l.type === 'sub') marks[l.line] = marks[l.at!] === 'ln-done' ? 'ln-done' : ''; });
     if (focusOn(doc)) { const lit = focusLit(doc); parseLines(doc.text, doc.kind).forEach((l) => { if (!lit.has(l.line)) marks[l.line] = `${marks[l.line]} ln-quiet`.trim(); }); }
     return marks;
   }

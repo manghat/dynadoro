@@ -20,7 +20,7 @@ export function norm(name: string | null | undefined): string {
   if (had == null) { if (normMemo.size > 5000) normMemo.clear(); normMemo.set(s, (had = plainText(s).replace(TAG_RE, '$1').toLowerCase().replace(/\s+/g, ' ').trim())); }
   return had;
 }
-const linkable = (l: PLine) => l.type !== 'blank' && l.type !== 'q' && !!l.title;
+const linkable = (l: PLine) => l.type !== 'blank' && l.type !== 'q' && l.type !== 'sub' && !!l.title;
 // The starter tags from Settings → Tags, cleaned up (a hand-edited settings file can hold anything).
 const TAG_NAME_RE = /^\p{L}[\p{L}\p{N}_-]*(?:\/[\p{L}\p{N}_-]+)*$/u;
 const TAG_COLORS = ['violet', 'rose', 'lime', 'indigo', 'sand', 'stone', 'teal'];

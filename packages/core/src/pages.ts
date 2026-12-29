@@ -4,7 +4,7 @@ import type { CommandResult, Doc, LineKey, PlanList } from "./types";
 import type { Base, LiveRun, PLine, Task } from "./ctx";
 import type { Clock } from "./clock";
 import type { Links } from "./links";
-import type { Outline } from "./outline";
+import { itemOf, type Outline } from "./outline";
 import type { Parse } from "./parse";
 import type { Rollup } from "./rollup";
 import { UNIT, dedent, isQuestion } from "./text";
@@ -165,7 +165,7 @@ export function makePages(c: Base & Parse & Rollup & Outline & Clock & Links) {
   const no = (note?: string): CommandResult => (note ? { ok: false, note } : { ok: false });
   // Send line `f` of a page to list `i`, or (i < 0, a project step) take it off the list it's on.
   function planFor(docId: string, f: number, i: number): CommandResult {
-    const doc = docById(docId), l = doc && parseLines(doc.text, doc.kind)[f]; if (!l || (l.type !== 'task' && l.type !== 'group')) return no();
+    const doc = docById(docId), L = doc && parseLines(doc.text, doc.kind), l = L && L[itemOf(L, f)]; if (!l || (l.type !== 'task' && l.type !== 'group')) return no();
     const step = doc.kind === 'project', now = step ? plannedSteps().get(stepId(doc, l.key)) : null, running = 'It’s running. Finish or end it first.';
     if (now && runsNow(now.plan, now.line.key)) return no(running);
     if (i < 0) { if (!now) return no(); takeLines(now.plan, now.line); return { ok: true, note: `Taken off ${docName(now.plan)}` }; }

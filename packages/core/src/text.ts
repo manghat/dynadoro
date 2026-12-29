@@ -99,6 +99,9 @@ export function codeFences(raws: string[]): Record<number, Fence> {
   return out;
 }
 export const isQuestion = (t: string) => t.startsWith('?');
+// A subline (docs/PRODUCT.md, "Sublines"): `//> text`, indented, right under its item or another of its sublines. Anywhere
+// else it's the quiet comment it always was, which is also how versions without sublines read it.
+export const SUB_RE = /^\/\/>(?: |$)/;
 export function taskMatch(line: string): RegExpMatchArray | null {
   const m = line.match(SEP_RE) || line.match(UNIT_RE);
   return m && m[1]!.trim() && !/^[-–—:|=@]+$/.test(m[1]!.trim()) ? m : null;

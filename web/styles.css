@@ -1597,6 +1597,9 @@ body.lg-dragging, body.lg-dragging * { cursor: grabbing !important; -webkit-user
    Every mark stays in the text; it's only drawn differently. A .md-tok's marks (.md-mk) hide until the caret is in it
    (.open, from reveal()), like a link's brackets. */
 .md-mk { display: none; }
+/* A subline (docs/PRODUCT.md): smaller and quieter than its item, right under it. */
+.hl-sub { color: var(--muted); }
+.lg-mirror .ln-sub, .lg-ghost .ln-sub { font-size: .86em; line-height: calc(var(--lh) * .72); min-height: calc(var(--lh) * .72); }
 .md-tok.open > .md-mk, .zc-title:focus .md-mk { display: inline; color: var(--faint); font-weight: 400; font-style: normal; text-decoration: none; }
 .md-b { font-weight: 700; }
 .md-i { font-style: italic; }

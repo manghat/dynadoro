@@ -280,6 +280,9 @@ Marketing and planning - 3
     return out;
   }
   const isQuestion = (t) => /^\?/.test(t);
+  // A subline (docs/PRODUCT.md, "Sublines"): `//> text`, indented, right under its item or another of its sublines. Anywhere
+  // else it's the quiet comment it always was, which is also how versions without sublines read it.
+  const SUB_RE = /^\/\/>(?: |$)/;
   function taskMatch(line) {
     const m = line.match(SEP_RE) || line.match(UNIT_RE);
     return m && m[1].trim() && !/^[-–—:|=@]+$/.test(m[1].trim()) ? m : null;
@@ -371,8 +374,17 @@ Marketing and planning - 3
       return Object.assign(l, item);
     });
     const stack = [];
+    let host = -1; // the item a subline here would belong to
     L.forEach((l, i) => {
-      if (l.type === 'blank') return;
+      if (l.type === 'blank') { host = -1; return; }
+      // Part of its item: inside its range, but not a child (`kids` stays as it is) and never anyone's parent.
+      if (l.type === 'comment' && host >= 0 && l.ind > L[host].ind && SUB_RE.test(raws[i].trim())) {
+        const P = L[host], t = raws[i].trim().replace(SUB_RE, '');
+        Object.assign(l, { type: 'sub', at: host, parent: host, depth: P.depth + 1, done: P.done, title: plainText(t), path: [...P.path, P.title], key: P.key + KEY_SEP + '\u0000s' + (i - host) });
+        for (let a = host; a >= 0; a = L[a].parent) L[a].end = i;
+        return;
+      }
+      host = l.type === 'code' ? -1 : i;
       // Inside a code block: a child of its opening fence, whatever its indentation, and never anyone's parent.
       if (l.type === 'code' && l.fence !== 'open') {
         const P = L[l.at];
@@ -405,6 +417,11 @@ Marketing and planning - 3
     return L;
   }
   const parse = (text, kind) => parseLines(text, kind).filter((x) => x.type === 'task');
+  // The item line f belongs to (itself, unless it's a subline), and the last of an item's own sublines (or the item).
+  const itemOf = (L, f) => (L[f] && L[f].type === 'sub' ? L[f].at : f);
+  // Lines, with each subline standing for its item.
+  const itemsOf = (L, fs) => (fs.some((f) => L[f] && L[f].type === 'sub') ? [...new Set(fs.map((f) => itemOf(L, f)))] : fs);
+  const subEnd = (L, f) => { while (L[f + 1] && L[f + 1].type === 'sub') f++; return f; };
 
   // The lines a branch covers: [from, to, root]. The whole page when key is null; null when the branch is gone.
   function scopeRange(L, key) {
@@ -585,7 +602,10 @@ Marketing and planning - 3
       }
     }
     let vis = [];
+    const foldTo = (i) => { for (let j = i + 1; j <= subEnd(L, i); j++) vis.push(j); return L[i].end; };
     if (only) {
+      // An item that shows brings its sublines.
+      only = new Set(only); L.forEach((l) => { if (l.type === 'sub' && only.has(l.at)) only.add(l.line); });
       for (let i = from; i <= to; i++) if (only.has(i)) vis.push(i);
       // Lines above the first one shown stay where they are (mapEdit keeps everything before `from` untouched).
       if (vis.length) from = vis[0]; else only = null;
@@ -594,12 +614,12 @@ Marketing and planning - 3
     if (!only && hide && hide.size) {
       for (let i = from; i <= to; i++) {
         if (hide.has(i)) { for (let j = i; j <= L[i].end; j++) if (L[j].type === 'task' || L[j].type === 'group') hidden++; i = L[i].end; continue; }
-        vis.push(i); if (L[i].kids && folded[L[i].key]) i = L[i].end;
+        vis.push(i); if (L[i].kids && folded[L[i].key]) i = foldTo(i);
       }
       if (!vis.length || vis.every((i) => L[i].type === 'blank')) { vis = []; hidden = 0; }
       else from = vis[0];
     }
-    if (!only && !vis.length) for (let i = from; i <= to; i++) { vis.push(i); if (L[i].kids && folded[L[i].key]) i = L[i].end; }
+    if (!only && !vis.length) for (let i = from; i <= to; i++) { vis.push(i); if (L[i].kids && folded[L[i].key]) i = foldTo(i); }
     return { root, base, from, to, vis, only: !!only, hidden, empty: !vis.length, lines: vis.length ? vis.map((i) => toView(dedent(raws[i], base))) : [''], full: doc.text };
   }
   // Map an edit of the view back onto the full page. Unchanged lines keep their hidden children;
@@ -795,7 +815,7 @@ Marketing and planning - 3
   // Returns { text, delta } (characters added per line, for the caret) or null.
   function toggleChecks(text, kind, fs) {
     const raws = text.split('\n'), L = parseLines(text, kind), delta = new Map();
-    fs = fs.filter((f) => L[f] && !['blank', 'q', 'comment', 'code'].includes(L[f].type));
+    fs = itemsOf(L, fs).filter((f) => L[f] && !['blank', 'q', 'comment', 'code'].includes(L[f].type));
     if (!fs.length) return null;
     const lead = (f) => raws[f].match(/^[ \t]*/)[0];
     // A Markdown checkbox (`- [ ] `) is ticked in place; any other line gets a ✓ in front.
@@ -809,7 +829,7 @@ Marketing and planning - 3
     // Everything else that was done under a reopened line keeps its own ✓.
     above.forEach((a) => {
       if (!L[a].done || fs.includes(a)) return;
-      L.forEach((c) => { if (c.parent === a && !path.has(c.line) && !['blank', 'q', 'comment', 'code'].includes(c.type)) on(c.line); });
+      L.forEach((c) => { if (c.parent === a && !path.has(c.line) && !['blank', 'q', 'comment', 'code', 'sub'].includes(c.type)) on(c.line); });
     });
     return { text: raws.join('\n'), delta };
   }
@@ -821,13 +841,13 @@ Marketing and planning - 3
   // order[newLine] = oldLine, at = the line's new index, shift = indent change, unfold = a key to open.
   function moveBlock(text, kind, f, dir, lo, hi) {
     const raws = text.split('\n'), L = parseLines(text, kind), l = L[f];
-    if (!l || l.type === 'blank') return null;
+    if (!l || l.type === 'blank' || l.type === 'sub') return null;
     const idx = (a, b) => { const o = []; for (let i = a; i <= b; i++) o.push(i); return o; };
     const block = idx(f, l.end);
     let order = null, shift = 0, unfold = null;
     // A sibling above or below: swap.
     let g = -1;
-    if (dir < 0) { for (let i = f - 1; i >= lo; i--) { if (L[i].type === 'blank') continue; if (i === l.parent || L[i].ind < l.ind) break; if (L[i].parent === l.parent) { g = i; break; } } }
+    if (dir < 0) { for (let i = f - 1; i >= lo; i--) { if (L[i].type === 'blank' || L[i].type === 'sub') continue; if (i === l.parent || L[i].ind < l.ind) break; if (L[i].parent === l.parent) { g = i; break; } } }
     else { for (let i = l.end + 1; i <= hi; i++) { if (L[i].type === 'blank') continue; if (L[i].parent === l.parent) g = i; break; } }
     if (g >= 0) {
       order = dir < 0
@@ -836,7 +856,7 @@ Marketing and planning - 3
     } else {
       // Leaving the parent. Not past the edge of what's shown (a zoomed branch keeps its lines).
       const p = l.parent; if (p < lo || p > hi) return null;
-      const P = L[p], kidInd = (q) => { for (let i = q + 1; i <= L[q].end; i++) if (L[i].ind >= 0) return L[i].ind; return L[q].ind + 2; };
+      const P = L[p], kidInd = (q) => { for (let i = q + 1; i <= L[q].end; i++) if (L[i].ind >= 0 && L[i].type !== 'sub') return L[i].ind; return L[q].ind + 2; };
       let q = -1;
       if (dir < 0) { for (let i = p - 1; i >= lo; i--) { if (L[i].type === 'blank') continue; if (L[i].parent === P.parent) q = i; if (L[i].ind <= P.ind) break; } }
       else { for (let i = P.end + 1; i <= hi; i++) { if (L[i].type === 'blank') continue; if (L[i].parent === P.parent) q = i; break; } }
@@ -844,7 +864,7 @@ Marketing and planning - 3
         shift = kidInd(q) - l.ind; unfold = L[q].key;
         order = dir < 0
           ? [...idx(0, L[q].end), ...block, ...idx(L[q].end + 1, f - 1), ...idx(l.end + 1, raws.length - 1)]
-          : [...idx(0, f - 1), ...idx(l.end + 1, q), ...block, ...idx(q + 1, raws.length - 1)];
+          : [...idx(0, f - 1), ...idx(l.end + 1, subEnd(L, q)), ...block, ...idx(subEnd(L, q) + 1, raws.length - 1)];
       } else {
         shift = P.ind - l.ind;
         order = dir < 0
@@ -863,16 +883,19 @@ Marketing and planning - 3
   // They're dropped in the gap before page line `at` (the next line shown, or the end of what's shown), at a depth
   // picked by where you let go. `above` is the line shown above the gap (default: the nearest line above it), `min` the
   // shallowest depth allowed (inside a zoom, one under the zoomed line, so a block can't leave the branch).
-  const dragBlocks = (L, f) => (Array.isArray(f) ? f : [f]).filter((x) => L[x] && L[x].type !== 'blank').sort((x, y) => x - y)
+  const dragBlocks = (L, f) => itemsOf(L, Array.isArray(f) ? f : [f]).filter((x) => L[x] && L[x].type !== 'blank').sort((x, y) => x - y)
     .filter((x, i, a) => !a.some((y) => y < x && x <= L[y].end)).map((x) => [x, L[x].end]);
+  // A gap between an item and its sublines isn't one: the drop goes after them.
+  const pastSubs = (L, at) => { while (L[at] && L[at].type === 'sub') at++; return at; };
   // The depths a drop can take there, shallowest first, each with the indentation it gets and the parent it lands under:
   // never deeper than one level under the line above, never so shallow that the line below would become its child.
   function dropDepths(text, kind, f, at, o = {}) {
     const L = parseLines(text, kind), bs = dragBlocks(L, f);
+    at = pastSubs(L, at);
     if (!bs.length || at < 0 || at > L.length || bs.some(([a, e]) => at > a && at <= e)) return [];
     const out = (i) => !bs.some(([a, e]) => i >= a && i <= e);
-    let A = o.above != null ? L[o.above] : null;
-    if (o.above == null) for (let i = at - 1; i >= 0; i--) if (out(i) && L[i].type !== 'blank') { A = L[i]; break; }
+    let A = o.above != null ? L[itemOf(L, o.above)] : null;
+    if (o.above == null) for (let i = at - 1; i >= 0; i--) if (out(i) && L[i].type !== 'blank') { A = L[itemOf(L, i)]; break; }
     if (A && (A.type === 'blank' || !out(A.line))) A = null;
     let B = null; for (let i = at; i < L.length; i++) if (out(i) && L[i].type !== 'blank') { B = L[i]; break; }
     const lo = Math.max(o.min || 0, B ? B.depth : 0), hi = A ? A.depth + 1 : 0, res = [];
@@ -880,7 +903,7 @@ Marketing and planning - 3
       let ind, parent = null;
       if (A && d === A.depth + 1) {
         parent = A;
-        const kid = L.find((x) => x.parent === A.line && x.type !== 'blank');
+        const kid = L.find((x) => x.parent === A.line && x.type !== 'blank' && x.type !== 'sub');
         ind = kid ? kid.ind : A.ind + 2;
       } else if (A) {
         let x = A; while (x.depth > d) x = L[x.parent];
@@ -898,6 +921,7 @@ Marketing and planning - 3
   function dropBlock(text, kind, f, at, depth, o = {}) {
     const ds = dropDepths(text, kind, f, at, o); if (!ds.length) return null;
     const raws = text.split('\n'), L = parseLines(text, kind), bs = dragBlocks(L, f);
+    at = pastSubs(L, at);
     const blockOf = (i) => bs.find(([a, e]) => i >= a && i <= e), out = (i) => !blockOf(i);
     const pick = ds.find((x) => x.depth === depth) || (depth < ds[0].depth ? ds[0] : ds[ds.length - 1]);
     let ip = at;
@@ -992,6 +1016,8 @@ Marketing and planning - 3
       // `# `…`###### ` is a heading (still never a step); `//` and `#` before a digit or symbol stay quiet comments.
       const h = body.match(/^(#{1,6})(\s+|$)/);
       if (h) return `${esc(ws)}<span class="md-tok md-h md-h${h[1].length}"><span class="md-mk">${esc(h[0])}</span>${mdInline(body.slice(h[0].length))}</span>`;
+      const sb = body.match(SUB_RE);
+      if (sb) return `${esc(ws)}<span class="md-tok hl-sub"><span class="md-mk">${esc(sb[0])}</span>${mdInline(body.slice(sb[0].length))}</span>`;
       return `<span class="hl-comment">${decorate(esc(raw))}</span>`;
     }
     if (/^(?:-{3,}|\*{3,}|_{3,})\s*$/.test(body)) return `${esc(ws)}<span class="md-tok md-hr">${esc(body)}</span>`;
@@ -1109,7 +1135,7 @@ Marketing and planning - 3
   // [[Page]] opens a page, [[Page › Line]] opens that line (zoomed, like a Dynalist link), [[Line]] a line on the same
   // page. Names match ignoring case, tags and spacing. A link to nothing makes the page when you open it.
   const norm = (s) => plainText(String(s || '')).replace(TAG_RE, '$1').toLowerCase().replace(/\s+/g, ' ').trim();
-  const linkable = (l) => l && l.type !== 'blank' && l.type !== 'q' && !!l.title;
+  const linkable = (l) => l && l.type !== 'blank' && l.type !== 'q' && l.type !== 'sub' && !!l.title;
   function findLine(d, segs) {
     const L = parseLines(d.text, d.kind);
     let p = -1, hit = null;
@@ -1164,7 +1190,7 @@ Marketing and planning - 3
     const rg = scopeRange(L, d.zoom);
     if (d.zoom && !(rg && f > rg[2] && f <= rg[1])) setZoom(d, null);
     let open = false;
-    if (!zoomOnly) for (let a = l.parent; a >= 0; a = L[a].parent) if (d.folded && d.folded[L[a].key]) { delete d.folded[L[a].key]; open = true; }
+    if (!zoomOnly) for (let a = L[itemOf(L, f)].parent; a >= 0; a = L[a].parent) if (d.folded && d.folded[L[a].key]) { delete d.folded[L[a].key]; open = true; }
     if (open) viewChanged(d);
     return true;
   }
@@ -1277,7 +1303,7 @@ Marketing and planning - 3
     const m = hitMemo.get(d.id);
     if (m && m.text === d.text && m.q === q) return m.hits;
     const terms = findTerms(q), L = parseLines(d.text, d.kind), raw = d.text.split('\n'), hits = [];
-    const hay = (i) => fold((raw[i] || '').trim());
+    const hay = (i) => { const t = (raw[i] || '').trim(); return fold(L[i].type === 'sub' ? t.replace(SUB_RE, '') : t); };
     if (terms.length) L.forEach((l) => {
       if (l.type === 'blank') return;
       const own = terms.map((t) => termIn(l, hay(l.line), t));
@@ -1332,7 +1358,7 @@ Marketing and planning - 3
     const L = parseLines(d.text, d.kind), seen = noteDone(d), now = Date.now(), keep = doneShown.get(d.id);
     const hide = new Set(); let wait = 0;
     L.forEach((l) => {
-      if (l.type === 'blank' || !seen.has(l.key)) return;
+      if (l.type === 'blank' || l.type === 'sub' || !seen.has(l.key)) return; // a subline goes when its item does
       const left = seen.get(l.key) + DONE_GRACE - now;
       if (keep && keep.has(l.key)) return;
       if (left > 0) { wait = wait ? Math.min(wait, left) : left; return; }
@@ -1418,6 +1444,7 @@ Marketing and planning - 3
     if (!c.trim()) return raw;
     let out;
     if (!ws && isComment(c) && c[0] === '#') out = raw; // a comment at the left edge reads as a heading elsewhere
+    else if (ws && SUB_RE.test(c)) out = raw; // a subline is its item's continuation line
     else if (c.startsWith('✓ ')) out = `${ws}- [x] ${c.slice(2)}`;
     else if (MD_KEEP.test(c)) out = raw;
     else if (MD_BOX_RE.test(c)) out = `${ws}- ${c}`; // a checkbox typed in the text keeps its own box
@@ -1988,7 +2015,7 @@ Marketing and planning - 3
   const runsNow = (doc, key) => isActive(S.run) && S.run.docId === doc.id && S.run.curKey === key;
   // Send line `f` of a page to list `i`, or (i < 0, a project step) take it off the list it's on.
   function planFor(docId, f, i) {
-    const doc = docById(docId), l = doc && parseLines(doc.text, doc.kind)[f]; if (!l || (l.type !== 'task' && l.type !== 'group')) return shake();
+    const doc = docById(docId), L = doc && parseLines(doc.text, doc.kind), l = L && L[(f = itemOf(L, f))]; if (!l || (l.type !== 'task' && l.type !== 'group')) return shake();
     const step = doc.kind === 'project', now = step ? plannedSteps().get(stepId(doc, l.key)) : null;
     if (now && runsNow(now.plan, now.line.key)) return sayNote('It’s running. Finish or end it first.');
     if (i < 0) { if (now) { takeLines(now.plan, now.line); commit(); sayNote(`Taken off ${docName(now.plan)}`); } return; }
@@ -3105,6 +3132,8 @@ Marketing and planning - 3
   // Per line classes for the ledger: done, running, and in focus mode everything off the running branch fades back.
   function lineMarks(doc) {
     const marks = runMarks(doc);
+    // A subline fades with its item.
+    parseLines(doc.text, doc.kind).forEach((l) => { if (l.type === 'sub') marks[l.line] = /ln-done/.test(marks[l.at] || '') ? 'ln-done' : ''; });
     if (focusOn(doc)) { const lit = focusLit(doc); parseLines(doc.text, doc.kind).forEach((l) => { if (!lit.has(l.line)) marks[l.line] = `${marks[l.line] || ''} ln-quiet`; }); }
     return marks;
   }
@@ -3248,16 +3277,27 @@ Marketing and planning - 3
 
     // ─── The model: the view's text and selection. `domVal` is the text the DOM shows; until a paint catches up,
     // the DOM is never read and the selection is written once it has (selDirty). ───
-    let val = '', s0 = 0, s1 = 0, back = false, starts = null, domVal = null, selDirty = false, composing = false, wantScroll = false;
+    let val = '', s0 = 0, s1 = 0, back = false, starts = null, subMarks = null, domVal = null, selDirty = false, composing = false, wantScroll = false;
     function lineStarts() { if (!starts) { starts = [0]; for (let i = val.indexOf('\n'); i >= 0; i = val.indexOf('\n', i + 1)) starts.push(i + 1); } return starts; }
     const lineOf = (pos) => { const s = lineStarts(); let lo = 0, hi = s.length - 1; while (lo < hi) { const m = (lo + hi + 1) >> 1; if (s[m] <= pos) lo = m; else hi = m - 1; } return lo; };
     const lineStart = (k) => { const s = lineStarts(); return k < s.length ? s[k] : val.length; };
     const lineEnd = (k) => { const s = lineStarts(); return k + 1 < s.length ? s[k + 1] - 1 : val.length; };
-    const leadAt = (k) => { const a = lineStart(k), e = lineEnd(k); let n = 0; while (a + n < e && (val[a + n] === '\t' || val[a + n] === ' ')) n++; return n; };
+    // A subline's `//> ` is never drawn, so it counts as part of what comes before the line's text, like indentation.
+    function markAt(k) {
+      if (!subMarks) {
+        subMarks = [];
+        if (val.includes('//>')) {
+          const ls = val.split('\n'), F = codeFences(ls), v = ed.view, inCode = !!v && v.root >= 0 && FENCE_RE.test(rawLine(v, v.root).trim());
+          if (!inCode) ls.forEach((t, i) => { const m = !F[i] && t.replace(LEAD_RE, '').match(SUB_RE); if (m) subMarks[i] = m[0].length; });
+        }
+      }
+      return subMarks[k] || 0;
+    }
+    const leadAt = (k) => { const a = lineStart(k), e = lineEnd(k); let n = 0; while (a + n < e && (val[a + n] === '\t' || val[a + n] === ' ')) n++; return n + markAt(k); };
     const focused = () => document.activeElement === ce;
     // The few places that think in textarea terms (selected lines, Tab after a name, suggestions) read the model through this.
     const ta = { get value() { return val; }, get selectionStart() { return s0; }, get selectionEnd() { return s1; }, setSelectionRange(a, b) { setSel(a, b); } };
-    function setVal(v) { if (v !== val) { val = v; starts = null; } s0 = Math.min(s0, v.length); s1 = Math.min(s1, v.length); }
+    function setVal(v) { if (v !== val) { val = v; starts = subMarks = null; } s0 = Math.min(s0, v.length); s1 = Math.min(s1, v.length); }
     // A caret can't sit inside indentation (there are no characters there to sit between): it goes to where the text starts.
     const clampLead = (p) => { const k = lineOf(p), t = lineStart(k) + leadAt(k); return p < t ? t : p; };
     function setSel(a, b = a, bk = false) {
@@ -3435,9 +3475,12 @@ Marketing and planning - 3
         const ls = val.split('\n');
         touched = patchMirror(ls.map((raw, k) => {
           const f = v.empty ? -1 : v.vis[k], n = raw.match(LEAD_RE)[0].length, hit = hitSet && hitSet.has(f);
-          const lc = f >= 0 && L[f] && L[f].type === 'code' ? L[f] : null, html = lc ? codeHTML(raw.slice(n), lc) : hlLine(raw.slice(n), d.kind, est[f]);
-          return [`ln ${lc ? `ln-code ln-code-${lc.fence} ${lc.fence === 'open' && lc.code ? 'ln-code-text ' : ''}` : ''}${(f >= 0 && marks[f]) || ''}${lit && !lit.has(f) ? ' ln-dim' : ''}${hit ? ` ln-hit${f === find.cur ? ' ln-cur' : ''}` : v.only ? ' ln-ctx' : ''}`,
-            (hit ? markHTML(html, hitRanges(raw.slice(n), terms)) : html) || '<br>', n];
+          const lc = f >= 0 && L[f] && L[f].type === 'code' ? L[f] : null, mk = lc ? 0 : markAt(k), body = raw.slice(n + mk);
+          const html = lc ? codeHTML(body, lc) : mk ? body && `<span class="hl-sub">${mdInline(body)}</span>` : hlLine(body, d.kind, est[f]);
+          // A subline sits under its item's own words, not a level in.
+          const own = mk && L[f] && L[f].type === 'sub' ? L[f].at : -1, col = own >= 0 ? (own === v.root ? 0 : Math.max(0, L[own].ind - v.base)) : n;
+          return [`ln ${mk ? 'ln-sub ' : ''}${lc ? `ln-code ln-code-${lc.fence} ${lc.fence === 'open' && lc.code ? 'ln-code-text ' : ''}` : ''}${(f >= 0 && marks[f]) || ''}${lit && !lit.has(f) ? ' ln-dim' : ''}${hit ? ` ln-hit${f === find.cur ? ' ln-cur' : ''}` : v.only ? ' ln-ctx' : ''}`,
+            (hit ? markHTML(html, hitRanges(body, terms)) : html) || '<br>', col];
         }));
         domVal = val;
         if (focused() && (touched || selDirty)) writeSel(); else reveal();
@@ -3509,11 +3552,12 @@ Marketing and planning - 3
           g += `<button class="lg-copy" data-k="${k}" style="top:${top}px" title="Copy the code" aria-label="Copy the code">Copy</button>`;
         }
         const atTop = l && (l.parent < 0 || l.parent === v.root);
-        if (!outlined || !l || l.type === 'blank' || l.type === 'code' || (atTop && (!l.kids || l.type === 'q'))) continue;
+        if (!outlined || !l || l.type === 'blank' || l.type === 'code' || l.type === 'sub' || (atTop && (!l.kids || l.type === 'q'))) continue;
         const x = Math.round((shown[k] ? shown[k][2] : 0) * col);
         // A filtered page hides what didn't match: a parent whose children are all hidden reads as folded.
         // So does a parent whose children are all done and hidden.
-        const hid = (v.only || v.hidden) && l.kids && !(v.vis[k + 1] > l.line && v.vis[k + 1] <= l.end);
+        let nx = k + 1; while (v.vis[nx] != null && L[v.vis[nx]].type === 'sub') nx++;
+        const hid = (v.only || v.hidden) && l.kids && !(v.vis[nx] > l.line && v.vis[nx] <= l.end);
         const shut = !!(l.kids && (v.only ? hid : folded[l.key] || hid)), name = esc(l.title || '');
         g += `<button class="lg-bul ${l.kids ? 'par' : ''} ${shut ? 'shut' : ''}" data-k="${k}" style="top:${top}px;left:${x}px" title="Zoom in  ⌘.  ·  Drag to move" aria-label="Zoom into ${name}"><i></i></button>`;
         if (!l.kids) continue;
@@ -3618,8 +3662,9 @@ Marketing and planning - 3
       const a = lineOf(s0), b = lineOf(s1), col = (k, p) => toPageCol(rawLine(v, v.vis[k]), v.base, p - lineStart(k));
       return { f0: v.vis[a], c0: col(a, s0), f1: v.vis[b], c1: col(b, s1), back };
     };
+    let sameStep = false; // the second half of one action: ⌘Z takes both back
     function record(kind) {
-      const d = doc(); if (!d) return;
+      const d = doc(); if (!d || sameStep) return;
       const now = Date.now(), merge = (kind === 'type' || kind === 'del') && kind === lastKind && now - lastAt < 1500 && s0 === s1 && s0 === lastEnd;
       if (!merge) { undoS.push({ text: d.text, sel: selPage() }); if (undoS.length > 500) undoS.shift(); }
       redoS = []; lastKind = kind; lastAt = now;
@@ -3688,6 +3733,9 @@ Marketing and planning - 3
       if (t === 'insertParagraph' || t === 'insertLineBreak') return enterKey();
       if (t === 'historyUndo' || t === 'historyRedo') return undo(t === 'historyRedo');
       if (t.startsWith('delete') && t !== 'deleteByDrag' && t !== 'deleteByCut') {
+        // Deleting by word or by line stops where a subline meets an item, as one character does.
+        const k = lineOf(s0), up = /Backward/.test(t);
+        if (s0 === s1 && (subAt(k) || subAt(up ? k - 1 : k + 1)) && (up ? backspaceKey() : deleteKey())) return;
         let r = target();
         if (!r || r[0] === r[1]) r = s0 !== s1 ? [s0, s1] : /Backward/.test(t) ? [prevPos(s0), s0] : [s0, nextPos(s0)];
         if (r[0] !== r[1]) replace(r[0], r[1], '', 'del');
@@ -3720,6 +3768,11 @@ Marketing and planning - 3
     // A selection that ends where a line's text starts (⇧↓ from a line start) doesn't take that line's indentation along.
     const selText = () => { let s = ''; for (let i = s0; i < s1; i++) s += val[i] === '\t' && inLead(val, i) ? ' ' : val[i]; return s.replace(/\n +$/, '\n'); };
     function pasteText(t) {
+      // Into a subline, every line is one more of it.
+      if (/[\r\n]/.test(t) && subAt(lineOf(s0)) && lineOf(s0) === lineOf(s1)) {
+        const ps = t.replace(/\r\n?/g, '\n').split('\n').map((x) => x.trim().replace(SUB_RE, '')).filter(Boolean);
+        return ps.length ? putInSub(ps) : undefined;
+      }
       const first = inLead(val, s0);
       insert(t.replace(/\r\n?/g, '\n').split('\n').map((line, i) => (i || first ? toView(line) : line)).join('\n'), 'paste');
     }
@@ -3752,8 +3805,8 @@ Marketing and planning - 3
       const shift = new Map(), tops = [];
       if (stripSep) raws[v.vis[a]] = raws[v.vis[a]].replace(/\s*[-–—:]\s*$/, '');
       for (let k = a; k <= b; k++) {
-        const f = v.vis[k], l = L[f];
-        if (l.type === 'blank' || shift.has(f)) continue;
+        const f = itemOf(L, v.vis[k]), l = L[f];
+        if (l.type === 'blank' || f === v.root || shift.has(f)) continue;
         const amt = dir > 0 ? 2 : Math.min(2, l.ind - v.base);
         if (amt <= 0) continue;
         tops.push(f);
@@ -3771,7 +3824,7 @@ Marketing and planning - 3
     // Past a sibling, or out of / into the neighbouring branch at the edges (moveBlock).
     function moveOp(dir) {
       const d = doc(), v = ed.view; if (!d || v.empty) return;
-      const [a] = selLines(), f = v.vis[a], sf = selFull(), L = parseLines(d.text, d.kind);
+      const [a] = selLines(), sf = selFull(), L = parseLines(d.text, d.kind), f = itemOf(L, v.vis[a]); if (f === v.root) return;
       const m = moveBlock(d.text, d.kind, f, dir, v.from, v.to); if (!m) return;
       const off = m.at - f, inBlock = (x) => x >= f && x <= L[f].end;
       applyFull(d, m.text, {
@@ -3788,7 +3841,51 @@ Marketing and planning - 3
       const m = toggleChecks(d.text, d.kind, fs); if (!m) return;
       applyFull(d, m.text, { f0: sf.fa, c0: sf.ca + (m.delta.get(sf.fa) || 0), f1: sf.fb, c1: sf.cb + (m.delta.get(sf.fb) || 0), back });
     }
+    // ─── Sublines (docs/PRODUCT.md, "Sublines") ───
+    // The subline shown on view line k: { L, l }, or null.
+    function subAt(k) {
+      const d = doc(), v = ed.view; if (!d || !v || v.empty) return null;
+      const L = parseLines(d.text, d.kind), l = L[v.vis[k]];
+      return l && l.type === 'sub' ? { L, l } : null;
+    }
+    function toHeading() { zTitle.focus(); const r = document.createRange(); r.selectNodeContents(zTitle); r.collapse(false); const s = getSelection(); s.removeAllRanges(); s.addRange(r); }
+    // To the end of item f's sublines, with a first one if it has none.
+    function openSub(f) {
+      const d = doc(), L = parseLines(d.text, d.kind), e = subEnd(L, f);
+      if (e > f) { wantScroll = true; return placeCaret(e, Infinity); }
+      const raws = d.text.split('\n'); raws.splice(f + 1, 0, ' '.repeat(L[f].ind + 2) + '//> ');
+      applyFull(d, raws.join('\n'), { f0: f + 1, c0: Infinity });
+    }
+    // ⇧↵: from an item to its subline, and back to the end of the item.
+    function subKey() {
+      const d = doc(), v = ed.view, k = lineOf(s1); if (!d || !v) return;
+      const l = v.empty || lineOf(s0) !== k ? null : parseLines(d.text, d.kind)[v.vis[k]];
+      if (!l || l.type === 'blank' || l.type === 'code') return enterKey();
+      if (l.type !== 'sub') return openSub(l.line);
+      if (l.at === v.root) return toHeading();
+      wantScroll = true; placeCaret(l.at, Infinity);
+    }
+    // Puts text in the subline the selection is in, one more subline per piece. On the whole page, not the view: what's
+    // folded under the item stays after its sublines.
+    function putInSub(pieces, trim) {
+      const d = doc(), raws = d.text.split('\n'), { fa: f, ca, cb } = selFull(), r = raws[f], lead = r.match(LEAD_RE)[0];
+      const out = pieces.map((t, i) => (i ? `${lead}//> ` : r.slice(0, ca)) + t), rest = trim ? r.slice(cb).trimStart() : r.slice(cb), c0 = out[out.length - 1].length;
+      out[out.length - 1] += rest; raws.splice(f, 1, ...out);
+      applyFull(d, raws.join('\n'), { f0: f + out.length - 1, c0 });
+    }
+    // Enter in a subline goes on in it; on an empty last one it's done with, and the next line of the page opens.
+    function enterSub({ L, l }) {
+      const k = lineOf(s0), v = ed.view;
+      if (lineEnd(k) > lineStart(k) + leadAt(k) || subEnd(L, l.at) !== l.line) return putInSub(['', ''], true);
+      if (k === 0) return replace(0, lineEnd(0), '', 'struct');
+      replace(lineEnd(k - 1), lineEnd(k), '', 'struct');
+      const at = l.at === v.root ? k - 1 : ed.view.vis.indexOf(l.at);
+      s0 = s1 = lineEnd(at); sameStep = true;
+      if (l.at === v.root) insert('\n', 'struct'); else enterKey();
+      sameStep = false;
+    }
     function tabKey(alt) {
+      if (subAt(lineOf(s0))) return indentOp(1);
       const v = val, st = s0, en = s1;
       const ls = v.lastIndexOf('\n', st - 1) + 1; let le = v.indexOf('\n', st); if (le < 0) le = v.length;
       const line = v.slice(ls, le), atEnd = st === en && !v.slice(st, le).trim();
@@ -3799,6 +3896,7 @@ Marketing and planning - 3
       indentOp(1);
     }
     function enterKey() {
+      const sb = subAt(lineOf(s0)); if (sb && lineOf(s0) === lineOf(s1)) return enterSub(sb);
       const v = val, st = s0, en = s1;
       const ls = v.lastIndexOf('\n', st - 1) + 1; let le = v.indexOf('\n', st); if (le < 0) le = v.length;
       const line = v.slice(ls, le), lead = line.match(/^[ \t]*/)[0];
@@ -3807,16 +3905,18 @@ Marketing and planning - 3
       // Caret before the text: open a sibling above, and keep the caret on the text.
       if (st === en && st <= ls + lead.length && line.trim()) { replace(ls, ls, lead + '\n', 'struct'); return setSel(ls + lead.length * 2 + 1); }
       let nl = lead;
-      const atEnd = st === en && !v.slice(st, le).trim(), k = lineOf(st), d = doc();
+      const atEnd = st === en && !v.slice(st, le).trim(), d = doc(); let k = lineOf(st), below = -1;
       if (atEnd && d && !ed.view.empty) {
         const L = parseLines(d.text, d.kind), l = L[ed.view.vis[k]];
+        // What comes next goes after the item's sublines.
+        while (subAt(k + 1)) below = ++k;
         // On a parent with its children showing, the new line is its first child.
         if (l && l.kids && !(d.folded || {})[l.key] && ed.view.lines[k + 1] != null && ed.view.vis[k + 1] <= l.end) nl = ed.view.lines[k + 1].match(/^[ \t]*/)[0];
         else if (l && l.kids && !(d.folded || {})[l.key] && ed.view.hidden) nl = lead + '\t\t'; // its children are all done and hidden
       }
       // Markdown lists carry on: `- ` and `* `, `- [ ] ` (unticked), `1. ` → `2. `. Enter on an empty item drops its mark.
       // In a code block nothing carries on but the indentation.
-      const body = line.slice(lead.length), pl = d && !ed.view.empty ? parseLines(d.text, d.kind)[ed.view.vis[k]] : null, inCode = !!pl && pl.type === 'code';
+      const body = line.slice(lead.length), pl = d && !ed.view.empty ? parseLines(d.text, d.kind)[ed.view.vis[lineOf(st)]] : null, inCode = !!pl && pl.type === 'code';
       if (!inCode && st === en && st === le && /^(?:[-*+•]\s+(?:\[[ xX]\]\s*)?|\d+[.)]\s+)$/.test(body)) return replace(ls + lead.length, le, '', 'struct');
       // ``` then Enter opens a code block: the closing fence comes with it, and the caret goes inside.
       const fm = !inCode && st === en && st === le && body.match(/^(`{3,}|~{3,})[^`]*$/);
@@ -3825,6 +3925,7 @@ Marketing and planning - 3
         const bx = body.match(MD_BOX_RE), bm = body.replace(DONE_RE, '').match(/^([-*+•])\s+\S/), nm = body.match(/^(\d+)([.)])\s+\S/);
         if (bx) nl += body.slice(0, bx[0].indexOf('[')) + '[ ] '; else if (bm) nl += bm[1] + ' '; else if (nm) nl += `${+nm[1] + 1}${nm[2]} `;
       }
+      if (below >= 0) return replace(lineEnd(below), lineEnd(below), '\n' + nl, 'struct');
       // Splitting before a space starts the new line on the word (a leading space would read as indentation).
       let to = en; while (to < le && (v[to] === ' ' || v[to] === '\t')) to++;
       replace(st, to, '\n' + nl, 'struct');
@@ -3853,6 +3954,13 @@ Marketing and planning - 3
     function backspaceKey() {
       const k = lineOf(s0), body = lineStart(k) + leadAt(k);
       if (s0 !== body) return false; // inside the text: the browser's own deletion (by character, word or line)
+      // A subline and an item never run together: the caret only goes up. An empty subline goes.
+      const here = subAt(k), up = subAt(k - 1), bare = lineEnd(k) === body;
+      if (here && k === 0) {
+        if (bare) { const d = doc(), raws = d.text.split('\n'), f = ed.view.vis[0]; raws.splice(f, 1); applyFull(d, raws.join('\n'), { f0: f, c0: 0 }); }
+        toHeading(); return true;
+      }
+      if (!bare && !here !== !up) { setSel(lineEnd(k - 1)); return true; }
       if (lineEnd(k) === body && k > 0) { replace(lineEnd(k - 1), lineEnd(k), '', 'struct'); return true; }
       // Like Dynalist (owner's call): a non-empty line joins the one above straight away, at any depth.
       if (k > 0) replace(lineEnd(k - 1), body, '', 'struct');
@@ -3862,6 +3970,11 @@ Marketing and planning - 3
     function deleteKey() {
       const k = lineOf(s0);
       if (s0 !== lineEnd(k) || k + 1 >= lineStarts().length) return false;
+      const here = subAt(k), next = subAt(k + 1);
+      if (!here !== !next && lineEnd(k + 1) > lineStart(k + 1) + leadAt(k + 1)) {
+        if (here && s0 === lineStart(k) + leadAt(k)) replace(lineStart(k), lineStart(k + 1), '', 'struct');
+        return true;
+      }
       replace(lineEnd(k), lineStart(k + 1) + leadAt(k + 1), '', 'struct');
       return true;
     }
@@ -3886,6 +3999,8 @@ Marketing and planning - 3
     // Zoom into a line: it becomes the page's heading and only what's under it is left. The caret goes to the top.
     function openLine(l) {
       const d = doc(); if (!d || !l || l.type === 'blank') return;
+      if (l.type === 'sub') l = parseLines(d.text, d.kind)[l.at];
+      if (l.line === ed.view.root) return;
       setZoom(d, l.key);
       ce.focus({ preventScroll: true });
       const e1 = val.indexOf('\n'); setSel(e1 < 0 ? val.length : e1);
@@ -3918,7 +4033,7 @@ Marketing and planning - 3
       if (mod && e.shiftKey && e.key === 'Enter') {
         e.preventDefault(); e.stopPropagation();
         // On a line that's asking "done?", this is the answer: checked, with the moment.
-        const d = doc(), a = lineOf(s0), f = !ed.view.empty && a === lineOf(s1) ? ed.view.vis[a] : -1, l = d && f >= 0 ? parseLines(d.text, d.kind)[f] : null;
+        const d = doc(), a = lineOf(s0), f = !ed.view.empty && a === lineOf(s1) ? ed.view.vis[a] : -1, L = d && f >= 0 ? parseLines(d.text, d.kind) : null, l = L && L[itemOf(L, f)];
         if (l && isDue(d, l)) return answerLine(d.id, l.key, 'done');
         return checkOp();
       }
@@ -3926,13 +4041,14 @@ Marketing and planning - 3
       // ⌘[ goes back up a level in the menu bar panel (⌘] is Finish Block in the Mac menu). In the main window it's Back.
       if (IS_POP && mod && !e.shiftKey && e.key === '[' && ed.view.root >= 0) { e.preventDefault(); e.stopPropagation(); return zoomOut(); }
       if (e.key === 'Enter' && plain) { e.preventDefault(); return enterKey(); }
+      if (e.key === 'Enter' && e.shiftKey && !mod && !e.altKey) { e.preventDefault(); return subKey(); }
       if (e.key === 'Backspace' && plain && s0 === s1) { if (backspaceKey()) e.preventDefault(); return; }
       if (e.key === 'Delete' && plain && s0 === s1) { if (deleteKey()) e.preventDefault(); return; }
       if ((e.key === 'Home' && !mod && !e.altKey) || (e.key === 'ArrowLeft' && e.metaKey && !e.altKey && !e.ctrlKey)) { e.preventDefault(); return lineBoundary(-1, e.shiftKey); }
       if ((e.key === 'End' && !mod && !e.altKey) || (e.key === 'ArrowRight' && e.metaKey && !e.altKey && !e.ctrlKey)) { e.preventDefault(); return lineBoundary(1, e.shiftKey); }
       // ↑ on the first row of a zoomed page goes up into its heading.
       if (e.key === 'ArrowUp' && plain && ed.view.root >= 0 && s0 === s1 && lineOf(s0) === 0 && Math.abs(rowY(0, s0) - rowY(0, leadAt(0))) < 4) {
-        e.preventDefault(); zTitle.focus(); const r = document.createRange(); r.selectNodeContents(zTitle); r.collapse(false); const s = getSelection(); s.removeAllRanges(); s.addRange(r);
+        e.preventDefault(); toHeading();
       }
     });
     // A bullet opens its line as a page (Dynalist); the chevron beside a parent's bullet folds it (so does ⌥-click).
@@ -3985,7 +4101,8 @@ Marketing and planning - 3
       if (e.isComposing) return;
       if (e.key === 'Enter' || e.key === 'ArrowDown' || e.key === 'Escape') {
         e.preventDefault(); e.stopPropagation();
-        ce.focus({ preventScroll: true }); setSel(0);
+        ce.focus({ preventScroll: true });
+        if (e.key === 'Enter' && e.shiftKey && ed.view.root >= 0) openSub(ed.view.root); else setSel(0);
       }
     });
     zTitle.addEventListener('paste', (e) => {
@@ -4166,7 +4283,7 @@ Marketing and planning - 3
       const v = ed.view, k = hoverLine, el = k >= 0 && ce.children[k], d = doc();
       const l = el && d && canDrag() ? parseLines(d.text, d.kind)[v.vis[k]] : null;
       // The grip stands in for the line's bullet while the pointer is on it (the bullet hides under it).
-      const show = !drag && l && l.type !== 'blank', bul = show && gut.querySelector(`.lg-bul[data-k="${k}"]`);
+      const show = !drag && l && l.type !== 'blank' && l.type !== 'sub', bul = show && gut.querySelector(`.lg-bul[data-k="${k}"]`);
       grip.classList.toggle('on', !!show);
       mark(gut, 'gripped', bul ? `.lg-bul[data-k="${k}"]` : null);
       if (show) {
@@ -4193,7 +4310,10 @@ Marketing and planning - 3
       let f = v.vis[k], k0 = k;
       if (focused()) {
         readSel(); const [a, b] = selLines();
-        if (a !== b && k >= a && k <= b) { f = v.vis.slice(a, b + 1); k0 = a; }
+        if (a !== b && k >= a && k <= b) {
+          const L = parseLines(d.text, d.kind); // a subline stands for its item
+          f = [...new Set(v.vis.slice(a, b + 1).map((x) => itemOf(L, x)))].filter((x) => v.vis.includes(x)); k0 = v.vis.indexOf(f[0]);
+        }
       }
       drag = { k: k0, f0: v.vis[k0], f, x0: e.clientX, y0: e.clientY, x: e.clientX, y: e.clientY, id: e.pointerId, on: false, text: d.text, docId: d.id, target: null };
       addEventListener('pointermove', dragMove); addEventListener('pointerup', dragUp); addEventListener('pointercancel', dragCancel);
@@ -4251,8 +4371,10 @@ Marketing and planning - 3
       for (let k = k0; k <= k1; k++) rows[k].classList.add('ln-lift');
       let gap = 0;
       for (let j = 0; j < n; j++) { if (j >= k0 && j <= k1) continue; if (py > rows[j].offsetTop + rows[j].offsetHeight / 2) gap = j + 1; else break; }
+      const L = parseLines(d.text, d.kind);
+      while (gap < n && L[v.vis[gap]].type === 'sub') gap++; // never between an item and its sublines
       if (gap > k0 && gap <= k1 + 1) gap = k0;
-      const L = parseLines(d.text, d.kind), at = gap < n ? v.vis[gap] : v.to + 1;
+      const at = gap < n ? v.vis[gap] : v.to + 1;
       let above = v.root >= 0 ? v.root : -1;
       for (let j = gap - 1; j >= 0; j--) if ((j < k0 || j > k1) && L[v.vis[j]].type !== 'blank') { above = v.vis[j]; break; }
       const o = { above, min: v.root >= 0 ? L[v.root].depth + 1 : 0 }, ds = dropDepths(d.text, d.kind, drag.f, at, o);
@@ -4496,8 +4618,8 @@ Marketing and planning - 3
   function splitTask(docId, line, hostEl, atEnd) {
     const d = docById(docId); if (!d) return;
     const raws = d.text.split('\n'), L = parseLines(d.text, d.kind), l = L[line]; if (!l) return;
-    let at = line + 1, ind = l.ind + 2;
-    if (atEnd && l.end > line) { at = l.end + 1; for (let i = line + 1; i <= l.end; i++) if (L[i].ind >= 0) { ind = L[i].ind; break; } }
+    let at = subEnd(L, line) + 1, ind = l.ind + 2;
+    if (atEnd && l.end > line) { at = l.end + 1; for (let i = line + 1; i <= l.end; i++) if (L[i].ind >= 0 && L[i].type !== 'sub') { ind = L[i].ind; break; } }
     raws.splice(at, 0, ' '.repeat(ind));
     if (d.folded) delete d.folded[l.key];
     onDocText(d, raws.join('\n'));
@@ -4865,6 +4987,7 @@ Marketing and planning - 3
     const shared = (qs) => `
           ${row('  links, ideas, anything', 'a note. Any line without a time is just text. ⌘-click a link to open it')}
           ${row('    First draft - ' + (kind === 'plan' ? '30' : '2'), 'indented: a step inside the line above. Parents add up their steps')}
+          ${row('  //> ask Sam about the budget', 'a subline: a quiet note that belongs to the line above. ⇧↵ goes to it and back')}
           ${row('✓ Outline - ' + (kind === 'plan' ? '20' : '1'), 'checked off (⌘⇧↵)')}
           ${row(qs, 'a question, answered on the right')}
           ${row('Call Priya #work/clients', 'a tag. A slash nests it under #work. ⌘-click shows only those lines; the sidebar lists every page')}
@@ -5957,7 +6080,7 @@ Marketing and planning - 3
     ]],
     ['When a line asks "done?"', [['⌘T', 'Go to the question'], ['Y', 'Done'], ['+', 'Not yet: one more'], ['Esc', 'Later'], ['← →', 'Between the answers'], ['⇧⌘↵', 'Done, on its line']]],
     ['Writing', [
-      ['Tab', 'Indent, or " - " after a name'], ['⇧Tab', 'Outdent'], ['⌥⇧↑ ↓', 'Move the line and what is under it'], ['⇧⌘↵', 'Check or uncheck the line'], ['⇧⌘T', 'Plan the line for Today, Tomorrow…'],
+      ['Tab', 'Indent, or " - " after a name'], ['⇧Tab', 'Outdent'], ['⇧↵', 'A subline under the line, and back'], ['⌥⇧↑ ↓', 'Move the line and what is under it'], ['⇧⌘↵', 'Check or uncheck the line'], ['⇧⌘T', 'Plan the line for Today, Tomorrow…'],
       ['⌘B', 'Bold'], ['⌘I', 'Italic'], ['⌘E', 'Inline code'], ['⌘K', 'Link'], ['⌘Z  ⇧⌘Z', 'Undo, redo'],
     ]],
     ['Outline', [['⌘.', 'Open the line as its own page'], ['⇧⌘.', 'Up a level'], ['⌥-click a bullet', 'Fold or unfold']]],
