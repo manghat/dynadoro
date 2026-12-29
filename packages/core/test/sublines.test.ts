@@ -14,7 +14,7 @@ test("one is a `//> ` right under its item, and part of it", () => {
   const { core, doc, types } = make("Copy - 20\n  //> call Sam - 20 #work\n  //> [[Launch]]\n  Hero - 5\nNext - 5");
   expect(types()).toEqual(["group", "sub", "sub", "task", "task"]);
   expect(make("Copy - 20\n  //> call Sam - 20\nNext - 5").types()).toEqual(["task", "sub", "task"]);
-  const L = core.lines(doc()); expect([L[0].kids, L[0].end, L[1].at, L[1].tags]).toEqual([1, 3, 0, ["work"]]);
+  const L = core.lines(doc()); expect([L[0]!.kids, L[0]!.end, L[1]!.at, L[1]!.tags]).toEqual([1, 3, 0, ["work"]]);
   expect(core.rows(doc())[1]?.parts ?? []).toEqual([]);
 });
 test("anywhere else it stays the comment it was", () => {
@@ -31,7 +31,7 @@ test("it goes where its item goes", () => {
 });
 test("checking it checks its item, and hiding done takes both", () => {
   const { docId, doc, go, core, shown } = make("A - 5\n  //> a\nB - 5");
-  go({ do: "check", docId, lines: [1] }); expect(doc().text).toBe("✓ A - 5\n  //> a\nB - 5"); expect(core.lines(doc())[1].done).toBe(true);
+  go({ do: "check", docId, lines: [1] }); expect(doc().text).toBe("✓ A - 5\n  //> a\nB - 5"); expect(core.lines(doc())[1]!.done).toBe(true);
   const h = make("✓ A - 5\n  //> a\nB - 5"); h.go({ do: "hideDone", on: true }); expect(h.shown()).toEqual([2]); expect(shown()).toEqual([0, 1, 2]);
 });
 test("a folded item keeps it on show; an open one has it under the heading", () => {

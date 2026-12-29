@@ -81,6 +81,7 @@ Page text is indented lines. Written as-is it renders as one run-on paragraph, s
 | `✓ Outline - 20` (checked) | `- [x] Outline - 20` | `✓ ` + rest |
 | `Outline - 20` (an open task, as the parser sees it) | `- [ ] Outline - 20` | rest |
 | `1. Step - 2`, `1) …`, `• …` (already a list) | unchanged | unchanged |
+| `//> note` indented (a subline) | unchanged (the list item's continuation line) | unchanged; `- //> note`, as versions before sublines write it, reads the same |
 | anything else (notes, `?`, `(notes)`, links, `- already a bullet`, indented `#`) | `- ` + line | line without `- ` |
 | a line the rules above wouldn't read back exactly (`[x] Task`, `[ ] note`, …) | `+ ` + line | line without `+ `, nothing else touched |
 
@@ -113,7 +114,7 @@ Native watches the folder with FSEvents (plus a rescan when Dynadoro becomes act
 - File → Show Pages in Finder reveals the current page's file.
 
 ## Parser (`// Parser`, `// Outline`)
-`parseLines(text, kind)` (memoised) → one entry per line: `task | group | note | q | comment | blank`, each with `ind`, `parent`, `end` (last line of its subtree), `depth`, `kids`, `key`, `path` (ancestor titles), `own`/`done` (✓, inherited). A *group* is any line with a task under it (`budget` = its own number). `parse()` = steps (leaf tasks) only.
+`parseLines(text, kind)` (memoised) → one entry per line: `task | group | note | q | comment | sub | blank`, each with `ind`, `parent`, `end` (last line of its subtree), `depth`, `kids`, `key`, `path` (ancestor titles), `own`/`done` (✓, inherited). A *group* is any line with a task under it (`budget` = its own number). A *sub* (subline) has `at` = its item: it's inside the item's `end`, but doesn't count in `kids` and is never a parent. `itemOf(L, f)` gives the item for any line, `subEnd(L, f)` an item's last subline. `parse()` = steps (leaf tasks) only.
 `scopeRange(L, key)` → `[from, to, root]` for a branch (`from` is the line after a parent's own line). `rollup(doc, L)` → a node per task and parent, plus node `-1` for the page: `size` = `max(own number, kids)` in a project, `kids` in a plan, `kids`, `gap` (spare) / `over`, `gaps` (open spare in the subtree), `counted` / `logged`, `mins` (plan: still to run), `open` (open steps, plus open gaps in a project; 0 = done), `steps` / `openSteps`, `first`. Built bottom up in one pass. `nodeFor(doc, L, key)` picks a branch's node; `budgetMarks(doc, L)` says which parents' own numbers to draw as estimates.
 `planSnapshot(doc, scope)` → the blocks a plan runs in reading order with `path` and `ends` (branches a block finishes): its open steps only; spare time is never run. `nextTask(doc, afterKey, scope)`; `projectStats(doc, scope)` (from the roll-up node: `planned`, `counted`, `left`, `gap`); `doneBranches(doc)` (parents whose node has `open === 0`).
 `toggleChecks(text, kind, lines)`, `moveBlock(text, kind, line, dir, lo, hi)` and `dropBlock(text, kind, line or lines, at, depth, { above, min })` are the pure halves of ⌘⇧↵, ⌥⇧↑↓ and drag to move; `moveBlock` returns `order` (new line → old line) so `carryKeys(doc, old, new, pairs)` can move progress exactly.

@@ -41,7 +41,7 @@ As the shipped app: sidebar (folds to a rail), the page, answers right-aligned, 
 ## Phone
 A phone has no hover, no ⌘ and no menu bar, so three things are its own:
 - **The thumb bar**, at the bottom: pages (left), the run or Start (middle, widest), new (right). It is the phone's menu bar, not the dock the owner removed: it doesn't exist on desktop. Tapping the run opens the **run sheet**: the menu bar panel's card at phone size (time, name, until, pause, +5, done, finish, end, what's next).
-- **The key row**, above the keyboard while typing: outdent, indent, ✓, a number stepper for the line, `-`, `?`, `#`, move up and down, done. It replaces the thumb bar while the keyboard is up, and follows it exactly.
+- **The key row**, above the keyboard while typing: outdent, indent, ✓, a number stepper for the line, `-`, subline, `?`, `#`, move up and down, done. It replaces the thumb bar while the keyboard is up, and follows it exactly.
 - **Gestures on a line**: swipe right checks it off, swipe left shows Start, Plan for, Open. Long-press lifts it to drag. Drag on a number turns it like a dial. Each also has a button or key row equivalent.
 
 The answer column never squeezes text: durations and progress stay on the right; start times sit under the duration in small type; a long `?` answer goes on its own line below. Shortcut hints never show on touch.

@@ -25,7 +25,7 @@ Chosen by the owner after comparing three prototypes (`prototypes/index.html`: A
   - **Breaks only come between pomodoros**, on any page. No break after a block in minutes, and none between a pomodoro and a block in minutes either way. In a project, a break follows a pomodoro only when the step the run picks next is a pomodoro too (or nothing is next).
   - **A parent counts its children in its own unit.** `Launch - 4` with `copy - 2` and `email - 30m` reads `20m spare` (one pomodoro is `pomo` minutes of focus; breaks aren't effort). A parent in `h`/`m` reads in hours and minutes: in a project its pomodoro children count as focus minutes; in a plan it's a box of clock time, so the breaks between its pomodoros count too. A parent with no number reads in the page's default unit (`0/2p 10m`).
   - Words like break/lunch/walk/coffee make a rest block in minutes, on any page (`coffee - 10` in a project is a 10 min rest, not 10 pomodoros). In a project it runs when the run reaches it, isn't counted as effort, and doesn't ask "done?".
-- `(note)` in brackets adds detail to a task; `#` then a space (or `##`, or `//`) starts a comment. `#` straight before a letter is a tag (see "Tags and links").
+- `(note)` in brackets adds detail to a task; `#` then a space (or `##`, or `//`) starts a comment. `//> ` indented right under a line is its subline (see "Sublines"). `#` straight before a letter is a tag (see "Tags and links").
 - **Indentation is structure** (see `docs/OUTLINE.md`). A line belongs to the nearest less-indented line above it. A task with tasks under it is a *branch*: it counts the larger of its own number and what its steps add up to (see Roll-up below). Steps run; branches don't.
 - `✓ ` (or `[x] `) at the start of a line checks it off. ⌘⇧↵ toggles it.
 - A time that includes breaks says so (`? left` → `… · 3h 25m with breaks`, `? finish` → `6:40 pm, with breaks, if nonstop`); one that's only focus says "of focus". Where the answer column cuts an answer short, its hover title has the whole sentence.
@@ -242,6 +242,14 @@ The owner: "We should also add a search for the app … think about the differen
 - Done lines are found too (dimmed in the list): "did I already do that?" is a real question.
 - Entry points: ⌘F, Edit → Find (Find…, Search Every Page…, Find Next, Find Previous), the magnifier in the window's top bar, and a line in the `?` guide. ⇧⌘F stays Focus mode (decided earlier), which is why every-page is ⌘F twice or ⌥⌘F rather than the usual ⇧⌘F.
 - Search is view state for the session, never saved, and never changes the text. It is in the main window only; the menu bar panel has no search (it's for glancing and quick edits).
+
+## Sublines (built, Dec 2026)
+A quiet note that belongs to a line, as in Dynalist: smaller, under the item's own words, with no bullet and no answer.
+- **⇧↵ goes to a line's subline and back**, making one if there's none. From the item it lands at the end of its sublines; from a subline, at the end of the item (or in the heading, when the item is the open page). Before this ⇧↵ did what Enter does, and on a blank line or in a code block it still does. On a phone it's a key on the key row.
+- **Enter in a subline goes on in it**, because a note is often more than one line. On an empty last line it's done, and the next line of the page opens. (In Dynalist, Enter makes a new line in a note too, and ⇧↵ leaves it.) Backspace in an empty subline removes it. A subline and an item are never joined by Backspace or Delete at their edge: the caret only crosses over.
+- **It's part of its item, not under it.** It's never a step, whatever it says (`- 20` included), and an item with only a subline is still a step. It moves, indents, folds, checks, hides and is copied and shared with its item. Tab, ⌥⇧↑↓, ⌘⇧↵, ⌘. and *Plan for* used in it act on the item. A folded item keeps its subline on show; a zoomed one has it under the heading.
+- Links, tags and bold work in it. Search finds its words, and an item that's found brings its subline.
+- **In the text it's `//> `, indented, right under its item** or another of its sublines. In the file it's written without a bullet, so it's the list item's own next line and Markdown apps show it as part of the item. Anywhere else (at the left edge, after a blank line, in code) `//> ` is the comment it always was. The mark is never drawn on a subline. A plain indented line couldn't be used: it already means a child note, or a step if it has a number.
 
 ## Hide done (built, Dec 2026)
 The owner: "One feature we should adopt from Dynalist is the show/hide completed feature."
