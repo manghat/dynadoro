@@ -109,23 +109,23 @@ function subKey(c: Controller): boolean {
   const item = itemOf(L, n - 1); if (item === c.root) { c.props.onUp?.(); return true; }
   return caretTo(c, state.doc.line(item + 1).to);
 }
-/** Enter in a subline goes on in it; on an empty last one it's done with, and the next line of the page opens. */
+/** Enter in a subline is done with it, wherever the caret is: the next line of the page opens, as from the end of its
+ *  item. An empty last one becomes that line. */
 function enterSub(c: Controller): boolean {
-  const { state } = c.view, s = state.selection.main, l = state.doc.lineAt(s.from), { lines: L, doc } = c.page(state), n = l.number - 1, item = itemOf(L, n);
-  if (l.to > textStart(state, l) || subEnd(L, item) !== n) return putInSub(c, ["", ""], true);
-  const P = L[item], it = state.doc.line(item + 1), lead = item === c.root ? " ".repeat(state.field(hiddenField).pad) : leadOf(it.text), h = state.field(hiddenField);
-  let next = lead;
-  if (item !== c.root) { if (P.kids && !doc.folded[P.key]) next = childLead(state, P, l, lead); if (next === lead) next += listMark(it.text.slice(lead.length)); }
-  // The empty subline becomes the new line, unless what's hidden under the item comes in between.
-  const below = l.to < state.doc.length ? hiddenAt(h, l.to + 1) : undefined, last = below ? Math.min(state.doc.lineAt(below.to).number - 1, c.root != null ? L[c.root].end : L.length - 1) : n;
-  if (last <= n) return place(c, { from: l.from, to: l.to, insert: next }, l.from + next.length);
-  const at = state.doc.line(last + 1).to; return place(c, [{ from: l.from - 1, to: l.to }, { from: at, insert: "\n" + next }], at - (l.to - l.from) + next.length);
+  const { state } = c.view, s = state.selection.main, l = state.doc.lineAt(s.from), { lines: L, doc } = c.page(state), item = itemOf(L, l.number - 1), n = subEnd(L, item);
+  const e = state.doc.line(n + 1), bare = e.number === l.number && l.to === textStart(state, l), P = L[item], it = state.doc.line(item + 1), h = state.field(hiddenField);
+  const lead = item === c.root ? " ".repeat(h.pad) : leadOf(it.text); let next = lead;
+  if (item !== c.root) { if (P.kids && !doc.folded[P.key]) next = childLead(state, P, e, lead); if (next === lead) next += listMark(it.text.slice(lead.length)); }
+  // What's hidden under the item comes before the new line.
+  const below = e.to < state.doc.length ? hiddenAt(h, e.to + 1) : undefined, last = below ? Math.min(state.doc.lineAt(below.to).number - 1, c.root != null ? L[c.root].end : L.length - 1) : n;
+  if (bare && last <= n) return place(c, { from: l.from, to: l.to, insert: next }, l.from + next.length);
+  const at = last > n ? state.doc.line(last + 1).to : e.to, add = { from: at, insert: "\n" + next }, end = at + 1 + next.length;
+  return bare ? place(c, [{ from: l.from - 1, to: l.to }, add], end - (l.to - l.from + 1)) : place(c, add, end);
 }
 /** Text into the subline the selection is in, one more subline per piece. */
-function putInSub(c: Controller, pieces: string[], trim = false, user = "input"): boolean {
+function putInSub(c: Controller, pieces: string[], user: string): boolean {
   const { state } = c.view, s = state.selection.main, l = state.doc.lineAt(s.from), text = pieces.join(`\n${leadOf(l.text)}//> `), from = Math.max(s.from, textStart(state, l));
-  let to = Math.max(from, s.to); if (trim) while (to < l.to && /[ \t]/.test(state.sliceDoc(to, to + 1))) to++;
-  return place(c, { from, to, insert: text }, from + text.length, user);
+  return place(c, { from, to: Math.max(from, s.to), insert: text }, from + text.length, user);
 }
 function backspace(c: Controller): boolean {
   const v = c.view, { state } = v, s = state.selection.main, l = state.doc.lineAt(s.head), t = textStart(state, l); if (!s.empty || s.head > t) return false;
@@ -322,7 +322,7 @@ export const clipboard = (c: Controller) => {
       const kind = (e.clipboardData!.getData(KIND) || (last?.text === t ? last.kind : "")) as Kind | ""; if (kind) t = withUnits(c, t, kind, c.doc.kind);
       const { state } = v, s = state.selection.main, pad = " ".repeat(state.field(hiddenField).pad), on = state.doc.lineAt(s.from), sub = subMark(state, on) && s.to <= on.to, atStart = !sub && s.from <= textStart(state, on);
       // Into a subline, every line is one more of it.
-      if (sub && t.includes("\n")) { const ps = t.split("\n").map((x) => x.trim().replace(SUB_RE, "")).filter(Boolean); return ps.length ? putInSub(c, ps, false, "input.paste") : true; }
+      if (sub && t.includes("\n")) { const ps = t.split("\n").map((x) => x.trim().replace(SUB_RE, "")).filter(Boolean); return ps.length ? putInSub(c, ps, "input.paste") : true; }
       const text = t.split("\n").map((l, i) => (i || atStart ? (i ? pad : "") + leadOf(l).replace(/\t/g, "  ") + l.trimStart() : l)).join("\n");
       edit(v, { from: s.from, to: s.to, insert: text }, s.from + text.length, "input.paste"); return true;
     },
