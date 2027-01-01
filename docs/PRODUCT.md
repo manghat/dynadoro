@@ -369,6 +369,8 @@ Owner, on hearing that Edit together covered whole pages only: "No we need the r
 - Moving or indenting the line is yours. The link follows it within the page.
 - Deleting the line, or moving it to another page, ends the link after a minute, so an undo keeps it. They keep their copy.
 - A line can have an editable link and a view-only one. Each ends by itself.
+- **It pauses rather than risk sharing something private** (Jan 2027). When an older version of Dynadoro changes the page, or someone with the whole page changes the line, nothing more goes either way until you've looked and chosen Resume in Share. It may pause more often than it has to.
+- **On a page that's shared whole too, one device keeps the line.** If that device is gone, end the link and make it again.
 
 ## Sync and accounts (built, Dec 2026)
 Local-first: everything keeps working offline with no account. Live links need no account. An optional account (Google first, Apple later) syncs everything between your own devices, end-to-end encrypted. This replaces "no account, no sync" for the browser version. The code is public and anyone may run their own server; running it for people is the paid part. Design: `docs/SYNC.md`.

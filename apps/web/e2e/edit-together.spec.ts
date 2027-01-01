@@ -120,3 +120,39 @@ test("someone looking loses the connection: what was there stays, and it catches
     await c.setOffline(false); await expect(seen).toContainText("Cut hard", slow); await expect(p.getByText(/Can’t reach it just now/)).toHaveCount(0);
   } finally { await c.close(); await page.goto("about:blank"); await server.close(); }
 });
+
+// Someone with the link to the whole page writes inside the line: nothing more goes out until its owner has looked.
+test("paused: it says why, nothing goes out, and resuming goes on", async ({ page, baseURL, browser }) => {
+  const server = await startServer({ front: new URL(baseURL!).origin }), c = await browser.newContext({ viewport: page.viewportSize() }), p = await c.newPage();
+  const write = (on: Page, has: string, from: string, to: string) => on.evaluate(([h, a, b]) => (window as unknown as Tested).DynadoroTest.core.replace((s) => { const d = s.docs.find((x) => x.text.includes(h!))!; d.text = d.text.replace(a!, b!); }), [has, from, to]);
+  try {
+    await owner(page, `${server.url}/app/`, "mvp scoping"); await menu(page); await pick(page, "Edit together"); await expect(page.getByText("Live link copied.")).toBeVisible();
+    await p.goto((await copied(page)).replace("/app/#", "/app/?test#")); await expect(row(p, "Core flows")).toBeVisible(slow);
+    await page.evaluate(() => { location.hash = "#/p/launch"; }); await expect(page.getByRole("textbox", { name: "Page name" })).toHaveValue("Launch"); await menu(page); await pick(page, "Edit together"); await expect(page.getByText("Anyone with it can edit this page.")).toBeVisible();
+    const c2 = await browser.newContext({ viewport: page.viewportSize() }), v = await c2.newPage();
+    await v.goto((await copied(page)).replace("/app/#", "/app/?test#")); await expect.poll(() => textOf(v, "Priya"), slow).toContain("Cut list");
+    await write(v, "Priya", "  Cut list - 1", "  Cut list - 1\n  Not for them");
+    await expect.poll(() => textOf(page, "Priya"), slow).toContain("Not for them"); await expect(page.getByText("Editing “MVP scoping” together is paused.")).toBeVisible(slow); await shot(page, "paused-note");
+    await write(p, "MVP", "Core flows - 2", "Core flows - 3"); await page.waitForTimeout(5000); expect(await textOf(p, "MVP")).not.toContain("Not for them"); expect(await textOf(page, "Priya")).toContain("Core flows - 2");
+    await menu(page); await expect(page.getByText("Paused. Open it to look, then resume")).toBeVisible(); await pick(page, "is shared too"); await expect(page.getByRole("heading", { name: "MVP scoping" })).toBeVisible();
+    await menu(page); await expect(page.getByText(/^Paused\. Someone with the link to the whole page changed this line\./)).toBeVisible(); await shot(page, "paused-menu");
+    await write(page, "Priya", "\n  Not for them", ""); await pick(page, "Resume"); await expect(page.getByText("Edited together again.")).toBeVisible(slow);
+    await expect.poll(() => textOf(page, "Priya"), slow).toContain("Core flows - 3"); await write(page, "Priya", "Cut list", "Cut hard"); await expect.poll(() => textOf(p, "MVP"), slow).toContain("Cut hard"); expect(await everything(p)).not.toMatch(/Not for them/); await c2.close();
+  } finally { await c.close(); await page.goto("about:blank"); await server.close(); }
+});
+
+test("paused, in the shipped app", async ({ page, baseURL, browser }) => {
+  test.skip(isPhone(page), "the Mac's window");
+  const server = await startServer({ front: new URL(baseURL!).origin }), c = await browser.newContext({ viewport: page.viewportSize() }); server.who.sub = Math.random().toString(36);
+  try {
+    const o = await openOld(c, server); await typeOld(o, "Dev\n  one\n  three\nLast"); await o.addInitScript(clipboard); await o.goto(`${server.url}/old/?test`);
+    const choice = (n: string) => o.locator("#shareMenu").getByRole("menuitem", { name: n }), share = () => o.locator("#shareBtn").click();
+    await share(); await choice("Edit together").click(); await expect(o.getByText("Live link copied.")).toBeVisible(); const whole = await copied(o);
+    await o.getByRole("button", { name: "Zoom into Dev" }).first().click({ force: true }); await expect(o.locator(".zc-head")).toContainText("Dev");
+    await share(); await choice("Edit together").click(); await expect(o.getByText("Anyone with it can edit this line and what’s under it.")).toBeVisible();
+    await page.goto(`${server.url}/app/?test#p=${whole.split("#p=")[1]}`); await expect.poll(() => textOf(page, "Last"), slow).toContain("three");
+    await page.waitForTimeout(5000); await page.evaluate(() => (window as unknown as Tested).DynadoroTest.core.replace((s) => { const d = s.docs.find((x) => x.text.includes("Last"))!; d.text = d.text.replace("  three", "  three\n  four"); }));
+    await expect(o.getByText("Editing “Dev” together is paused.")).toBeVisible(slow); await share(); await expect(o.locator("#shareMenu")).toContainText("Someone with the link to the whole page changed this line."); await shot(o, "paused-old");
+    await choice("Resume").click(); await expect(o.getByText("Edited together again.")).toBeVisible(slow); await share(); await expect(choice("Copy live link")).toBeVisible();
+  } finally { await c.close(); await page.goto("about:blank"); await server.close(); }
+});
