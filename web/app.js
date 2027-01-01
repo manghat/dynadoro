@@ -6871,7 +6871,7 @@ Marketing and planning - 3
     const d = { ...blankDoc(page.kind, page.name, page.text), id: 'shared' }, L = parseLines(d.text, d.kind), rows = ledgerRows(d).map((r, i) => (L[i] && L[i].type === 'q' && !SHARED_Q[d.kind].test(L[i].q) ? null : r)), est = budgetMarks(d, L), marks = lineMarks(d);
     return `<div class="sv-in"><div class="sv-bar"><b>View only</b><span role="status">${says}</span>${btn('keep', 'Keep a copy')}${btn('close', 'Close')}</div>
       <h1>${esc(docName(d))}</h1>
-      ${d.text.split('\n').map((raw, i) => { const t = raw.replace(LEAD_RE, ''), l = L[i], r = rows[i]; return `<div class="sv-line ${marks[i] || ''}" style="--n:${Math.max(0, l.ind)}"><span class="sv-text">${(l.type === 'code' ? codeHTML(t, l) : hlLine(t, d.kind, est[i])) || '<br>'}</span>${r && r.html ? `<span class="sv-ans">${r.html}</span>` : ''}</div>`; }).join('')}</div>`;
+      ${d.text.split('\n').map((raw, i) => { const t = raw.replace(LEAD_RE, ''), l = L[i], r = rows[i]; return `<div class="sv-line ${marks[i] || ''}" style="--n:${Math.max(0, l.ind)}"><span class="sv-text">${(l.type === 'code' ? codeHTML(t, l) : l.type === 'sub' ? hlSub(t) : hlLine(t, d.kind, est[i])) || '<br>'}</span>${r && r.html ? `<span class="sv-ans">${r.html}</span>` : ''}</div>`; }).join('')}</div>`;
   }
   // Answers without what's only yours to press, or only true on the sender's side: start times, and pomodoros logged,
   // which aren't shared. Web links work.

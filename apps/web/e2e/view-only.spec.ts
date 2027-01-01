@@ -6,7 +6,7 @@ test.use({ serviceWorkers: "block" });
 const isPhone = (page: Page) => (page.viewportSize()?.width ?? 0) < 700;
 type Hook = { core: { state: { docs: { id: string; name: string; text: string }[] }; replace(f: (s: { docs: { id: string; text: string }[] }) => void, why?: "sync"): void }; flush(): Promise<void> };
 type Tested = { DynadoroTest: Hook; copied: string };
-const PAGE = "Competitive research #deep - 3\n  pricing pages\nMVP scoping #essential - 4\n  Core flows - 2\n  Cut list - 1\nEmail Priya about the logo - 15m\nRead [the brief](https://example.com/brief)\n? left\n? total\n```\ncode here\n```";
+const PAGE = "Competitive research #deep - 3\n  pricing pages\nMVP scoping #essential - 4\n  //> only what we can test\n  Core flows - 2\n  Cut list - 1\nEmail Priya about the logo - 15m\nRead [the brief](https://example.com/brief)\n? left\n? total\n```\ncode here\n```";
 const REST = /Competitive|pricing|Priya|logo|Launch|brief|code|\? /;
 const LINE = "mvp scoping #essential";
 const clipboard = () => { const w = window as unknown as Tested; Object.defineProperty(navigator, "clipboard", { value: { write: async (all: ClipboardItem[]) => { for (const x of all) w.copied = await (await x.getType("text/plain")).text(); }, writeText: async (t: string) => { w.copied = t; } } }); };
@@ -56,7 +56,8 @@ test("with a line open, Share is that line and nothing else", async ({ page, bas
     await menu(page, true); await pick(page, "View only"); await expect(page.getByText("Anyone with it can see this line and what’s under it.")).toBeVisible();
     const link = await copied(page); expect(link).toMatch(/#p=V/);
     await p.goto(link); const seen = p.getByRole("article", { name: "MVP scoping, view only" });
-    await expect(seen).toContainText("Core flows"); expect(await seen.innerText()).not.toMatch(REST); await shot(p, "viewer-line");
+    await expect(seen).toContainText("Core flows"); await expect(seen.getByText("only what we can test", { exact: true })).toBeVisible(); await expect(seen.getByText("//>")).toHaveCount(0); // its subline goes with it, the mark doesn't
+    expect(await seen.innerText()).not.toMatch(REST); await shot(p, "viewer-line");
     await edit(page, "Cut list", "Cut hard"); await expect(seen).toContainText("Cut hard", slow);
     await edit(page, "Email Priya", "Ring Priya"); await p.waitForTimeout(6000); expect(await seen.innerText()).not.toMatch(REST);
     // On the page itself, the line that's shared is listed.
@@ -74,7 +75,7 @@ test("the shipped app opens and makes the same links", async ({ page, baseURL, b
     await owner(page, `${server.url}/app/`, LINE); await menu(page, true); await pick(page, "View only"); await expect(page.getByText("View-only link copied.")).toBeVisible();
     const code = (await copied(page)).split("#p=")[1]!;
     await p.addInitScript(clipboard); await p.goto(`${server.url}/old/#p=${code}`);
-    const seen = p.locator("#sharedView"); await expect(seen).toContainText("Core flows"); expect(await seen.innerText()).not.toMatch(REST); await shot(p, "old-viewer");
+    const seen = p.locator("#sharedView"); await expect(seen).toContainText("Core flows"); await expect(seen.getByText("only what we can test")).toBeVisible(); expect(await seen.innerText()).not.toContain("//>"); expect(await seen.innerText()).not.toMatch(REST); await shot(p, "old-viewer");
     await expect(seen.locator("button")).toHaveText(["Keep a copy", "Close"]); await seen.getByText("#essential").click(); await p.keyboard.press("ControlOrMeta+f"); await expect(seen).toBeVisible();
     await edit(page, "Cut list", "Cut hard"); await expect(seen).toContainText("Cut hard", slow);
     await seen.getByRole("button", { name: "Keep a copy" }).click(); await expect(seen).toHaveCount(0); await expect(p.getByText("It’s your own copy.")).toBeVisible(); expect(new URL(p.url()).hash).toBe("");
