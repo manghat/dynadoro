@@ -345,7 +345,7 @@ The owner picked four of five prototypes (`prototypes/delight/`; the receipt was
 
 ## Dates (decided and built, Jan 2027)
 For someone with many lists who wants to know what fits. Prototypes: `prototypes/dates/` (the owner approved the picker, Lay it out and all three views).
-- **`!` opens the picker where you type it**: `!wed`, `!8 jan`, `!by 15 jan`, `!every mon`, `!14:00`. It goes as soon as the words can't be a date, so a `!` in a sentence stays one. In the text it's written out at the line's end, after the size: `Copy - 3 !2027-01-15 !by 2027-01-20`. It isn't part of the line's name or key. On the page it's a chip: click to change, press and drag to move it by days. The caret never goes inside.
+- **`!` opens the picker where you type it**: `!wed`, `!8 jan`, `!by 15 jan`, `!every mon`, `!14:00`. It goes as soon as the words can't be a date, so a `!` in a sentence stays one. A half-typed or misspelled date after a size doesn't cost the line its size, so a running timer stays on it. In the text it's written out at the line's end, after the size: `Copy - 3 !2027-01-15 !by 2027-01-20`. It isn't part of the line's name or key. On the page it's a chip: click to change, press and drag to move it by days. The caret never goes inside.
 - **Do on and done by are two things**, and a line can have both. A parent's day is its steps' until they have their own; the nearest deadline above a step is its deadline. A whole project can be due: `due: 2027-02-01` in its front matter.
 - **A time is a label.** The plan doesn't schedule around it yet.
 - **A repeating line stays one line.** Checking it keeps the ✓ and moves its date on; the ✓ goes when that day comes.

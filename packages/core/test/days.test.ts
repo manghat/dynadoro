@@ -1,6 +1,6 @@
 // What each day holds, what's due and whether it fits: web/dates/core.js on real pages, read by the real parser.
 import { describe, expect, it } from "vitest";
-import { Days, createCore, type Core, type Typed } from "../src/index";
+import { Days, createCore, migrate, type Core, type Typed } from "../src/index";
 import { loadOracle } from "./oracle";
 
 const NOW = Date.UTC(2027, 0, 4, 9); // a Monday
@@ -116,8 +116,19 @@ describe("a fresh day", () => {
 });
 describe("a date being typed", () => {
   it("leaves the line counting as it was", () => {
-    const c = open([page("s", "project", "Site", "Copy - 3 !f")]), d = c.doc("s")!;
-    c.draftDates({ ...d, text: "Copy - 3" }); c.dates.index(); expect(c.dates.at("s", 0)).toMatchObject({ name: "Copy", size: 3 });
-    c.draftDates(null); c.dates.index(); expect(c.dates.at("s", 0)?.size).not.toBe(3);
+    // Without a size the words are part of the name until they're a date; the draft keeps them out of it meanwhile.
+    const c = open([page("s", "project", "Site", "Copy !f\n  Hero - 3")]), d = c.doc("s")!;
+    c.draftDates({ ...d, text: "Copy\n  Hero - 3" }); c.dates.index(); expect(c.dates.at("s", 0)?.name).toBe("Copy");
+    c.draftDates(null); c.dates.index(); expect(c.dates.at("s", 0)?.name).toBe("Copy !f");
   });
+});
+it("a date half typed after a size leaves the size, the name and the timer alone", () => {
+  let now = Date.UTC(2027, 0, 4, 9);
+  for (const kind of ["plan", "project"] as const) for (const half of ["!", "!we", "!by 8", "!wensday", "!!", "!we !by 2027-01-20"]) {
+    const state = () => ({ v: 4, current: "a", docs: [{ id: "a", kind, name: "Today", text: "Copy - 20\nBuild - 30", progress: {} }], settings: { planForDates: true } });
+    const core = createCore(migrate(state()), { now: () => now }), o = loadOracle(state(), now), text = `Copy - 20 ${half}\nBuild - 30`; core.dispatch({ do: "start", docId: "a" });
+    core.dispatch({ do: "text", docId: "a", text }); now += 5000; core.tick(); expect(core.run()?.title, half).toBe("Copy");
+    const mine = core.lines(core.doc("a")!)[0]!, theirs = o.T.parseLines(text, kind)[0]; expect([mine.type, mine.key]).toEqual(["task", "copy"]); expect([theirs.type, theirs.key, theirs.mins, theirs.count]).toEqual([mine.type, mine.key, mine.mins, mine.count]);
+    expect(o.strip(o.T.hlLine(text.split("\n")[0], kind)).replace(/ /g, "")).toContain("20"); o.close();
+  }
 });
