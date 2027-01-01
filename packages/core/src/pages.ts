@@ -200,14 +200,17 @@ export function makePages(c: Base & Parse & Rollup & Outline & Clock & Links) {
     addToPlan(to, rows);
     return { ok: true, note: `${now || !step ? 'Moved' : 'Added'} to ${docName(to)}`, docId: to.id };
   }
+  // A plan that's finished with: nothing open, untouched for a week. Someday never is. The same as planRests in web/app.js.
+  const isSomeday = (d: Doc) => norm(docName(d)) === 'someday';
+  const rests = (d: Doc) => !isSomeday(d) && c.now() - (d.updated || d.created || c.now()) >= 7 * 864e5 && !parseLines(d.text, 'plan').some((l) => l.type === 'task' && !l.done) && !(isActive(c.run) && c.run.docId === d.id);
   /** What "Plan for" offers for a line: the lists, and (list -1) taking a step off the one it's on. */
   function lists(docId: string, line: number): { list: number; name: string; on: boolean }[] {
     const doc = docById(docId), L = doc && parseLines(doc.text, doc.kind), l = L && L[itemOf(L, line)];
     if (!l || l.done || (l.type !== 'task' && !(doc.kind === 'plan' && l.type === 'group'))) return [];
     const now = doc.kind === 'project' ? plannedSteps().get(stepId(doc, l.key)) : null;
-    const out = planLists().flatMap((x, i) => (listDoc(x) === doc ? [] : [{ list: i, name: listName(x), on: !!now && now.i === i }]));
+    const out = planLists().flatMap((x, i) => { const d = listDoc(x); return d === doc || (i && d && rests(d)) ? [] : [{ list: i, name: listName(x), on: !!now && now.i === i }]; });
     if (now) out.push({ list: -1, name: `Take off ${docName(now.plan)}`, on: false });
     return out;
   }
-  return { carryKeys, zoomAfter, carrySynced, lineUp, keysOf, onDocText, bumpEstimate, planLists, listDoc, plannedSteps, stepId, planFor, lists };
+  return { carryKeys, zoomAfter, carrySynced, lineUp, keysOf, onDocText, bumpEstimate, planLists, listDoc, plannedSteps, stepId, planFor, isSomeday, rests, lists };
 }

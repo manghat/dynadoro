@@ -5,6 +5,7 @@ import { EditorSelection, Transaction, type ChangeSpec, type EditorState } from 
 import { EditorView, type KeyBinding } from "@codemirror/view";
 import { SUB_RE, itemOf, onSize, subEnd, type Kind, type Line } from "@dynadoro/core";
 import { deleteChar } from "./basekeys";
+import type { LineDone, LineOp } from "../shell/ports";
 import type { Controller } from "./controller";
 import { dateAhead, dateLines, joinDates } from "./dates";
 import { hiddenAt, hiddenField, neighbour, shownSpan, structural, subMark, textEnd, textStart } from "./hidden";
@@ -194,15 +195,22 @@ export function foldKey(c: Controller): boolean {
   if (l !== at) caretTo(c, state.doc.line(l.line + 1).to);
   return toggleFold(c, l.line);
 }
-/** What a bullet's menu does with its line, and what's under it. */
-export type LineOp = "start" | "check" | "open" | "fold" | "subline" | "duplicate" | "delete";
-export function lineOp(c: Controller, line: number, what: LineOp): void {
+/** What a bullet's menu does with its line, and what's under it. Deleting says what went, and how to take it back. */
+export function lineOp(c: Controller, line: number, what: LineOp): LineDone | void {
   const { state } = c.view, { lines: L, doc } = c.page(state), l = L[itemOf(L, line)]; if (!l) return; const n = l.line, a = state.doc.line(n + 1), b = state.doc.line(l.end + 1);
-  if (what === "start") c.run(doc.kind === "plan" ? { do: "start", docId: c.docId, line: n } : { do: "startStep", docId: c.docId, key: l.key });
-  else if (what === "check") c.run({ do: "check", docId: c.docId, lines: [n] });
+  // The caret goes to the line first, as if you'd used its key there.
+  if (what === "start") { c.focusLine(n); c.run({ do: "start", docId: c.docId, line: n }); }
+  else if (what === "check") { c.focusLine(n); check(c, [n]); }
   else if (what === "open") zoomIn(c, n); else if (what === "fold") toggleFold(c, n); else if (what === "subline") openSub(c, n);
   else if (what === "duplicate") place(c, { from: b.to, insert: `\n${state.sliceDoc(a.from, b.to)}` }, b.to + 1 + a.length);
-  else { const from = a.from ? a.from - 1 : 0, to = a.from ? b.to : Math.min(b.to + 1, state.doc.length); place(c, { from, to }, from, "delete"); }
+  else {
+    const r = c.core.state.run, on = r && r.phase !== "ready" && r.phase !== "done" && r.docId === doc.id ? (r.kind === "plan" ? r.curKey : r.taskKey) : null;
+    if (on && L.some((x) => x.line >= n && x.line <= l.end && x.key === on)) return { note: "It’s running. Finish or end it first." };
+    const up = neighbour(state, a.from, -1), from = a.from ? a.from - 1 : 0, to = a.from ? b.to : Math.min(b.to + 1, state.doc.length), under = l.end - n;
+    place(c, { from, to }, up ? textEnd(state, up) : from, "delete"); c.view.focus();
+    const docId = c.docId, now = c.doc.text;
+    return { note: under ? `Deleted, with ${under} line${under === 1 ? "" : "s"} under it` : "Deleted", undo: () => c.docId === docId && c.doc.text === now && undo(c.view) };
+  }
   c.view.focus();
 }
 export function toggleFold(c: Controller, line: number) { const { lines: L } = c.page(c.view.state), l = L[itemOf(L, line)]; if (l?.kids && l.line !== c.root) c.run({ do: "fold", docId: c.docId, key: l.key }); return true; }

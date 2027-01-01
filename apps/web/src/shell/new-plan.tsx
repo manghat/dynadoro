@@ -17,19 +17,21 @@ export function planSay(core: Core, name: string): PlanSay | null {
   return { say: `${day} is in Ahead already${n ? `, with ${Days.P(n)} on it` : ""}. Type ! and the day on any line to put it there.`, go: "Open Ahead" };
 }
 export function NewPlan() {
-  const s = useShell(), on = s.ui.use((u) => u.newPlan), close = () => s.ui.set({ newPlan: false });
+  const s = useShell(), on = s.ui.use((u) => u.newPlan), [was, set] = useState(on), [nth, next] = useState(0), close = () => s.ui.set({ newPlan: false });
+  // Opened again while it's still fading out, it's the same popup: without a new key the last name would be in it.
+  if (on !== was) { set(on); if (on) next(nth + 1); }
   return (
     <Dialog.Root open={on} onOpenChange={(o) => { if (!o) close(); }}>
       <Dialog.Portal>
         <Dialog.Backdrop className="fixed inset-0 z-60 bg-scrim transition-opacity duration-150 data-ending-style:opacity-0 data-starting-style:opacity-0" />
-        <Dialog.Popup className="fixed top-1/2 left-1/2 z-60 w-[min(420px,calc(100vw-32px))] -translate-1/2 rounded-xl bg-surface p-6 shadow-pop ring-1 ring-line-hi outline-none transition-[opacity,scale] duration-150 data-ending-style:scale-98 data-ending-style:opacity-0 data-starting-style:scale-98 data-starting-style:opacity-0"><Ask close={close} /></Dialog.Popup>
+        <Dialog.Popup className="fixed top-1/2 left-1/2 z-60 w-[min(420px,calc(100vw-32px))] -translate-1/2 rounded-xl bg-surface p-6 shadow-pop ring-1 ring-line-hi outline-none transition-[opacity,scale] duration-150 data-ending-style:scale-98 data-ending-style:opacity-0 data-starting-style:scale-98 data-starting-style:opacity-0"><Ask key={nth} close={close} /></Dialog.Popup>
       </Dialog.Portal>
     </Dialog.Root>
   );
 }
 function Ask({ close }: { close(): void }) {
   const s = useShell(), core = useCore(), [q, set] = useState(""), name = q.trim(), is = planSay(core, q), day = is && !is.docId, mine = core.side.plans().top.length;
-  const make = () => { close(); s.newPage("plan", name.slice(0, 60), undefined, false, {}); requestAnimationFrame(() => s.ledger.current?.focus("end")); };
+  const make = () => { close(); s.newPage("plan", name.slice(0, 60), undefined, false, { list: true }); requestAnimationFrame(() => s.ledger.current?.focus("end")); };
   return (
     <form onSubmit={(e) => { e.preventDefault(); if (!name) return; if (!is) return make(); close(); if (is.docId) s.openPage(is.docId); else s.openAhead(); }}>
       <Dialog.Title className="text-[18px] font-semibold tracking-[-.02em]">What’s the plan for?</Dialog.Title>

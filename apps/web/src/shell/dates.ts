@@ -2,6 +2,7 @@
 // that's always here; the drawing (dates-ui.ts) comes after the page. What a date means is the core's.
 import type { Command, CommandResult, Core, Dated, Doc, Settings } from "@dynadoro/core";
 import type { InlineDate, LedgerDates } from "./ports";
+import { pageName } from "./places";
 import { createStore } from "./store";
 
 /** What web/dates/ui.js asks for, and what it gives back. */
@@ -35,7 +36,7 @@ export function createDates({ core, dispatch, say, openPage, busy, focusPage, ag
       open: (doc, line) => openPage(doc.id, line ?? undefined),
       plan: (docId, line) => { const was = core.todayPlan()?.text ?? ""; dispatch({ do: "planFor", docId, line, list: 0 }); const now = core.todayPlan(); return !!now && now.text !== was; },
       check: (docId, line) => { dispatch({ do: "check", docId, lines: [line] }); },
-      plans: () => core.state.settings.planFor.flatMap((x, i) => { const d = core.listDoc(x); return !i || (d && core.side.rests(d)) ? [] : [{ i, name: d?.name || x.name, mins: d ? core.side.facts()(core.side.node(d.id)!).mins : 0 }]; }),
+      plans: () => core.state.settings.planFor.flatMap((x, i) => { const d = core.listDoc(x); return !i || (d && core.side.rests(d)) ? [] : [{ i, name: d ? pageName(d) : x.name, mins: d ? core.side.facts()(core.side.node(d.id)!).mins : 0 }]; }),
       onPlan: () => { const on = core.planned(); return (x) => (on.get(`${x.doc.id}\u0000${x.key}`)?.i ?? 0) > 0; },
       toPlan: (docId, line, i) => { const at = () => { const x = core.state.settings.planFor[i], d = x && core.listDoc(x); return d?.text ?? ""; }, was = at(); dispatch({ do: "planFor", docId, line, list: i }); return at() !== was; },
       openPlan: (i) => { const x = core.state.settings.planFor[i], d = x && core.listDoc(x); if (d) openPage(d.id); else say("Nothing on it yet. Drop a step here to start it."); },

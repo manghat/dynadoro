@@ -146,8 +146,12 @@ export interface SideView {
   node(id: string): SideNode | null;
   children(dir: string): SideNode[];
   isShut(path: string): boolean;
-  /** The pages pinned on top, in order. Until someone pins or unpins, their plans. */
+  /** The projects pinned on top, in order. A plan has a place of its own. */
   pins(): string[];
+  /** The plans at the top, in the order of the lists, and the others: finished with, or on no list. */
+  plans(): { top: Doc[]; rest: Doc[] };
+  /** Nothing open on it and untouched for a week. Never Someday. */
+  rests(doc: Doc): boolean;
   asides(): string[];
   /** For one drawing: what each page adds up to is worked out once. */
   facts(): (n: SideNode) => SideFacts;
@@ -189,6 +193,10 @@ export interface Core {
   view(doc: Doc, opts?: { search?: string; tag?: string }): { from: number; to: number; root: number | null; hidden: boolean[]; dim: boolean[] };
   /** Classes for each page line's text: "ln-done", "ln-now" (with " b" on a break), "ln-quiet" (dimmed by focus mode). */
   marks(doc: Doc): string[];
+  /** The plan page of one of the lists in Settings; null until it has one. */
+  listDoc(list: PlanList): Doc | null;
+  /** Every project step with an open line on one of the lists, by page id, \0 and the step's key: which list (`i`), and that line. */
+  planned(): Map<string, { i: number; plan: Doc; line: Line }>;
   /** What "Plan for" offers for a line. */
   lists(docId: string, line: number): { list: number; name: string; on: boolean }[];
   /** The line open on a page (its key), once the page's words are `text`: the same line renamed, or null if it's gone. */

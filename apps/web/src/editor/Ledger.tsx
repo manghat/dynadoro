@@ -25,7 +25,7 @@ export function Ledger({ core, doc, ref, touch = isTouch(), ...rest }: LedgerPro
   useLayoutEffect(() => { c?.show(doc.id); c?.set(props); });
   useImperativeHandle(ref, () => ({
     focus: (w) => c?.focus(w), focusLine: (n, o) => c?.focusLine(n, o), reveal: (n, o) => c?.reveal(n, o), caretLine: () => c?.placedLine() ?? null, selectedText: () => c?.selectedText() ?? "",
-    mark: () => c?.mark() ?? null, restore: (m) => c?.restore(m), sees: (n) => c?.sees(n) ?? false, hasFocus: () => !!c?.view.hasFocus, focusAsk: () => c?.focusAsk() ?? false, subline: (n) => { if (c) openSub(c, n); }, lineOp: (n, what) => { if (c) lineOp(c, n, what); }, again: () => c?.refresh(),
+    mark: () => c?.mark() ?? null, restore: (m) => c?.restore(m), sees: (n) => c?.sees(n) ?? false, hasFocus: () => !!c?.view.hasFocus, focusAsk: () => c?.focusAsk() ?? false, subline: (n) => { if (c) openSub(c, n); }, lineOp: (n, what) => (c ? lineOp(c, n, what) : undefined), again: () => c?.refresh(),
   }), [c]);
   useSyncExternalStore(c?.subscribe ?? nothing, c?.getTick ?? zero);
   const s = c?.shot ?? null, keys = useKeyboard(!!s?.focused, !!s?.touch);
@@ -38,8 +38,8 @@ export function Ledger({ core, doc, ref, touch = isTouch(), ...rest }: LedgerPro
   useLayoutEffect(() => { c?.paintClock(); c?.reachAsk(); });
   return <div className={`lg${s?.phone ? " phone" : ""}${s?.touch ? " touch" : ""}${s?.outlined ? " outlined" : ""}${rest.focusMode ? " focusing" : ""}${keys ? " writing" : ""}`}>
     <div ref={page} className="lg-page" onContextMenu={(e) => {
-      const b = (e.target as Element).closest<HTMLElement>("[data-grip]"); if (!b || touch || !rest.onLineMenu) return;
-      e.preventDefault(); rest.onLineMenu(+b.dataset.grip!, new DOMRect(e.clientX, e.clientY, 0, 0));
+      const b = (e.target as Element).closest<HTMLElement>("[data-grip], [data-fold]"); if (!b || touch || !rest.onLineMenu) return;
+      e.preventDefault(); rest.onLineMenu(+(b.dataset.grip ?? b.dataset.fold!), new DOMRect(e.clientX, e.clientY, 0, 0));
     }}>
       <div className="lg-under" aria-hidden>{s && c && <Bands s={s} />}</div>
       <div className="lg-lines" aria-hidden>{s && <Guides s={s} />}</div>
@@ -92,7 +92,7 @@ const Mark = memo(function Mark({ c, p, l, bullet, shut, grip, phone, wide, away
   return <>
     {bullet && <button type="button" data-grip={p.line} tabIndex={-1} className={`lg-bul${kids ? " par" : ""}${shut ? " shut" : ""}${grip ? " grip" : ""}`} style={at} title="Zoom in  ⌘.  ·  Drag to move" aria-label={`Open ${name}`} onMouseDown={keepCaret} onClick={(e) => { if (e.altKey && kids) fold(); else c.zoom(l.key); }}>{grip ? <GripVertical size={13} /> : <i />}</button>}
     {!bullet && grip && <button type="button" data-grip={p.line} tabIndex={-1} className="lg-bul grip" style={at} title="Drag to move" aria-label={`Move ${name}`} onMouseDown={keepCaret}><GripVertical size={13} /></button>}
-    {bullet && kids && <button type="button" className={`lg-fold${shut ? " shut" : ""}${grip ? " hov" : ""}${wide ? " wide" : ""}${away ? " away" : ""}`} style={phone ? { transform: `translateY(${p.top}px)` } : at} title={shut ? "Unfold" : "Fold"} aria-label={`${shut ? "Unfold" : "Fold"} ${name}`} aria-expanded={!shut} onMouseDown={keepCaret} onClick={fold}><ChevronDown size={phone ? 15 : 12} strokeWidth={2.2} /></button>}
+    {bullet && kids && <button type="button" data-fold={p.line} className={`lg-fold${shut ? " shut" : ""}${grip ? " hov" : ""}${wide ? " wide" : ""}${away ? " away" : ""}`} style={phone ? { transform: `translateY(${p.top}px)` } : at} title={shut ? "Unfold" : "Fold"} aria-label={`${shut ? "Unfold" : "Fold"} ${name}`} aria-expanded={!shut} onMouseDown={keepCaret} onClick={fold}><ChevronDown size={phone ? 15 : 12} strokeWidth={2.2} /></button>}
   </>;
 }, (a, b) => a.p.x === b.p.x && a.p.top === b.p.top && a.p.height === b.p.height && a.p.line === b.p.line && a.l.key === b.l.key && !!a.l.kids === !!b.l.kids && a.bullet === b.bullet && a.shut === b.shut && a.grip === b.grip && a.phone === b.phone && a.wide === b.wide && a.away === b.away);
 

@@ -1,7 +1,7 @@
 // Dragging rows of the sidebar with a mouse: a line shows where they'd land, and how far in (the level) follows the
 // pointer. Straight to the DOM, as it happens many times a second. Touch has Move in each row's menu instead.
 import { leafOf, type Core, type SideNode } from "@dynadoro/core";
-import type { Side } from "./side";
+import { isPlan, type Side } from "./side";
 
 /** How far each level goes in. */
 export const STEP = 16;
@@ -47,7 +47,7 @@ export function pressRow(e: React.PointerEvent, el: HTMLElement, o: { side: Side
     if (o.pin || !side.ui.get().sel.includes(id!)) side.pick(id!);
     nodes = o.pin ? [side.node(id)!] : side.picked(); if (!nodes.length || !nodes[0]) return end(false);
     ghost = document.createElement("div"); ghost.className = "side-ghost"; ghost.append(Object.assign(document.createElement("span"), { textContent: nodes.length === 1 ? nodes[0].name : `${nodes.length} items` }), document.createElement("small")); document.body.append(ghost);
-    line = document.createElement("div"); line.className = "side-drop"; tree!.append(line); document.body.classList.add("side-dragging");
+    line = document.createElement("div"); line.className = "side-drop"; tree!.append(line); document.body.classList.add("side-dragging"); document.body.classList.toggle("side-pinning", nodes.every((n) => n.doc && !isPlan(n)));
     const tick = () => { const b = o.scroll(), r = b?.getBoundingClientRect(), by = !r ? 0 : y > r.bottom - 30 ? 9 : y < r.top + 20 && y > r.top - 16 ? -9 : 0; if (b && by) { const was = b.scrollTop; b.scrollTop += by; if (b.scrollTop !== was) draw(); } raf = requestAnimationFrame(tick); };
     raf = requestAnimationFrame(tick); draw();
   }
@@ -55,7 +55,7 @@ export function pressRow(e: React.PointerEvent, el: HTMLElement, o: { side: Side
   function end(put: boolean) {
     for (const [k, f] of on) removeEventListener(k, f as EventListener, true);
     clearTimeout(springT); cancelAnimationFrame(raf); if (!ghost) return;
-    ghost.remove(); line?.remove(); ghost = null; lit(); document.body.classList.remove("side-dragging"); dragged.at = Date.now(); tree!.querySelectorAll("[data-moving]").forEach((r) => r.removeAttribute("data-moving"));
+    ghost.remove(); line?.remove(); ghost = null; lit(); document.body.classList.remove("side-dragging", "side-pinning"); dragged.at = Date.now(); tree!.querySelectorAll("[data-moving]").forEach((r) => r.removeAttribute("data-moving"));
     if (!put || !to) return; const ids = nodes.map((n) => n.id);
     if ("pin" in to) side.pinAt(ids, to.pin); else { const { dir } = to; side.move(ids, dir, to.after, nodes.every((n) => n.dir === dir)); side.focus(); }
   }

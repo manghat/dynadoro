@@ -15,13 +15,13 @@ const S = (o: Oracle) => o.T.state(), places = (o: Oracle) => Object.fromEntries
 const key = (o: Oracle, k: string, more = {}, on = "#sideTree") => el(o, on).dispatchEvent(new (o.doc.defaultView as any).KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true, ...more }));
 const click = (o: Oracle, id: string, more = {}) => el(o, `#sideTree .sr[data-n="${id}"] .nm`).dispatchEvent(new (o.doc.defaultView as any).MouseEvent("click", { bubbles: true, ...more }));
 const n = (o: Oracle, ...ids: string[]) => ids.map((id) => o.T.node(id));
-const WHOLE = ["/Work", "  /Site", "    Shots", "  Wire", "/Home", "  Hall", "Today", "Alpha", "Beta"];
+const WHOLE = ["/Work", "  /Site", "    Shots", "  Wire", "/Home", "  Hall", "Alpha", "Beta"]; // a plan has its place above: #sidePlans
 
 test("folders first, then pages; a folder adds up its projects", () => {
   const o = open(); expect(tree(o)).toEqual(WHOLE);
   const num = (id: string) => el(o, `#sideTree .sr[data-n="${id}"] .num`).textContent;
-  expect([num("f/Work"), num("f/Work/Site"), num("t"), num("a")]).toEqual(["4", "2", "20m", "2"]);
-  click(o, "f/Work"); expect(tree(o)).toEqual(["/Work", "/Home", "  Hall", "Today", "Alpha", "Beta"]); expect(S(o).side.shut).toEqual(["Work"]);
+  expect([num("f/Work"), num("f/Work/Site"), num("a")]).toEqual(["4", "2", "2"]); expect(el(o, '#sidePlans .sr[data-n="t"] .num').textContent).toBe("20m");
+  click(o, "f/Work"); expect(tree(o)).toEqual(["/Work", "/Home", "  Hall", "Alpha", "Beta"]); expect(S(o).side.shut).toEqual(["Work"]);
   o.T.select("s"); expect(tree(o)).toEqual(WHOLE); o.close(); // going to a page opens the folders it's in
 });
 test("moves land where they're dropped, and each can be undone", () => {
@@ -29,7 +29,7 @@ test("moves land where they're dropped, and each can be undone", () => {
   const undone = () => { o.T.sideUndo(); expect(JSON.stringify([places(o), S(o).folders, S(o).docs.map((d: any) => d.id)])).toBe(before); expect(tree(o)).toEqual(WHOLE); };
   o.T.moveNodes(n(o, "a"), "Work", o.T.node("w")); expect(tree(o).slice(0, 5)).toEqual(["/Work", "  /Site", "    Shots", "  Wire", "  Alpha"]); undone();
   o.T.moveNodes(n(o, "a"), "Work", null); expect(tree(o).slice(3, 5)).toEqual(["  Alpha", "  Wire"]); undone();
-  o.T.moveNodes(n(o, "b"), "", null); expect(tree(o).slice(-3)).toEqual(["Beta", "Today", "Alpha"]); undone();
+  o.T.moveNodes(n(o, "b"), "", null); expect(tree(o).slice(-2)).toEqual(["Beta", "Alpha"]); undone();
   o.T.moveNodes(n(o, "f/Home"), "", null); expect(tree(o).slice(0, 2)).toEqual(["/Home", "  Hall"]); undone();
   o.T.moveNodes(n(o, "f/Work/Site", "b"), "Home", "end"); expect(S(o).folders).toEqual(["Work", "Home", "Home/Site"]); expect(places(o)).toMatchObject({ s: "Home/Site", b: "Home" }); undone();
   o.T.moveNodes(n(o, "f/Work"), "Work/Site", "end"); expect(tree(o)).toEqual(WHOLE); o.close(); // not inside itself
@@ -46,10 +46,10 @@ test("undo after a later change puts back only what the move did", () => {
   expect(places(o)).toMatchObject({ a: "", b: "Home" }); expect(o.T.node("a").doc.text).toBe("x - 2\ny - 1"); o.close();
 });
 test("the keys: walk, fold, move, rename, delete, undo", () => {
-  const o = open(); key(o, "ArrowUp"); expect(o.T.side.at).toBe("t"); key(o, "Home"); expect(o.T.side.at).toBe("f/Work");
+  const o = open(); key(o, "ArrowUp"); expect(o.T.side.at).toBe("h"); key(o, "Home"); expect(o.T.side.at).toBe("f/Work");
   key(o, "ArrowLeft"); expect(tree(o)[1]).toBe("/Home"); key(o, "ArrowRight"); key(o, "ArrowRight"); expect(o.T.side.at).toBe("f/Work/Site");
   key(o, "ArrowDown"); key(o, "Tab", { shiftKey: true }); expect(places(o).s).toBe("Work"); key(o, "z", { metaKey: true, code: "KeyZ" }); expect(places(o).s).toBe("Work/Site");
-  o.T.side.at = "b"; key(o, "ArrowUp", { altKey: true, shiftKey: true }); expect(tree(o).slice(-3)).toEqual(["Today", "Beta", "Alpha"]); key(o, "ArrowDown", { altKey: true, shiftKey: true }); expect(tree(o)).toEqual(WHOLE);
+  o.T.side.at = "b"; key(o, "ArrowUp", { altKey: true, shiftKey: true }); expect(tree(o).slice(-2)).toEqual(["Beta", "Alpha"]); key(o, "ArrowDown", { altKey: true, shiftKey: true }); expect(tree(o)).toEqual(WHOLE);
   key(o, "Home"); key(o, "F2"); const i = el(o, "#sideTree .edit") as HTMLInputElement; expect(i.value).toBe("Work"); i.value = "Jobs"; key(o, "Enter", {}, "#sideTree .edit");
   expect(S(o).folders).toEqual(["Jobs", "Jobs/Site", "Home"]); expect(places(o)).toMatchObject({ w: "Jobs", s: "Jobs/Site" }); key(o, "z", { metaKey: true, code: "KeyZ" }); expect(tree(o)).toEqual(WHOLE);
   key(o, "End"); key(o, "Backspace"); expect(tree(o)).toEqual(WHOLE.slice(0, -1)); o.T.sideUndo(); expect(tree(o)).toEqual(WHOLE); o.close();
@@ -58,8 +58,8 @@ test("several at once: what's inside a selected folder isn't moved twice", () =>
   const o = open(); click(o, "s"); click(o, "f/Work", { metaKey: true }); click(o, "b", { metaKey: true }); key(o, "Backspace");
   expect(S(o).docs.map((d: any) => d.id)).toEqual(["t", "a", "h"]); expect(S(o).folders).toEqual(["Home"]); o.T.sideUndo(); expect(tree(o)).toEqual(WHOLE); o.close();
 });
-test("your plans start pinned; after you change the pins, they're yours", () => {
-  const o = open(); expect(o.T.pinIds()).toEqual(["t"]);
+test("pins are projects, numbered after the plans; a plan pinned before is kept", () => {
+  const o = open({ settings: { pins: ["t"] } }); expect(o.T.pinIds()).toEqual([]); expect(o.T.shelfIds()).toEqual(["t"]);
   el(o, '#sideTree .sr[data-n="w"]').dispatchEvent(new (o.doc.defaultView as any).MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
   [...o.doc.querySelectorAll(".side-menu button")].find((b) => b.textContent!.startsWith("Pin"))!.dispatchEvent(new (o.doc.defaultView as any).MouseEvent("click", { bubbles: true }));
   expect(S(o).settings.pins).toEqual(["t", "w"]); o.doc.dispatchEvent(new (o.doc.defaultView as any).KeyboardEvent("keydown", { key: "2", metaKey: true, bubbles: true })); expect(S(o).current).toBe("w"); o.close();

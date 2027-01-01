@@ -126,7 +126,7 @@ export function createSide(o: Needs) {
 
   /** Past the one above or below; at the end of a folder, out of it. */
   function nudge(id: string, by: -1 | 1) {
-    const n = node(id); if (!n) return; const like = (dir: string) => core.side.children(dir).filter((x) => !x.path === !n.path), all = like(n.dir), i = all.findIndex((x) => x.id === id);
+    const n = node(id); if (!n) return; const like = (dir: string) => treeOf(core, dir).filter((x) => !x.path === !n.path), all = like(n.dir), i = all.findIndex((x) => x.id === id);
     if (all[i + by]) return move([id], n.dir, by > 0 ? all[i + 1]!.id : all[i - 2]?.id ?? null, true);
     if (n.dir) leave(id, by < 0);
   }

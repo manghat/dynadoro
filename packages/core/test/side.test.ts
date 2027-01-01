@@ -69,3 +69,31 @@ test("a new page goes where it's told, making folders on the way and unfolding t
   const r = c.dispatch({ do: "newDoc", kind: "project", name: "Mailer", make: ["work", "North/wind"] }); expect(c.doc(r.docId!)!.dir).toBe("Work/North-wind"); expect(c.side.isShut("Work")).toBe(false);
   expect(c.doc(c.dispatch({ do: "newDoc", kind: "plan", dir: "Gone" }).docId!)!.dir).toBe("");
 });
+
+test("which plans are at the top, what rests, keeping and putting away: the same as in the Mac app", () => {
+  const DAY = 864e5, seen = { top: 0, rest: 0 };
+  for (let seed = 1; seed <= 40; seed++) {
+    const r = rng(seed), names = ["Today", "Someday", "Trip", "Errands", "Party"];
+    const docs = [{ id: "a", kind: "project", name: "Alpha", text: "x - 2", progress: {}, dir: "", updated: NOW }, ...names.filter(() => r.chance(0.8)).map((name) => ({ id: name, kind: "plan", name, text: r.pick(["", "x - 20", "\u2713 x - 20", "a note"]), progress: {}, dir: "", updated: NOW - r.pick([0, 6, 7, 30]) * DAY }))];
+    const planFor = names.filter(() => r.chance(0.7)).map((name) => (r.chance(0.5) && docs.some((d) => d.id === name) ? { name, id: name } : { name })), s = { v: 4, current: "a", docs, folders: null, settings: { planFor, planForDates: true } };
+    const o = loadOracle(copy(s), NOW), c = coreOf(assemble(copy(s), { now: () => NOW })), T = o.T;
+    const same = (what: string) => {
+      const mac = T.planShelf(), web = c.side.plans(); expect({ top: web.top.map((d) => d.id), rest: web.rest.map((d) => d.id) }, `seed ${seed} ${what}`).toEqual({ top: mac.top.map((d: any) => d.id), rest: mac.rest.map((d: any) => d.id) });
+      expect(copy(c.state.settings.planFor), `seed ${seed} ${what}`).toEqual(copy(T.state().settings.planFor)); seen.top += web.top.length; seen.rest += web.rest.length;
+    };
+    same("to begin with");
+    for (let k = 0; k < 6; k++) {
+      const plans = c.state.docs.filter((d) => d.kind === "plan"); if (!plans.length) break; const id = r.pick(plans).id, what = r.int(4);
+      if (what < 2) { T.keepPlan(T.node(id).doc, !what); c.dispatch({ do: "keepPlan", docId: id, on: !what }); } else if (what === 2) { T.removeNodes([T.node(id)]); c.dispatch({ do: "removeRows", rows: [id] }); } else { T.sideUndo(); c.dispatch({ do: "sideUndo" }); }
+      same(`${["keep", "put away", "delete", "undo"][what]} ${id}`);
+    }
+    o.close();
+  }
+  expect(seen.top).toBeGreaterThan(50); expect(seen.rest).toBeGreaterThan(50);
+}, 60_000);
+test("a plan that rests isn't offered by Plan for; deleting one from its own page takes it off the lists, and undo puts it back", () => {
+  const plan = (id: string, name: string, text: string, days: number) => ({ id, kind: "plan", name, text, progress: {}, dir: "", updated: NOW - days * 864e5 });
+  const c = open({ docs: [plan("t", "Today", "", 0), plan("p", "Trip", "x - 5", 0), plan("q", "Party", "", 9), { id: "a", kind: "project", name: "a", text: "x - 2", progress: {}, dir: "" }], settings: { planFor: [{ name: "Today" }, { name: "Trip", id: "p" }, { name: "Party", id: "q" }], planForDates: true } });
+  expect(c.lists("a", 0).map((l) => l.name)).toEqual(["Today", "Trip"]); expect(c.side.plans().rest.map((d) => d.id)).toEqual(["q"]);
+  c.dispatch({ do: "delete", docId: "p" }); expect(c.state.settings.planFor.map((x) => x.name)).toEqual(["Today", "Party"]); c.dispatch({ do: "undelete" }); expect(c.state.settings.planFor.map((x) => x.name)).toEqual(["Today", "Trip", "Party"]);
+});

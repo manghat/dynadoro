@@ -21,6 +21,8 @@ export interface DaysHost {
 }
 export interface Engine {
   index(): void; X(id: string): Dated | undefined; at(docId: string, line: number): Dated | null; readonly T: Day;
+  /** What the words after a `!` mean. */
+  read(q: string): Typed | null;
   look(x: Dated, k: "when" | "by" | "time" | "every"): Look; answer(q: string, doc: Doc, line: number): string | null;
   verdict(x: Dated): { tone: "" | "ok" | "warn"; text: string; lay: boolean };
   leaves(x: Dated): Dated[]; arrivals(): { x: Dated; why: string }[]; left(x: Dated): number; load(d: Day): number; cap(d: Day): number; free(d: Day): number; soon(size: number): Day; whenOf(x: Dated): Day | null;

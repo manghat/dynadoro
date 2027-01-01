@@ -1,5 +1,5 @@
 // The one door in: every button, key and gesture is a Command.
-import type { Command, CommandResult, Doc } from "./types";
+import type { AppState, Command, CommandResult, Doc } from "./types";
 import type { Base } from "./ctx";
 import type { Clock } from "./clock";
 import type { Links } from "./links";
@@ -18,7 +18,7 @@ const NO: CommandResult = { ok: false };
 
 export function makeCommands(c: Base & Parse & Rollup & Outline & Clock & Plan & Links & Pages & Timer & Side & ReturnType<typeof makeView>) {
   const { parseLines, docById, toggleChecks, moveBlock, dropBlock, onDocText, view, unhide } = c;
-  let gone: { doc: Doc; at: number; run: AppRun; current: string } | null = null;
+  let gone: { doc: Doc; at: number; run: AppRun; current: string; lists: AppState["settings"]["planFor"] } | null = null;
   type AppRun = Base["run"];
 
   const done = (more?: Partial<CommandResult>): CommandResult => { c.commit(); return { ok: true, ...more }; };
@@ -48,18 +48,19 @@ export function makeCommands(c: Base & Parse & Rollup & Outline & Clock & Plan &
   function remove(id: string): CommandResult {
     const S = c.S, at = S.docs.findIndex((d) => d.id === id); if (at < 0) return NO;
     const mine = S.run?.docId === id;
-    gone = { doc: S.docs[at]!, at, run: mine ? c.run : null, current: S.current };
+    gone = { doc: S.docs[at]!, at, run: mine ? c.run : null, current: S.current, lists: c.planLists() };
     if (mine) S.run = null;
-    S.docs.splice(at, 1);
+    c.unlist(new Set([id])); S.docs.splice(at, 1);
     if (!S.docs.length) S.docs.push(blankDoc(c, "plan", "Today", ""));
     S.current = (S.docs[Math.min(at, S.docs.length - 1)] || S.docs[0]!).id;
     return done({ docId: S.current, note: `Deleted ${c.docName(gone.doc)}` });
   }
   function undelete(): CommandResult {
     if (!gone || docById(gone.doc.id)) return NO;
-    const { doc, at, run, current } = gone; gone = null;
+    const { doc, at, run, current, lists } = gone; gone = null;
     c.S.docs.splice(at, 0, doc); c.S.current = current;
     if (run && !c.S.run) c.run = run;
+    if (doc.kind === "plan") c.S.settings.planFor = lists;
     return done({ docId: doc.id });
   }
 

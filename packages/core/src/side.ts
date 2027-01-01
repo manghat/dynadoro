@@ -50,8 +50,7 @@ export function makeSide(c: Base & Parse & Rollup & Plan & Pages & Clock & { doc
 
   // ─── Plans: the lists from Settings at the top, in their order. One that's finished with (nothing open, untouched for a
   // week) or on no list is among the others. The first list and Someday never are. The same as planShelf in web/app.js. ───
-  const isSomeday = (d: Doc) => c.docName(d).trim().toLowerCase() === "someday";
-  const rests = (d: Doc) => !isSomeday(d) && c.now() - (d.updated || d.created || c.now()) >= 7 * 864e5 && !c.parseLines(d.text, "plan").some((l) => l.type === "task" && !l.done) && !(c.run && c.isActive(c.run) && c.run.docId === d.id);
+  const { isSomeday, rests } = c;
   function plans(): { top: Doc[]; rest: Doc[] } {
     const top = new Set<Doc>(); c.planLists().forEach((x, i) => { const d = c.listDoc(x); if (d && (!i || !rests(d))) top.add(d); });
     return { top: [...top], rest: c.S.docs.filter((d) => d.kind === "plan" && !top.has(d)) };
@@ -114,6 +113,7 @@ export function makeSide(c: Base & Parse & Rollup & Plan & Pages & Clock & { doc
     c.S.docs = c.S.docs.map((d, i) => [d, i] as const).sort((x, y) => place(x[0]) - place(y[0]) || x[1] - y[1]).map((x) => x[0]);
     const was = new Set(a.folders);
     if (c.S.folders || b.folders.length) c.S.folders = [...new Set([...b.folders, ...folders().filter((x) => !was.has(x))])];
+    if (back.some((d) => d.kind === "plan")) c.S.settings.planFor = b.lists;
     if (back.some((d) => d.id === b.current)) c.S.current = b.current;
     if (!c.S.run && b.run && back.some((d) => d.id === b.run!.docId)) c.S.run = b.run;
     settleDocs(); return true;
@@ -153,14 +153,17 @@ export function makeSide(c: Base & Parse & Rollup & Plan & Pages & Clock & { doc
     if (!safe || !op(() => { to = moveFolder(path, within(dirOf(path), safe)); return to ? [[path, to]] : false; })) return null;
     return to;
   }
+  /** A plan you made leaves the lists with its page. Today and Someday stay, and come back when they're next used. */
+  function unlist(gone: Set<string>) {
+    const lists = c.planLists(), left = lists.filter((x, i) => { const d = c.listDoc(x); return !i || !d || !gone.has(d.id) || isSomeday(d); }); if (left.length < lists.length) c.S.settings.planFor = left.map((x) => ({ ...x }));
+  }
   /** `next`: the page to go to if the one you're on goes too. */
   function remove(ids: string[], next?: string): string | null {
     const ns = outer(nodesOf(ids)); if (!ns.length) return null;
     const gone = new Set(c.S.docs.filter((d) => ns.some((n) => (n.doc ? n.doc.id === d.id : under(d.dir || "", n.path!)))).map((d) => d.id));
     op(() => {
       if (c.S.run && gone.has(c.S.run.docId)) c.S.run = null;
-      // A plan you made leaves the lists with its page. Today and Someday stay, and come back when they're next used.
-      const lists = c.planLists(), left = lists.filter((x, i) => { const d = c.listDoc(x); return !i || !d || !gone.has(d.id) || isSomeday(d); }); if (left.length < lists.length) c.S.settings.planFor = left.map((x) => ({ ...x }));
+      unlist(gone);
       c.S.docs = c.S.docs.filter((d) => !gone.has(d.id)); if (c.S.folders) c.S.folders = folders().filter((p) => !ns.some((n) => n.path && under(p, n.path)));
       if (gone.has(c.S.current) && next && docById(next)) c.S.current = next;
       settleDocs();
@@ -182,6 +185,6 @@ export function makeSide(c: Base & Parse & Rollup & Plan & Pages & Clock & { doc
       return { mins: 0, left, projects: n.path ? ds.length : 0, done: !!t.size && !left, frac: t.size ? t.done / t.size : 0, live: isLive, aside };
     };
   }
-  return { node, childrenOf, isShut, setShut, revealDir, pins, setPins, plans, rests, keepPlan, asides, isAside, setAside, addFolder, makeDirs, place, renameFolder, removeItems: remove, sideUndo: undo, facts, folderAt };
+  return { node, childrenOf, isShut, setShut, revealDir, pins, setPins, plans, keepPlan, unlist, asides, isAside, setAside, addFolder, makeDirs, place, renameFolder, removeItems: remove, sideUndo: undo, facts, folderAt };
 }
 export type Side = ReturnType<typeof makeSide>;

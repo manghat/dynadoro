@@ -9,7 +9,7 @@ import { isMac, keyFor } from "./keys";
 import { LineItems } from "./line-menu";
 import { NewPlan } from "./new-plan";
 import { useCore, useShell } from "./shell";
-import { isPlan, spaced, treeRows, type SideMenuAt } from "./side";
+import { isPlan, spaced, treeOf, treeRows, type SideMenuAt } from "./side";
 import { useSize, useTouch } from "./size";
 import { showSide } from "./use-keys";
 
@@ -36,9 +36,9 @@ function RowItems({ m }: { m: SideMenuAt }) {
   // A plan isn't moved or pinned: it's at the top while it's in use, or among the others.
   if (isPlan(n)) {
     const top = core.side.plans().top, on = top.some((d) => d.id === n.id), fixed = top[0]?.id === n.id || n.name.trim().toLowerCase() === "someday";
-    return <>{!fixed && <MenuItem name={on ? "Put away" : "Keep at the top"} sub={on ? "Under Other plans. Nothing is deleted" : undefined} onPick={() => core.dispatch({ do: "keepPlan", docId: n.id, on: !on })} />}<MenuItem name="Rename" onPick={() => { s.openPage(n.id); setTimeout(() => { const el = document.querySelector<HTMLInputElement>("[data-page-name]"); el?.focus(); el?.select(); }, 80); }} /><MenuItem danger name="Delete" onPick={() => side.remove([n.id])} /></>;
+    return <>{!fixed && <MenuItem name={on ? "Put away" : "Keep at the top"} sub={on ? "Under Other plans. Nothing is deleted" : undefined} onPick={() => { const keep = (on: boolean) => core.dispatch({ do: "keepPlan", docId: n.id, on }); keep(!on); if (on) s.say(`${n.name} is under Other plans now`, { label: "Undo", run: () => keep(true) }); }} />}<MenuItem name="Rename" onPick={() => { s.openPage(n.id); setTimeout(() => { const el = document.querySelector<HTMLInputElement>("[data-page-name]"); el?.focus(); el?.select(); }, 80); }} /><MenuItem danger name="Delete" onPick={() => side.remove([n.id])} /></>;
   }
-  const pinned = core.side.pins().includes(n.id), aside = !!n.path && core.side.asides().includes(n.path), like = core.side.children(n.dir).filter((x) => !x.path === !n.path), i = like.findIndex((x) => x.id === n.id);
+  const pinned = core.side.pins().includes(n.id), aside = !!n.path && core.side.asides().includes(n.path), like = treeOf(core, n.dir).filter((x) => !x.path === !n.path), i = like.findIndex((x) => x.id === n.id);
   return <>
     {n.path ? <><NewItems dir={n.path} /><MenuLine />{desktop && <MenuItem name="Show only this" keys={isMac ? "⌘." : "Ctrl+."} onPick={() => side.showOnly(n.path!)} />}<MenuItem name={aside ? "Bring back" : "Set aside"} sub={aside ? undefined : "Dimmed, and left out of the totals"} onPick={() => core.dispatch({ do: "aside", path: n.path!, on: !aside })} /></>
       : <MenuItem name={pinned ? "Unpin" : "Pin to the top"} onPick={() => side.pin(n.id, !pinned)} />}

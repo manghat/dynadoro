@@ -48,7 +48,8 @@ export function SideList({ here, ahead, children }: { /** the page on screen */ 
     <JumpBox />
     {!listing && <AheadRow on={ahead} />}
     {!listing && <div role="group" aria-label="Plans" className="no-bar mx-2.5 mb-2 max-h-[max(40%,154px)] shrink-0 overflow-y-auto border-b border-line pb-2"><PlanRows here={here} line={cn(LINE, "w-full text-left")} /></div>}
-    {!listing && <div ref={pinBox} role="group" aria-label="Pinned" className={cn(!pins.length && "hidden [.side-dragging_&]:block", "no-bar mx-2.5 mb-2 max-h-[40%] shrink-0 overflow-y-auto border-b border-line pb-2 data-into:shadow-[0_2px_0_var(--focus-b)]")}>
+    {/* With nothing pinned it's only there for a drag, over the heading below: the rows mustn't move under the pointer. */}
+    {!listing && <div ref={pinBox} role="group" aria-label="Pinned" className={cn("no-bar max-h-[40%] shrink-0 overflow-y-auto border-b border-line data-into:shadow-[0_2px_0_var(--focus-b)]", pins.length ? "mx-2.5 mb-2 pb-2" : "relative z-10 mx-2.5 -mb-7 hidden h-7 bg-panel [.side-pinning_&]:block")}>
       {pins.map((id) => { const i = numbers.indexOf(id); const n = core.side.node(id)!, f = facts(n), tip = tipOf(n, f); return (
         <button key={id} type="button" data-n={id} title={`${n.name} · ${tip}${i < 9 ? `  ${pageKey(i + 1)}` : ""}`} aria-label={`${n.name}, ${tip}`} aria-current={here === id ? "page" : undefined} {...press(true)} onClick={() => { if (Date.now() - dragged.at > 80) s.openPage(id); }} style={pad(0)} className={cn(LINE, "w-full text-left", here === id && "font-semibold text-ink", f.aside && "opacity-50")}>
           <Glyph n={n} f={f} /><span className="min-w-0 flex-1 truncate">{n.name}</span><Num core={core} n={n} f={f} />

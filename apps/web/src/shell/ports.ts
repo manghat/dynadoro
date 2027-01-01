@@ -23,6 +23,10 @@ export interface LedgerDates {
   lay(docId: string, line?: number): void;
 }
 
+/** What a bullet's menu does with its line. */
+export type LineOp = "start" | "check" | "open" | "fold" | "subline" | "duplicate" | "delete";
+/** What to say about it. `undo` is the page's own, and false when the page has changed since. */
+export interface LineDone { note: string; undo?(): boolean }
 export interface LedgerHandle {
   /** Focus with the caret where it was, or at the end of the page. */
   focus(where?: "last" | "end"): void;
@@ -43,6 +47,8 @@ export interface LedgerHandle {
   focusAsk?(): boolean;
   /** Caret in a line's subline (docs/PRODUCT.md "Sublines"), which is made if it has none. */
   subline?(line: number): void;
+  /** From the menu on a line's bullet: what's under the line goes with it. */
+  lineOp?(line: number, what: LineOp): LineDone | void;
   /** Draw the answers again: the days on offer changed. */
   again?(): void;
 }

@@ -20,7 +20,7 @@ const reload = async (page: Page, how?: Parameters<Page["reload"]>[0]) => { awai
 const text = (page: Page, name: string) => page.evaluate((n) => (window as unknown as Tested).DynadoroTest.core.state.docs.find((d) => d.name === n)!.text, name);
 /** A page in the list of them: the sidebar on a wide window, a sheet on anything smaller. */
 async function pick(page: Page, name: RegExp) {
-  if ((page.viewportSize()?.width ?? 0) >= 1080) return page.getByRole("treeitem", { name }).click();
+  if ((page.viewportSize()?.width ?? 0) >= 1080) return page.getByRole("treeitem", { name }).or(page.getByRole("group", { name: "Plans" }).getByRole("button", { name })).click();
   await page.getByRole("button", { name: isPhone(page) ? "Pages" : "Show the sidebar", exact: true }).click(); await page.getByRole("dialog", { name: "Pages" }).getByRole("button", { name }).first().click();
 }
 /** To the project, the way each size gets there. */
@@ -30,7 +30,7 @@ async function toLaunch(page: Page) {
 }
 /** The page's own Start (each line has one too), and the run in the thumb bar. */
 const start = (page: Page) => page.locator("button[title='Starts from the line the caret is on'], nav[aria-label='Timer and pages'] button").filter({ hasText: /^Start/ });
-const thumbRun = (page: Page) => page.locator("nav[aria-label='Timer and pages'] button[aria-haspopup]");
+const thumbRun = (page: Page) => page.locator("nav[aria-label='Timer and pages'] button[aria-haspopup=dialog]");
 test.beforeEach(async ({ page }) => {
   const errors: string[] = []; page.on("pageerror", (e) => { const at = e.stack ?? e.message; if (!at.includes("expectHitTarget")) errors.push(at); }); // that one is Playwright's own check of where a click lands, in WebKit
   test.info().annotations.push({ type: "errors", description: "" }); (page as Page & { errors: string[] }).errors = errors;

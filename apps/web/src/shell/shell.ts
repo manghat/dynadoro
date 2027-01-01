@@ -55,7 +55,7 @@ export function createShell(platform: Platform, Ledger: ComponentType<LedgerProp
     createHref: (href) => `${location.pathname}${location.search}#${href}`,
   });
   window.history.scrollRestoration = "manual"; // settle() does it, once the page is drawn
-  const ui = createStore<Around>({ sheet: null, palette: false, keys: false, menu: null, early: "", find: null, planFor: null, side: null, folders: null, notes: [], win: null, runSeen: true, askSeen: false, mini: null, places: 0 });
+  const ui = createStore<Around>({ sheet: null, palette: false, keys: false, menu: null, early: "", find: null, planFor: null, side: null, folders: null, newPlan: false, notes: [], win: null, runSeen: true, askSeen: false, mini: null, places: 0 });
   const ledger: { current: LedgerHandle | null } = { current: null };
   let router: AnyRouter, seq = 0;
   closeOnBack(ui, history);
@@ -162,9 +162,9 @@ export function createShell(platform: Platform, Ledger: ComponentType<LedgerProp
     openPage(r.docId, r.line >= 0 ? { line: r.line, caret } : {});
   }
   /** It goes where the page you're on is, unless told. */
-  function newPage(kind: Kind, name?: string, text?: string, replace?: boolean, at: { dir?: string; make?: string[] } = { dir: page()?.dir }) {
+  function newPage(kind: Kind, name?: string, text?: string, replace?: boolean, { list, ...at }: { dir?: string; make?: string[]; /** a plan for the top of the sidebar, Ahead and "Plan for" */ list?: boolean } = { dir: page()?.dir }) {
     const r = core.dispatch({ do: "newDoc", kind, name, text, ...at });
-    if (r.docId) { if (kind === "plan" && text == null) core.dispatch({ do: "keepPlan", docId: r.docId, on: true }); openPage(r.docId, { replace }); if (!name) requestAnimationFrame(() => document.querySelector<HTMLInputElement>("[data-page-name]")?.focus()); }
+    if (r.docId) { if (list) core.dispatch({ do: "keepPlan", docId: r.docId, on: true }); openPage(r.docId, { replace }); if (!name) requestAnimationFrame(() => document.querySelector<HTMLInputElement>("[data-page-name]")?.focus()); }
   }
   /** The page on screen isn't there any more. Said only when it went without you: deleted on another device, or in another tab. */
   const deleted = new Set<string>();
