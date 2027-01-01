@@ -110,10 +110,10 @@
   // host: { today(), pomo(), settings(), pages(): [{ doc, lines(): parsed lines }], planned(): Map('id\0key' → { plan, line, i }), todayPlan(),
   //         linked(plan, line): { doc, line } | null, due(doc), cutDates, readDates, writeDates, withDue(meta, iso) }
   function make(host) {
-    let T = 0, IX = new Map(), PAGES = [], MEMO = null, plan = null, lastKey = null, MAPPED = new Map();
+    let T = 0, IX = new Map(), PAGES = [], MEMO = null, plan = null, lastKey = null;
     const cache = new Map(), ids = new Map(), rid = (k) => { let v = ids.get(k); if (!v) ids.set(k, (v = `d${ids.size}`)); return v; };
     const aside = (doc) => !!(host.aside && host.aside(doc)); // in a folder set aside: its dates show, but it asks for no room
-    const memo = () => (MEMO && MEMO.plan === plan ? MEMO : (MEMO = { plan, items: null, on: null, load: new Map(), by: new Map(), own: null, fits: new Map() }));
+    const memo = () => (MEMO && MEMO.plan === plan ? MEMO : (MEMO = { plan, items: null, on: null, load: new Map(), cap: new Map(), due: null, by: new Map(), own: null, fits: new Map() }));
     const room = () => { const s = host.settings(); return { per: +s.dayRoom >= 0 && s.dayRoom != null ? +s.dayRoom : 5, off: Array.isArray(s.daysOff) ? s.daysOff : [0, 6], on: s.roomOn && typeof s.roomOn === 'object' ? s.roomOn : {} }; };
 
     // ─── The tree: every line that is a step, a parent of steps, or carries a date ───
@@ -142,13 +142,13 @@
       const t = host.today(), list = host.pages(), planned = host.planned(), tp = host.todayPlan(), r = room();
       const key = [t, host.pomo(), tp && tp.id, JSON.stringify(r), plan, ...list.flatMap(({ doc }) => [doc.id, doc.name, doc.text, doc.kind, JSON.stringify(doc.progress || {}), (doc.meta || []).join('\n'), aside(doc)])];
       if (lastKey && key.length === lastKey.length && key.every((v, i) => v === lastKey[i])) return;
-      lastKey = key; T = t; IX = new Map(); MEMO = null; PAGES = []; MAPPED = new Map();
+      lastKey = key; T = t; IX = new Map(); MEMO = null; PAGES = [];
       for (const { doc, lines } of list) {
         const today = !!tp && doc.id === tp.id, nodes = tree(doc, lines), page = { doc, today, nodes, root: null, aside: aside(doc) }; PAGES.push(page);
         for (const x of nodes) {
-          x.page = page; x.onToday = null; x.link = null; x.lent = null; IX.set(x.id, x); MAPPED.set(`${doc.id}:${x.line}`, x);
+          x.page = page; x.onToday = null; x.link = null; x.lent = null; IX.set(x.id, x);
           if (doc.kind === 'plan') x.link = x.step && doc.text.includes('[[') ? host.linked(doc, lines()[x.line]) : null;
-          else if (x.step) { const p = planned.get(`${doc.id}\u0000${x.key}`); const w = p && p.line.dates && p.line.dates.when ? day(p.line.dates.when) : null; if (w > T) x.lent = w; /* its line on the list says a later day */ else if (p && p.i === 0) x.onToday = (p.line.count != null ? p.line.count : (p.line.mins || 0) / host.pomo()); }
+          else if (x.step && planned.size) { const p = planned.get(`${doc.id}\u0000${x.key}`); const w = p && p.line.dates && p.line.dates.when ? day(p.line.dates.when) : null; if (w > T) x.lent = w; /* its line on the list says a later day */ else if (p && p.i === 0) x.onToday = (p.line.count != null ? p.line.count : (p.line.mins || 0) / host.pomo()); }
         }
         // A project can be due as a whole: it stands for every top line without a deadline of its own.
         if (doc.kind === 'project') {
@@ -159,7 +159,7 @@
       for (const id of cache.keys()) if (!PAGES.some((p) => p.doc.id === id)) cache.delete(id);
       if (plan) { for (const id of plan.map.keys()) if (!IX.has(id)) plan.map.delete(id); if (!IX.has(plan.root)) { plan = null; MEMO = null; } }
     }
-    const X = (id) => IX.get(id), at = (docId, line) => MAPPED.get(`${docId}:${line}`) || null;
+    const X = (id) => IX.get(id), at = (docId, line) => { const p = PAGES.find((q) => q.doc.id === docId); if (!p) return null; if (!p.lines) p.lines = new Map(p.nodes.map((x) => [x.line, x])); return p.lines.get(line) || null; };
     const branch = (x) => !!x.whole || x.kids.some((k) => k.step || k.when != null || branch(k));
     const leaves = (x) => (branch(x) ? x.kids.flatMap(leaves) : [x]);
     const isDone = (x) => x.done || (!!x.parent && isDone(x.parent));
@@ -176,7 +176,7 @@
     const byOf = (x) => Math.min(x.by != null ? x.by : Infinity, x.whole ? Infinity : x.parent ? byOf(x.parent) : x.page.root && x.page.root.by != null && x.by == null ? x.page.root.by : Infinity);
 
     // ─── Room: what a day holds (pomodoros), less what's on it ───
-    const cap = (d) => { const r = room(), o = r.on[iso(d)]; return o != null ? +o : r.off.includes(dow(d)) ? 0 : r.per; };
+    const cap = (d) => { const m = memo(); let c = m.cap.get(d); if (c == null) { const r = m.room || (m.room = room()), o = r.on[iso(d)]; m.cap.set(d, (c = o != null ? +o : r.off.includes(dow(d)) ? 0 : r.per)); } return c; };
     const dayItems = (d) => { const m = memo(); if (!m.on) { m.on = new Map(); items().forEach((x) => { const w = whenOf(x); if (!m.on.has(w)) m.on.set(w, []); m.on.get(w).push(x); }); } return m.on.get(d) || []; };
     const onDay = (x) => (x.onToday != null ? x.onToday : left(x));
     const todayOwn = () => { const m = memo(); return m.own || (m.own = PAGES.filter((p) => p.today).flatMap((p) => p.nodes.filter((x) => x.step && !x.rest && !x.link && !isDone(x) && !(x.when > T)))); };
@@ -190,12 +190,15 @@
       for (let d = T; d < T + 180; d++) { if (!(cap(d) > 0)) continue; if (free(d, skip) + EPS >= size) return d; if (bare == null && free(d, skip) >= cap(d) - EPS) bare = d; }
       return bare != null ? bare : T + 1;
     }
+    // What has a deadline and no day yet, added up by deadline: once for all of them, not once for each.
+    const dueSum = (L) => { const m = new Map(); L.forEach((l) => { const b = byOf(l); if (b < Infinity && whenOf(l) == null) m.set(b, (m.get(b) || 0) + left(l)); }); return m; };
     // Does the work due by then fit? Everything without a day that's due by then shares the same room, not just this line.
     function fits(x, by = x.by) {
       const m = memo().fits, mk = `${x.id}|${by}`; if (m.has(mk)) return m.get(mk);
       const sum = (L) => L.reduce((a, l) => a + left(l), 0), mine = leaves(x).filter((l) => !isDone(l) && !l.rest), un = mine.filter((l) => whenOf(l) == null), rough = branch(x) ? spare(x) : 0, need = sum(un) + rough;
-      const inside = new Set(mine.map((l) => l.id)), rest = items().filter((l) => !inside.has(l.id) && whenOf(l) == null && byOf(l) <= by), others = sum(rest), total = days(T, by).reduce((a, d) => a + free(d), 0);
-      let start = by + 1, got = 0; while (start > T && got + EPS < need + sum(rest.filter((l) => byOf(l) >= start))) { start--; got += free(start); }
+      const all = memo().due || (memo().due = dueSum(items())), ours = dueSum(un.filter(isItem)), rest = (b) => (all.get(b) || 0) - (ours.get(b) || 0), total = days(T, by).reduce((a, d) => a + free(d), 0);
+      let others = 0; for (const b of all.keys()) if (b <= by) others += rest(b); if (others < EPS) others = 0;
+      let start = by + 1, got = 0, later = 0; while (start > T && got + EPS < need + later) { start--; got += free(start); later += rest(start); }
       const out = { by, left: sum(mine) + rough, open: mine.length, undated: un.filter((l) => left(l) > 0 || l.step).length, need, others, room: total, spare: total - others - need, start: Math.max(Math.min(start, by), T), late: mine.filter((l) => whenOf(l) != null && whenOf(l) > by) };
       m.set(mk, out); return out;
     }
