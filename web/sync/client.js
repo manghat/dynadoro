@@ -704,8 +704,10 @@
   function planWords(plan, now = Date.now()) {
     if (!plan) return null;
     const on = (t) => new Date(t).toLocaleDateString(undefined, { day: 'numeric', month: 'long', year: 'numeric' }), manage = !!plan.customer;
+    if (plan.due && plan.state === 'paid') return { title: 'Your last payment didn’t go through', sub: `Your card will be tried again. To keep syncing after ${on(plan.until)}, update it under Manage.`, buy: false, manage };
     if (plan.state === 'paid') return { title: 'Sync is paid for', sub: plan.renews ? `Renews on ${on(plan.until)}.` : `Ends on ${on(plan.until)}. Your pages stay on your devices.`, buy: false, manage };
     if (plan.state === 'trial') { const n = Math.max(1, Math.ceil((plan.until - now) / 864e5)); return { title: `${n} ${n === 1 ? 'day' : 'days'} left of your trial`, sub: 'After that, sync stops unless you subscribe. Your pages stay on your devices. A subscription starts the day you pay.', buy: true, manage }; }
+    if (plan.due && plan.state === 'ended') return { title: 'Sync has stopped', sub: 'Your last payment didn’t go through. Your pages are safe on this device. Update your card under Manage and they carry on syncing.', buy: false, manage };
     return { title: 'Sync has stopped', sub: 'Your pages are safe on this device. Subscribe and they carry on syncing where they left off.', buy: true, manage };
   }
   const trialWords = (b) => (b ? `${b.trial ? `Free for ${b.trial} days, no card needed. Then ` : ''}${b.year} a year or ${b.month} a month, plus any tax.` : '');

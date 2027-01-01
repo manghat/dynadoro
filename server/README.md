@@ -31,9 +31,11 @@ Put it behind a proxy that does HTTPS (the apps only accept `https`, or `http://
 You don't need this to run your own server. How it works: docs/SYNC.md, "Paying for sync".
 
 1. In [Polar](https://polar.sh), make two subscription products, one yearly and one monthly, without a trial (ours needs no card). The prices shown in the app are in `server/billing.mjs` (`PRICES`), and for the Mac app in `renderSync` in `web/app.js`: keep them the same as Polar's.
-2. Make an organization access token with `checkouts:write`, `customers:read`, `customers:write` and `customer_sessions:write`.
+2. Make an organization access token with `checkouts:write`, `customers:read`, `customers:write`, `customer_sessions:write` and `subscriptions:read` (to see a renewal that failed).
 3. Set `POLAR_TOKEN`, and the products' IDs as `POLAR_YEAR` and `POLAR_MONTH`.
-4. Add a webhook to `PUBLIC_URL/api/billing/hook` for `customer.state_changed`. Use the address that answers without a redirect.
+4. Add a webhook to `PUBLIC_URL/api/billing/hook` for `customer.state_changed`, format Raw. Use the address that answers without a redirect.
+
+**The API version is pinned** (`VERSION` in `server/billing.mjs`). Polar makes a new one current every three months and removes the one before the last, so 2026-10 should work until April 2027. Move to the next before then, trying it in the sandbox first. If a version has gone, nobody is treated as unpaid at once: the server goes by what it last knew, and checkouts and deleting an account fail until it's updated.
 
 Do all of it in the sandbox first. It has its own account, products and token.
 

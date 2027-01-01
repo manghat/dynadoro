@@ -15,12 +15,15 @@ async function world(t, extra = {}) {
   const w = { who: 'ann', subs: {}, asked: [], down: false };
   const google = createServer(async (req, res) => { for await (const _ of req); res.end(JSON.stringify({ id_token: `x.${Buffer.from(JSON.stringify({ aud: 'client', iss: 'https://accounts.google.com', exp: Date.now() / 1000 + 600, sub: w.who, email: `${w.who}@example.com` })).toString('base64url')}.x` })); });
   const polar = createServer(async (req, res) => {
-    let s = ''; for await (const c of req) s += c; const body = s ? JSON.parse(s) : null; w.asked.push({ m: req.method, url: req.url, body, auth: req.headers.authorization });
+    let s = ''; for await (const c of req) s += c; const body = s ? JSON.parse(s) : null; w.asked.push({ m: req.method, url: req.url, body, auth: req.headers.authorization, version: req.headers['polar-version'] });
     const say = (code, out) => { res.writeHead(code, { 'content-type': 'application/json' }); res.end(out ? JSON.stringify(out) : ''); };
     if (w.down) return say(500, {});
     const id = (/\/external\/([^/]+)/.exec(req.url) || [])[1];
-    if (req.method === 'GET') return w.subs[id] ? say(200, { external_id: id, active_subscriptions: w.subs[id] }) : say(404, {});
-    if (req.method === 'DELETE') { const had = w.subs[id]; delete w.subs[id]; return had ? say(204) : say(404, {}); }
+    if (w.retired) return say(404, { detail: 'Not Found' }); // how the real one answers a version it no longer has
+    const none = { error: 'ResourceNotFound', detail: 'Not found' }, q = new URL(req.url, 'http://x').searchParams;
+    if (req.url.startsWith('/v1/subscriptions/?')) return say(200, { items: (w.subs[q.get('external_customer_id')] || []).filter((s) => s.status === q.get('status')) });
+    if (req.method === 'GET') return w.subs[id] ? say(200, { external_id: id, active_subscriptions: w.subs[id].filter((s) => s.status === 'active') }) : say(404, none); // a past-due one isn't listed
+    if (req.method === 'DELETE') { const had = w.subs[id]; delete w.subs[id]; return had ? say(204) : say(404, none); }
     if (req.url === '/v1/checkouts/') return say(201, { url: 'https://polar.example/pay' });
     return say(201, { customer_portal_url: 'https://polar.example/portal' });
   });
@@ -90,7 +93,7 @@ test('live links go on without a plan', async (t) => {
 test('paying: the checkout, then what was written meanwhile goes out', async (t) => {
   const w = await world(t), d = w.device('Write - 20'); await w.signIn(d); await w.expire(); d.docs.p.text = 'Write - 30'; d.old(); await d.sync.sync();
   assert.equal(await d.sync.checkout('year'), 'https://polar.example/pay');
-  const made = w.asked.find((x) => x.url === '/v1/checkouts/'); assert.deepEqual(made.body.products, ['py']); assert.equal(made.body.external_customer_id, d.sync.account().id); assert.equal(made.body.allow_trial, false); assert.equal(made.auth, 'Bearer tok');
+  const made = w.asked.find((x) => x.url === '/v1/checkouts/'); assert.deepEqual(made.body.products, ['py']); assert.equal(made.body.external_customer_id, d.sync.account().id); assert.equal(made.body.allow_trial, false); assert.equal(made.auth, 'Bearer tok'); assert.equal(made.version, '2026-10');
   w.sub(d); assert.equal((await w.hook(d.sync.account().id)).status, 202);
   d.old(); await d.sync.sync();
   assert.equal(d.sync.account().plan.state, 'paid'); assert.equal(d.sync.status().error, ''); assert.equal(d.notes.length, 1);
@@ -117,6 +120,26 @@ test('cancelled: until the day it was paid to. Renewing late or Polar down: thre
   let p = d.sync.account().plan; assert.equal(p.renews, false); assert.equal(p.until, end); assert.match(C.planWords(p).sub, /^Ends on/);
   w.sub(d, { current_period_end: new Date(Date.now() - DAY).toISOString() }); await w.hook(d.sync.account().id); w.down = true; await w.edit('plans', (x) => ({ ...x, asked: 0 })); d.old(); await d.sync.sync();
   assert.equal(d.sync.account().plan.state, 'paid'); assert.equal(d.sync.status().error, '');
+});
+test('a renewal that fails: three days, then it stops, and nobody is sold a second subscription', async (t) => {
+  const w = await world(t), d = w.device('a'); await w.signIn(d); await w.expire(); await d.sync.checkout('year');
+  const look = async (failed) => { w.sub(d, { status: 'past_due', past_due_at: new Date(failed).toISOString() }); await w.hook(d.sync.account().id); d.old(); await d.sync.sync(); return d.sync.account().plan; };
+  const failed = Date.now() - DAY; let p = await look(failed);
+  assert.equal(p.state, 'paid'); assert.equal(p.due, true); assert.equal(p.until, failed + 3 * DAY); assert.match(C.planWords(p).title, /didn’t go through/);
+  await assert.rejects(d.sync.checkout('year'), /update your card/);
+  p = await look(Date.now() - 4 * DAY); assert.equal(p.state, 'ended'); assert.equal(C.planWords(p).buy, false); assert.equal(C.planWords(p).manage, true);
+  await assert.rejects(d.sync.checkout('year'), /update your card/);
+  w.sub(d); await w.hook(d.sync.account().id); d.old(); await d.sync.sync(); p = d.sync.account().plan; assert.equal(p.state, 'paid'); assert.equal(p.due, false);
+});
+test('a renewal that fails after Polar said it was paid is found without the webhook, within a day', async (t) => {
+  const w = await world(t), d = w.device('a'); await w.signIn(d); await w.expire(); await d.sync.checkout('year'); w.sub(d); await w.hook(d.sync.account().id);
+  w.sub(d, { status: 'past_due', past_due_at: new Date(Date.now() - 4 * DAY).toISOString() }); d.old(); await d.sync.sync(); assert.equal(d.sync.account().plan.state, 'paid');
+  await w.edit('plans', (p) => ({ ...p, asked: Date.now() - DAY - 1000 })); d.old(); await d.sync.sync(); assert.equal(d.sync.account().plan.state, 'ended');
+});
+test('a retired version of Polar’s API isn’t “never paid”', async (t) => {
+  const w = await world(t), d = w.device('a'); await w.signIn(d); await w.expire(); await d.sync.checkout('year'); w.sub(d); const id = d.sync.account().id; await w.hook(id);
+  w.retired = true; await w.hook(id); d.old(); await d.sync.sync(); assert.equal(d.sync.account().plan.state, 'paid');
+  await assert.rejects(d.sync.deleteAccount()); assert.equal((await w.list('accounts')).length, 1);
 });
 test('deleting the account cancels first, and deletes nothing if it can’t', async (t) => {
   const w = await world(t), d = w.device('a'); await w.signIn(d); await d.sync.checkout('year'); w.sub(d); const id = d.sync.account().id;

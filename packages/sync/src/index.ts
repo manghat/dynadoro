@@ -22,7 +22,7 @@ export interface SyncHost {
 /** What hosted sync costs there, from the server. */
 export interface SyncPrices { year: string; month: string; trial?: number }
 /** Null from a server that doesn't charge. */
-export interface SyncPlan { state: "trial" | "paid" | "ended"; until?: number; renews?: boolean; customer?: boolean; prices?: SyncPrices }
+export interface SyncPlan { state: "trial" | "paid" | "ended"; until?: number; renews?: boolean; due?: boolean; customer?: boolean; prices?: SyncPrices }
 export interface SyncAccount { server: string; id: string; token: string; email: string; key: string | null; isNew: boolean; plan?: SyncPlan | null }
 export interface SyncClient {
   sync(): Promise<void>; share(id: string): Promise<string>; join(code: string): Promise<string>; stop(id: string): Promise<void>;
