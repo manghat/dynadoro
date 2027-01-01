@@ -10,6 +10,7 @@
 //   untouched(id) → bool,          // a sample page nobody edited
 //   busy() → bool,                 // mid-composition or mid-drag: apply later
 //   backup(),                      // before the first account sync
+//   joined(),                      // optional: this device just joined an account that has pages already
 //   changed(),                     // status or links changed: redraw
 //   note(text) }
 (function (root) {
@@ -17,7 +18,7 @@
   const M = typeof module === 'object' && module.exports ? require('./merge.js') : root.DynaMerge;
   const C = root.crypto || (typeof require === 'function' ? require('crypto').webcrypto : null);
   const enc = new TextEncoder(), dec = new TextDecoder();
-  const MAX = 4e6;
+  const MAX = 4e6, tooBig = () => Object.assign(new Error('too long'), { status: 413 });
 
   // ─── Bytes ───
   const b64 = (u) => { let s = ''; for (let i = 0; i < u.length; i += 8192) s += String.fromCharCode(...u.subarray(i, i + 8192)); return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); };
@@ -25,7 +26,7 @@
   const random = (n) => C.getRandomValues(new Uint8Array(n));
   async function through(bytes, stream) {
     const rd = new Blob([bytes]).stream().pipeThrough(stream).getReader(), out = []; let n = 0;
-    for (;;) { const { done, value } = await rd.read(); if (done) break; n += value.length; if (n > MAX * 2) throw new Error('too long'); out.push(value); }
+    for (;;) { const { done, value } = await rd.read(); if (done) break; n += value.length; if (n > MAX * 2) throw tooBig(); out.push(value); }
     const all = new Uint8Array(n); let i = 0; for (const x of out) { all.set(x, i); i += x.length; }
     return all;
   }
@@ -33,7 +34,7 @@
   // ─── Encryption: AES-GCM over (deflated) JSON. The first byte says how it was packed. ───
   const aes = (key) => C.subtle.importKey('raw', unb64(key), 'AES-GCM', false, ['encrypt', 'decrypt']);
   async function seal(key, value) {
-    const raw = enc.encode(JSON.stringify(value));
+    const raw = enc.encode(JSON.stringify(value)); if (raw.length > MAX * 2) throw tooBig(); // nobody could open it again
     const packed = typeof CompressionStream === 'function' ? await through(raw, new CompressionStream('deflate-raw')) : null;
     const body = new Uint8Array(1 + (packed || raw).length); body[0] = packed ? 1 : 0; body.set(packed || raw, 1);
     const iv = random(12), ct = new Uint8Array(await C.subtle.encrypt({ name: 'AES-GCM', iv }, await aes(key), body));
@@ -429,7 +430,7 @@
         // Every page this device knew about is gone at once: that's lost storage, not a decision. Join afresh.
         const known = base ? Object.keys(base.pages || {}) : [];
         if (known.length > 1 && !known.some((id) => mine.pages[id])) base = null;
-        if (!base && theirs) ({ local, base } = firstJoin(local, theirs));
+        if (!base && theirs) { ({ local, base } = firstJoin(local, theirs)); if (host.joined) host.joined(); }
         const merged = M.mergeVault(base, local, theirs), placed = joinViews(st.base, theirs); joinLines(theirs, !!got.data); checkLines(st.base, mine, theirs, linked);
         if (merged.settings) merged.settings = withViews(merged.settings, st.views, linesOut(theirs));
         const spots = mergeLines(merged, base, mine, theirs, linked);
@@ -534,7 +535,7 @@
       const turns = async () => {
         do {
           lane.again = false; lane.since = Date.now();
-          lane.turn = job().then(() => '', (e) => (e.status ? e.message : 'offline'));
+          lane.turn = job().then(() => '', (e) => (e.status === 413 ? (key === 'account' ? 'Your pages are too big to sync together: 8 MB of text is the most. They’re safe on this device.' : 'A shared page is too long to sync. Your words are safe on this device.') : e.status ? e.message : 'offline'));
           const error = await lane.turn; lane.turn = null;
           errors.set(key, error);
           if (owed.delete(key) && !error) go('account', accountTurn);
@@ -745,9 +746,10 @@
     // changes only by a write to it. With `by` it's that device's, and its own copy is the one that counts.
     // `spots`: where each line is in the last few texts of its page; `giving`: being handed to the account, outcome unknown.
     // In memory: `seen`, each room as last read, and `box`, a write the account has noted and the room hasn't answered.
-    const seen = new Map(), box = new Map(), waits = new Map(), claimed = new Set(), PATIENCE = 20e3;
+    // `refused`: the last write too long for the room. It never landed, and those words aren't sent again.
+    const seen = new Map(), box = new Map(), waits = new Map(), refused = new Map(), claimed = new Set(), PATIENCE = 20e3;
     const keeps = (r) => !!st.lines[r] && st.lines[r].by === st.device;
-    function dropLine(r) { delete st.lines[r]; delete st.spots[r]; delete st.giving[r]; delete st.told[r]; delete st.mess[r]; for (const k of LOCAL) delete st[k][r]; forget(r); delete st.past[r]; seen.delete(r); box.delete(r); waits.delete(r); }
+    function dropLine(r) { delete st.lines[r]; delete st.spots[r]; delete st.giving[r]; delete st.told[r]; delete st.mess[r]; for (const k of LOCAL) delete st[k][r]; forget(r); delete st.past[r]; seen.delete(r); box.delete(r); waits.delete(r); refused.delete(r); }
     function endedLine(r) { dropLine(r); st.lines[r] = 0; }
     function keepLine(r, e) {
       const { out, ...rest } = copy(e); st.lines[r] = rest; forget(r); delete st.giving[r]; box.delete(r);
@@ -917,9 +919,9 @@
           Object.assign(e === st.lines[r] ? (E[r] = { ...e }) : e, print(now, at[r], e), at[r] >= 0 ? { t: now.split('\n')[at[r]].trim(), i: at[r], h: hash(now) } : {});
           if (still.has(r) || e.p) continue;
           const send = room && room.v === e.v && !box.has(r) && !st.giving[r] ? toSend(e, merged.pages[id].kind, cutLine(now, at[r]), room) : null, last = (e.out || []).at(-1);
-          if (!send) continue;
+          const no = refused.get(r); if (!send || (no && no.h === hash(send.body))) continue;
           // Someone has noted a write that hasn't shown up. It may be on its way.
-          if (last) { const w = waits.get(r); if (!w || w.n !== last.n) { waits.set(r, { n: last.n, since: Date.now() }); continue; } if (Date.now() - w.since < PATIENCE) continue; }
+          if (last && !(no && no.n === last.n)) { const w = waits.get(r); if (!w || w.n !== last.n) { waits.set(r, { n: last.n, since: Date.now() }); continue; } if (Date.now() - w.since < PATIENCE) continue; }
           const data = await seal(e.k, { ...send.page, past: room.past }), n = data.slice(0, 8); let left = BIG;
           E[r] = { ...E[r], nt: send.title, out: [...(e.out || []).slice(-7), { n, text: send.body }].reverse().filter((o) => (left -= o.text.length) >= 0 || o.n === n).reverse() };
           out.push({ r, v: e.v, n, data, body: send.body, room: { v: e.v + 1, text: send.page.text, name: send.page.name, n, past: after(room.past, data) } });
@@ -974,13 +976,16 @@
         if (e.by || !st.account || !st.account.key) return;
         const x = box.get(r); let sent = false;
         if (x && x.v === e.v) {
-          const put = await call(e.s, 'PUT', `/api/rooms/${r}`, { data: x.data, version: x.v });
+          let put;
+          try { put = await call(e.s, 'PUT', `/api/rooms/${r}`, { data: x.data, version: x.v }); }
+          catch (no) { if (no.status === 413) { refused.set(r, { n: x.n, h: hash(x.body) }); if (box.get(r) === x) box.delete(r); } throw no; }
           if (put.status !== 409) { seen.set(r, x.room); sent = true; }
         }
         if (x && box.get(r) === x) box.delete(r);
         if (!sent) { const room = await readRoom(e, seen.has(r) ? seen.get(r).v : 0); if (room) seen.set(r, room); }
         const now = st.lines[r], room = seen.get(r), page = now && host.page(now.d); if (!page || !room) return;
         const i = st.at[r]; if (sent ? i >= 0 && cutLine(page.text, i) !== x.body : room.v > now.v) accountSoon();
+        const no = refused.get(r); if (no && i >= 0) { if (hash(cutLine(page.text, i)) === no.h) throw tooBig(); } // still too long: keep saying so
       } catch (x) {
         if (x.status !== 404 || !st.lines[r]) throw x;
         endedLine(r); follow(false); keep(); host.note('The live link to a line of yours has ended. The line stays.'); host.changed(); accountSoon();

@@ -196,7 +196,7 @@ For a power user who manages many lists and plans across all of them. Three prot
   - The bright part of a bar is what's on the first two lists. Plans on the lists aren't rows in the tree; any other plan is.
   - **Setting a folder aside** dims it and takes it out of every total above it. It syncs (`settings.aside`), and nothing on disk changes.
   - Needs a window wider than 780px.
-- The web app gets the new sidebar after the Mac app.
+- **The web app has the same sidebar** (built, Jan 2027), without the map, its "Next step to Today" menu items and a width you can drag. What differs, and why, is in docs/WEBAPP.md, "The sidebar".
 
 ## Pages as Markdown files (built, Dec 2026)
 The owner asked: "We should be able to export and import as markdown files (and everything should be saved ideally as markdown files)." Design and rules: `docs/ARCHITECTURE.md`, "Pages on disk". Decisions:

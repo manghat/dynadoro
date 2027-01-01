@@ -1,0 +1,21 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Things to try</title>
+<!-- PROTOTYPE, throwaway. See NOTES.md. The app's own page with the lists in its sidebar. ?as=project|folders|update -->
+<script>
+(async () => {
+  const as = new URLSearchParams(location.search).get('as') || 'new', html = await (await fetch('../../web/index.html', { cache: 'no-store' })).text();
+  window.__as = as; window.__words = localStorage.getItem('try-list.words'); window.__seed = null;
+  if (as === 'folders' || as === 'update') {
+    const doc = (kind, name, text, i) => ({ id: 'p' + i, kind, name, text, progress: {}, folded: {}, zoom: null, created: 1, updated: 1 });
+    const docs = [doc('plan', 'Today', 'Write the brief - 45\nbreak (walk) - 10\nReview with Priya - 30\n\n? finish\n', 0),
+      ...[['Website', 'Landing page - 4\nPricing - 2'], ['Northwind', 'Kickoff deck - 3\nResearch - 4'], ['Hiring', 'Write the ad - 1\nInterviews - 6'], ['Course', 'Outline - 2\nRecord - 8'], ['Home', 'Fix the tap - 1'], ['Newsletter', 'First issue - 4'], ...(as === 'update' ? [['Tax return', 'Find receipts - 2'], ['Garden', 'Plan the beds - 1']] : [])].map(([n, t], i) => doc('project', n, t + '\n\n? left\n', i + 1))];
+    window.__seed = JSON.stringify({ v: 4, current: 'p0', docs, settings: { tagStarters: false }, run: null });
+  }
+  // The app keeps its pages in memory here: nothing saved in this browser is read or changed.
+  const shim = `<base href="../../web/"><script>{ const mem = new Map(), P = Storage.prototype; if (window.__seed) mem.set('tempo.v2', window.__seed);
+    P.getItem = (k) => mem.has(k) ? mem.get(k) : null; P.setItem = (k, v) => { mem.set(k, String(v)); if (k === 'tempo.v2') dispatchEvent(new CustomEvent('kept', { detail: v })); }; P.removeItem = (k) => mem.delete(k); }<\/script>`;
+  const at = '../prototypes/try-list/', extra = `<link rel="stylesheet" href="${at}try.css">${['lists.js', 'try.js', 'mac.js'].map((f) => `<script src="${at}${f}"><\/script>`).join('')}`;
+  document.open(); document.write(html.replace('<head>', () => '<head>' + shim).replace('</body>', () => extra + '</body>')); document.close();
+})();
+</script>

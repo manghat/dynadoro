@@ -16,6 +16,7 @@ import { makePlan } from "./plan";
 import { makeRollup } from "./rollup";
 import { makeRows } from "./rows";
 import { makeRunView } from "./run";
+import { makeSide } from "./side";
 import { blankDoc, migrateFrom, tidyKeys } from "./state";
 import { fmtClock } from "./text";
 import { makeTimer } from "./timer";
@@ -60,7 +61,8 @@ export function assemble(saved: unknown, host: CoreHost) {
   const tokens = Object.assign(view, makeTokens(view));
   const timer = Object.assign(tokens, makeTimer(tokens));
   const run = Object.assign(timer, makeRunView(timer));
-  const c = Object.assign(run, makeCommands(run));
+  const side = Object.assign(run, makeSide(run));
+  const c = Object.assign(side, makeCommands(side));
   return Object.assign(c, { together, watchers });
 }
 export type Assembled = ReturnType<typeof assemble>;
@@ -100,6 +102,7 @@ export function coreOf(c: Assembled): Core {
       return L;
     },
     tokens: c.tokens, rows: c.rows, view: c.view, marks: c.lineMarks, lists: c.lists, branchPage: c.branchPage, zoomAfter: c.zoomAfter, zoomTitle: c.zoomTitle, summary: c.summary,
+    side: { node: c.node, children: c.childrenOf, isShut: c.isShut, pins: c.pins, asides: c.asides, facts: c.facts },
     run: c.runView, ask: c.ask,
     clock: () => (c.isActive(c.run) ? { text: fmtClock(c.remainingMs()), remainingMs: c.remainingMs(), frac: c.fracDone() } : null),
     timeline: c.timeline,
@@ -121,9 +124,10 @@ export function coreOf(c: Assembled): Core {
 }
 
 export { isSample } from "./state";
+export { dirOf, leafOf } from "./side";
 // What the editor needs to know about sublines (docs/PRODUCT.md "Sublines").
 export { itemOf, subEnd } from "./outline";
-export { SUB_RE, codeFences } from "./text";
+export { SUB_RE, codeFences, fmtDur } from "./text";
 
 /** Older shapes to today's, exactly as the shipped app does it. */
 export function migrate(saved: unknown): AppState {

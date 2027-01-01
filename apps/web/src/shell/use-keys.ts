@@ -2,7 +2,7 @@ import { useEffect } from "react";
 import { keyOf, pageNumber, type KeyId } from "./keys";
 import { toggleMini } from "./mini";
 import { useShell, type Shell } from "./shell";
-import { sideOrder } from "./sidebar";
+import { size } from "./size";
 
 export const PALETTE_FIELD = "Go to a page, a line or a command";
 
@@ -18,6 +18,8 @@ export function command(s: Shell, id: KeyId): void {
     case "newPlan": return s.newPage("plan");
     case "newProject": return s.newPage("project");
     case "palette": return ui.set({ palette: !u.palette, sheet: null });
+    case "jump":
+      showSide(s); if (size() === "desktop") requestAnimationFrame(() => { s.side.jump.current?.focus(); s.side.jump.current?.select(); }); return;
     case "find": return s.openFind();
     case "findAll": return s.openSearch(u.find?.q);
     case "next": case "prev": { const d = s.page(); if (!u.find || !d) return s.openFind(); const n = core.find(u.find.q, d.id).length; if (n) ui.set({ find: { ...u.find, i: (u.find.i + (id === "next" ? 1 : -1) + n) % n } }); return; }
@@ -35,18 +37,21 @@ export function toggleSide(s: Shell) {
   else s.ui.set({ sheet: s.ui.get().sheet === "pages" ? null : "pages" });
 }
 
+/** The sidebar, if it isn't there: what's about to happen is in it. */
+export function showSide(s: Shell) { if (size() !== "desktop") s.ui.set({ sheet: "pages" }); else if (s.core.state.settings.sideHidden) toggleSide(s); }
+
 export function useKeys() {
   const s = useShell();
   useEffect(() => {
     const down = (e: KeyboardEvent) => {
       if (e.defaultPrevented || e.isComposing) return;
-      const u = s.ui.get(), open = u.palette || u.keys || u.sheet || u.planFor;
+      const u = s.ui.get(), open = u.palette || u.keys || u.sheet || u.planFor || u.side || u.folders;
       const id = keyOf(e);
       // Something is open over the page: it has its own keys, except the one that toggles it.
       if (open && !(id === "palette" || id === "keys" || id === "toggle")) return;
       if (id) { e.preventDefault(); if (!e.repeat || id === "next" || id === "prev" || id === "add5") command(s, id); return; }
       const n = pageNumber(e);
-      if (n) { const d = sideOrder(s.core)[n - 1]; if (d) { e.preventDefault(); s.openPage(d.id); } return; }
+      if (n) { const id = s.core.side.pins()[n - 1]; if (id) { e.preventDefault(); s.openPage(id); } return; }
       const t = e.target as HTMLElement, typing = t.matches("input, textarea, select, [contenteditable=true], [contenteditable=true] *");
       if (e.key === "Escape") {
         const p = s.place();

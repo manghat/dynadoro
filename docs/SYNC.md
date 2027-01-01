@@ -187,6 +187,8 @@ With an older Mac in regular use on that page, this pauses often. Updating it is
 - On a page that's shared whole too, a line of it you deleted while someone there changed it can come back beside the shared line, where the other person doesn't see it.
 - On a page that's shared whole too, only one of the owner's devices keeps the line. If that device is gone for good, end the link and make a new one.
 
+- A shared line too long for its room (400,000 characters once packed) says so and isn't sent until it's shorter. The page still syncs between your own devices.
+
 ### Three rules the random test taught
 - What came from the account is noted as agreed before anything is waited for. Otherwise an app closed in between takes those words for its own, and they double.
 - A line that crosses the shared one's edge is settled before the parts are merged (`across`). Otherwise it's new in one part and gone from another, and stays in both if the other side changed or moved it too.

@@ -89,7 +89,10 @@ export async function createApp(options = {}) {
       try { return JSON.parse(text || '{}'); } catch (e) { throw fail(400, 'not JSON'); }
     }
     const chunks = []; let n = 0;
-    for await (const c of req) { n += c.length; if (n > max + 1000) throw fail(413, 'too big'); chunks.push(c); }
+    // Too much is read to its end, within reason, and dropped: stopping halfway cuts the connection, and whoever sent it
+    // takes that for being offline.
+    for await (const c of req) { n += c.length; if (n <= max + 1000) chunks.push(c); else if (n > max * 4) break; }
+    if (n > max + 1000) throw fail(413, 'too big');
     try { return JSON.parse(Buffer.concat(chunks).toString() || '{}'); } catch (e) { throw fail(400, 'not JSON'); }
   }
   const blob = (b, max) => { if (typeof b.data !== 'string' || !/^[\w-]{20,}$/.test(b.data)) throw fail(400, 'no data'); if (b.data.length > max) throw fail(413, 'too big'); return b.data; };

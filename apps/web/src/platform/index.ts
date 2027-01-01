@@ -12,6 +12,7 @@ import { createClock, type Clock } from "./clock";
 import { createDevice, type Device } from "./device";
 import { exportPages, importFiles } from "./files";
 import { firstVisit, isSample } from "./first";
+import { tried, watchTried } from "@/state/tried";
 import { cleanText, copyText, packPage, SHARE_AT, unpackPage } from "./links";
 import { pickOffer } from "./offer";
 import { latePusher, type LatePusher } from "./push-late";
@@ -62,8 +63,9 @@ export async function createPlatform(): Promise<Platform & { inside: Inside; sto
       // A first visit. Written before anything else, so two tabs opened together share one first page.
       const first = pack(firstVisit(), 0);
       await store.claim(tabId);
-      await store.write({ rev: 0, tab: tabId, base: null, pack: first, sync: { state: null } });
+      const made = await store.write({ rev: 0, tab: tabId, base: null, pack: first, sync: { state: null } });
       stored = await store.read();
+      if (made.ok && stored) tried.begin();
     }
   } catch (e) {
     console.warn("Dynadoro can't use this browser's storage:", e);
@@ -93,6 +95,8 @@ export async function createPlatform(): Promise<Platform & { inside: Inside; sto
 
   // ─── What it does ───
   const sync = createSyncControl({ core, keeper, tabs, store, isSample, say: (t, ms) => say(t, undefined, ms) });
+  const unwatch = watchTried(core), spent = () => { if (sync.view.get().locked) tried.never(); }; // locked: the account is from another device
+  sync.view.subscribe(spent); spent();
   const device = createDevice({ core, store });
   const updates = createUpdates({ timing: () => core.state.run?.phase === "running", flush: () => keeper.flush() });
   sound = createSound(core);
@@ -270,6 +274,6 @@ export async function createPlatform(): Promise<Platform & { inside: Inside; sto
     },
     look: (code, version) => Sync.look((u, i) => fetch(u, { ...i, signal: AbortSignal.timeout(25_000) }), code, version),
     openLink, SyncSettings: syncRows.Rows, DeviceSettings: deviceRows.Rows, inside,
-    stop() { off.abort(); clock?.stop(); push.stop(); sync.stop(); updates.stop(); device.stop(); sound?.stop(); keeper.close(); tabs.close(); },
+    stop() { off.abort(); unwatch(); clock?.stop(); push.stop(); sync.stop(); updates.stop(); device.stop(); sound?.stop(); keeper.close(); tabs.close(); },
   };
 }

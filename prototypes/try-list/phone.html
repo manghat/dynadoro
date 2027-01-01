@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="en" data-theme="dark"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><title>Things to try on a phone</title>
+<!-- PROTOTYPE, throwaway. A stand-in for the web app on a phone: a small page of its own with the same gestures, not the real one. ?as=project|gestures -->
+<link rel="stylesheet" href="../../web/styles.css"><link rel="stylesheet" href="try.css">
+<style>
+html, body { height: 100%; } body { margin: 0; overflow: hidden; display: grid; place-items: center; font: 17px/1.4 -apple-system, sans-serif; }
+#ph { position: relative; width: 100%; max-width: 390px; height: 100%; max-height: 780px; overflow: hidden; background: var(--bg); user-select: none; -webkit-user-select: none; }
+@media (min-width: 500px) { #ph { border: 1px solid var(--line-hi); border-radius: 38px; translate: 0 -24px; } }
+@media (min-width: 1060px) { body { justify-items: start; padding-left: calc(50vw - 540px); } #ph { translate: none; } }
+#pg { height: 100%; overflow-y: auto; padding: 22px 18px 210px; box-sizing: border-box; scrollbar-width: none; }
+#pg h1 { font-size: 29px; letter-spacing: -.03em; margin: 0; } #pg .s { color: var(--muted); font-size: 15px; margin: 2px 0 14px; } .up { color: var(--focus-ink); font-size: 15px; padding: 8px 0; }
+.r { position: relative; touch-action: pan-y; } .r .in { display: grid; grid-template-columns: 18px 1fr auto; align-items: baseline; gap: 4px; padding: 8px 0; min-height: 28px; background: var(--bg); transition: translate .2s; } .r.pull .in { transition: none; }
+.r .t { font: 16px/1.5 'JetBrains Mono', monospace; overflow-wrap: anywhere; } .r .n { color: var(--focus-b); touch-action: none; padding: 4px 3px; margin: -4px -3px; } .r .a { font-size: 14px; color: var(--muted); } .r.now .a { color: var(--focus-ink); font-weight: 650; } .r.now .in { background: color-mix(in srgb, var(--focus-b) 12%, var(--bg)); border-radius: 8px; }
+.r.done .t, .r.done .n { color: var(--faint); text-decoration: line-through; } .r .bu { width: 18px; height: 28px; margin: -6px 0; display: grid; place-items: center; } .r .bu::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: var(--faint); } .r.solo .bu::before { visibility: hidden; }
+.r input { width: 100%; padding: 0; border: 0; outline: 0; background: none; color: var(--text); font: 16px/1.5 'JetBrains Mono', monospace; }
+.r .ck { position: absolute; inset: 0 auto 0 8px; display: grid; place-items: center; color: var(--break-a); font-weight: 700; } .r .mo { position: absolute; inset: 0 0 0 auto; display: flex; } .r .mo button { width: 68px; font-size: 13px; font-weight: 600; background: var(--surface); color: var(--text-2); } .r .mo button:first-child { color: var(--focus-ink); }
+.dots { display: flex; padding: 0 0 8px 14px; } .dots button { width: 44px; height: 40px; display: grid; place-items: center; } .dots button::before { content: ''; width: 16px; height: 16px; border-radius: 50%; border: 1.6px solid var(--muted); box-sizing: border-box; } .dots .on::before { background: var(--focus-b); border-color: var(--focus-b); }
+.new { width: 100%; height: 56px; text-align: left; padding-left: 22px; color: var(--faint); font: 16px 'JetBrains Mono', monospace; }
+.bar, .keys { position: absolute; inset: auto 0 0; padding: 12px 16px 22px; display: grid; gap: 10px; background: linear-gradient(transparent, var(--bg) 24%); } .bar { grid-template-columns: 56px 1fr 56px; } .bar button { height: 56px; border-radius: 28px; background: var(--surface); color: var(--text-2); font-size: 15px; } .bar button:nth-child(2) { background: linear-gradient(90deg, #ff7d5c, #ffb35c); color: #1b120a; font-size: 17px; font-weight: 650; }
+.keys { grid-auto-flow: column; background: var(--surface); padding: 8px 8px 22px; gap: 6px; } .keys button { height: 44px; border-radius: 9px; background: var(--panel-hi); font-size: 15px; }
+.sheet { position: absolute; inset: auto 0 0; z-index: 5; padding: 18px 18px 30px; border-radius: 22px 22px 0 0; background: var(--surface); box-shadow: 0 -20px 60px #000a; } .sheet button { display: block; width: 100%; height: 50px; text-align: left; font-size: 17px; }
+#say { position: absolute; z-index: 6; inset: auto 20px 96px; padding: 10px 14px; border-radius: 12px; background: var(--surface); font-size: 14.5px; text-align: center; opacity: 0; transition: opacity .2s; pointer-events: none; } #say.on { opacity: 1; }
+.try { margin-top: 20px; padding: 12px 10px 12px 16px; border: 1px solid var(--line); border-radius: 14px; } .try-h { font-size: 15px; min-height: 40px; margin: 0; } .try-x { opacity: 1; width: 44px; height: 44px; margin: -4px 0; } .try-i { min-height: 44px; align-items: center; font-size: 15px; } .try-i i { margin: 0; } .try code { font-size: 13.5px; }
+.how { color: var(--focus-ink); font-size: 15px; padding: 14px 0; }
+</style></head>
+<body><div id="ph"><div id="pg"><div id="page"></div><section class="try" id="ours"></section><button class="how" id="how">How this works</button></div><div id="foot"></div><div id="sheet"></div><div id="say" role="status"></div></div>
+<script src="lists.js"></script><script src="try.js"></script>
+<script>
+(() => {
+  const $ = (s) => document.querySelector(s), as = new URLSearchParams(location.search).get('as') || 'new', esc = (s) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  let uid = 0, page = as === 'project' ? 1 : 0, edit = null, sel = null, opened = null, run = null, swiped = null, typed = 0, sayT;
+  const R = (t, ind = 0) => ({ id: ++uid, t, ind, done: false, log: 0 });
+  const P = [{ name: 'Today', rows: [R('Write the proposal - 45'), R('last quarter’s outline', 1), R('break (walk) - 10'), R('Design review - 30')] }, { name: 'Launch', rows: [R('First issue - 3'), R('Sign-up page - 2'), R('Words - 1', 1), R('Build it - 2', 1), R('Ask three readers - 2')] }];
+  const size = (r) => { const m = r.t.match(/^(.*\S)\s+-\s+(\d+)$/); return m && { name: m[1], n: +m[2] }; }, rows = () => P[page].rows, find = (id) => rows().find((r) => r.id === id);
+  const kids = (r) => { const a = rows(), i = a.indexOf(r), o = []; for (let j = i + 1; j < a.length && a[j].ind > r.ind; j++) o.push(a[j]); return o; };
+  const say = (t) => { $('#say').textContent = t; $('#say').classList.add('on'); clearTimeout(sayT); sayT = setTimeout(() => $('#say').classList.remove('on'), 2600); };
+  const T = window.__try = makeTry({ el: $('#ours'), phone: true, say, busy: () => !!run || !!edit || Date.now() - typed < 1200,
+    go(k, list) { const want = list === 'day' ? 0 : list === 'project' ? 1 : page; if (want !== page) { page = want; opened = null; } opened = null; draw(); tryGlow(k === 'start' ? $('#foot button:nth-child(2)') : k === 'write' ? $('.new') : k === 'turn' ? $('.r .n') : k === 'open' ? $('.r:not(.solo) .bu') : $('.r .in')); } });
+  const clock = () => { const s = Math.max(0, Math.round((run.end - Date.now()) / 1000)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
+  function draw() {
+    const root = opened && find(opened), L = root ? kids(root) : rows(), unit = page ? 'p' : 'm';
+    $('#page').innerHTML = `${root ? '<button class="up" data-up>‹ ' + P[page].name + '</button>' : ''}<h1>${esc(root ? root.t : P[page].name)}</h1><p class="s">${page ? 'A project. Numbers are pomodoros' : 'A plan. Numbers are minutes'}</p>${L.map((r) => { const z = size(r), par = kids(r).length, now = run && run.id === r.id;
+      return `<div class="r ${r.ind || par ? '' : 'solo'} ${r.done ? 'done' : ''} ${now ? 'now' : ''}" data-id="${r.id}"><span class="ck">✓</span><span class="mo"><button data-mo="start">Start</button><button data-mo="plan">Plan for</button><button data-mo="open">Open</button></span><div class="in" style="padding-left:${(r.ind - (root ? root.ind + 1 : 0)) * 20}px;translate:${swiped === r.id ? -204 : 0}px 0"><button class="bu" aria-label="Open this line"></button>${edit === r.id ? `<input value="${esc(r.t)}" aria-label="Line">` : `<span class="t">${z ? `${esc(z.name)} - <span class="n">${z.n}</span>` : esc(r.t) || '&nbsp;'}</span>`}<span class="a">${now ? `<span data-clock>${clock()}</span>` : z ? (page ? `${r.log}/${z.n}` : `${z.n}${unit}`) : ''}</span></div>${page && z && sel === r.id && !edit ? `<div class="dots">${Array.from({ length: Math.min(7, z.n) }, (_, i) => `<button data-dot="${i}" class="${i < r.log ? 'on' : ''}" aria-label="Pomodoro ${i + 1}"></button>`).join('')}</div>` : ''}</div>`; }).join('')}<button class="new" data-new>${L.length ? '' : 'Write a line'}</button>`;
+    $('#foot').innerHTML = edit ? `<div class="keys"><button data-k="out" aria-label="Outdent">⇤</button><button data-k="in" aria-label="Indent">⇥</button><button data-k="dash">- length</button><button data-k="ok">Done</button></div>` : `<div class="bar"><button data-pages>Pages</button><button data-go>${run ? 'End' : '▶ Start'}</button><button data-new aria-label="New line">+</button></div>`;
+    $('#ours').style.visibility = edit ? 'hidden' : '';
+    if (edit) { const i = $('.r input'); i.focus(); i.setSelectionRange(i.value.length, i.value.length); }
+  }
+  const before = new Map();
+  function beginEdit(r) { edit = r.id; sel = r.id; swiped = null; before.set(r.id, !!size(r)); draw(); }
+  function endEdit() { const r = edit && find(edit); edit = null; typed = 0; if (r) { if (!r.t.trim()) P[page].rows = rows().filter((x) => x !== r); else if (size(r) && !before.get(r.id)) T.tick('write'); } draw(); }
+  function start(r) { r = r || rows().find((x) => size(x) && !x.done && !kids(x).length); if (!r || !size(r)) return say('Give a line a length first.'); run = { id: r.id, end: Date.now() + size(r).n * (page ? 25 : 1) * 60000 }; swiped = null; T.tick('start'); draw(); }
+  function check(r) { const on = !r.done; r.done = on; if (on) { if (run && run.id === r.id) { run = null; say('Finished early. The rest of its time is yours.'); } T.tick('done'); } draw(); }
+  function visit() { opened = null; swiped = null; sel = null; draw(); T.leave(); if (as !== 'gestures') T.visit(page ? 'project' : T.did.size ? '' : 'day'); }
+  const sheet = (items, pick) => { $('#sheet').innerHTML = `<div class="sheet">${items.map((x, i) => `<button data-s="${i}">${x}</button>`).join('')}</div>`; $('#sheet').onclick = (e) => { const b = e.target.closest('[data-s]'); $('#sheet').innerHTML = ''; if (b) pick(+b.dataset.s); }; };
+  document.addEventListener('click', (e) => {
+    const q = (s) => e.target.closest(s); let b;
+    if ($('#sheet').firstChild && !q('#sheet') && !q('[data-mo], [data-pages]')) $('#sheet').innerHTML = '';
+    if ((b = q('[data-new]'))) { if (edit) endEdit(); const r = R('', opened ? find(opened).ind + 1 : 0), ks = opened && kids(find(opened)), at = opened ? rows().indexOf(ks[ks.length - 1] || find(opened)) + 1 : rows().length; rows().splice(at, 0, r); return beginEdit(r); }
+    if (q('[data-go]')) { if (run) { run = null; return draw(); } return start(); }
+    if (q('[data-pages]')) return sheet(P.map((p) => p.name), (i) => { page = i; visit(); });
+    if (q('[data-up]')) { opened = null; return draw(); }
+    if (q('#how')) return T.ask(as === 'gestures' ? 'gestures' : page ? 'project' : 'day');
+    if ((b = q('[data-k]')) && edit) { const r = find(edit), k = b.dataset.k; if (k === 'ok') return endEdit(); const a = rows(), i = a.indexOf(r); if (k === 'dash') { if (!size(r)) { r.t = r.t.trim() + ' - 10'; } } else if (k === 'in') { if (i && a[i - 1].ind >= r.ind) { r.ind++; if (size(r)) T.tick('split'); } } else r.ind = Math.max(0, r.ind - 1); return draw(); }
+    if ((b = q('[data-mo]'))) { const r = find(+b.closest('.r').dataset.id), k = b.dataset.mo; swiped = null; if (k === 'start') return start(r); if (k === 'open') { opened = r.id; T.tick('open'); return draw(); } draw(); return sheet(['Today', 'Tomorrow', 'Someday'], (i) => { if (!size(r)) return say('Only a step can be planned.'); if (!i && page) P[0].rows.push(R(`${size(r).name} - ${size(r).n * 30}`)); T.tick('plan'); say(`Added to ${['Today', 'Tomorrow', 'Someday'][i]}`); }); }
+    if ((b = q('[data-dot]'))) { const r = find(+b.closest('.r').dataset.id), i = +b.dataset.dot; r.log = i < r.log ? i : i + 1; if (i < r.log) T.tick('dot'); return draw(); }
+    if (Date.now() - moved < 250) return;
+    if ((b = q('.r .bu'))) { const r = find(+b.closest('.r').dataset.id); if (!r.ind && !kids(r).length) return beginEdit(r); opened = r.id; T.tick('open'); return draw(); }
+    if ((b = q('.r .in')) && !q('input')) { const r = find(+b.closest('.r').dataset.id); if (swiped) { swiped = null; return draw(); } if (edit) endEdit(); if (page && sel !== r.id && size(r)) { sel = r.id; return draw(); } return beginEdit(r); }
+  });
+  document.addEventListener('input', (e) => { typed = Date.now(); const r = edit && find(edit); if (r && e.target.matches('.r input')) r.t = e.target.value; });
+  document.addEventListener('keydown', (e) => { if (edit && e.key === 'Enter') { e.preventDefault(); endEdit(); } });
+  document.addEventListener('mousedown', (e) => { if (e.target.closest('.keys')) e.preventDefault(); });
+  // One finger (or the mouse): sideways swipes, a held number turns.
+  let g = null, moved = 0;
+  document.addEventListener('pointerdown', (e) => { const el = e.target.closest('.r'); if (!el || e.target.closest('input, [data-mo], [data-dot]')) return; const r = find(+el.dataset.id), n = e.target.closest('.n'); g = { el, r, x: e.clientX, y: e.clientY, id: e.pointerId, n0: size(r) && size(r).n }; if (n) g.hold = setTimeout(() => { if (g) { g.mode = 'dial'; n.style.scale = '1.35'; n.style.display = 'inline-block'; if (navigator.vibrate) navigator.vibrate(8); } }, 380); });
+  document.addEventListener('pointermove', (e) => {
+    if (!g || e.pointerId !== g.id) return; const dx = e.clientX - g.x, dy = e.clientY - g.y;
+    if (g.mode === 'dial') { const st = page ? 1 : 5, v = Math.max(st, g.n0 + Math.round(-dy / 18) * st); g.r.t = `${size(g.r).name} - ${v}`; const n = g.el.querySelector('.n'); if (n) n.textContent = v; moved = Date.now(); return; }
+    if (!g.mode) { if (Math.hypot(dx, dy) < 9) return; clearTimeout(g.hold); if (Math.abs(dx) < Math.abs(dy) * 1.5) { g = null; return; } g.mode = 'swipe'; g.el.classList.add('pull'); }
+    g.dx = Math.max(-220, Math.min(140, dx)); g.el.querySelector('.in').style.translate = `${g.dx}px 0`; g.el.querySelector('.mo').style.visibility = g.dx < 0 ? '' : 'hidden'; moved = Date.now();
+  });
+  const up = () => { const s = g; g = null; if (!s) return; clearTimeout(s.hold); if (s.mode === 'dial') { if (size(s.r).n !== s.n0) T.tick('turn'); moved = Date.now(); return draw(); } if (s.mode !== 'swipe') return; moved = Date.now(); swiped = null; if (s.dx > 72) return check(s.r); if (s.dx < -72) { swiped = s.r.id; T.tick('left'); } draw(); };
+  document.addEventListener('pointerup', up); document.addEventListener('pointercancel', () => { if (g) { clearTimeout(g.hold); g = null; draw(); } });
+  setInterval(() => { const c = $('[data-clock]'); if (c && run) { c.textContent = clock(); if (Date.now() > run.end) { run = null; draw(); } } }, 500);
+  draw(); if (as === 'gestures') T.visit('gestures'); else visit();
+  tryBar('Phone', `A stand-in for the web app, drawn here; a mouse works as a finger. <a href="phone.html">First day</a><a href="phone.html?as=project">In a project</a><a href="phone.html?as=gestures">New phone, old account</a>`);
+})();
+</script></body></html>

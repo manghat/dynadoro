@@ -1,6 +1,7 @@
 // Merging, live links and account sync: two simulated devices against the real server. `node --test tests/sync.test.mjs`
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { randomBytes } from 'node:crypto';
 import { createServer } from 'node:http';
 import { mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { execFileSync } from 'node:child_process';
@@ -1289,4 +1290,24 @@ test('the shared line moved while another device writes in that spot: what it wr
     const out = C.mergeAround(b, m, t, [at]), l = out.text.split('\n'); assert.equal(l[out.at[0]], 'Copy');
     assert.equal(l.slice(out.at[0], endOf(l, out.at[0]) + 1).join('\n'), L('Copy', '  Hero')); assert.equal(out.text.split('private').length, 2, out.text);
   }
+});
+for (const account of [true, false]) test(`a line edited together that grows too long ${account ? 'in an account' : 'without one'}: it says so, and goes on once it’s shorter`, async () => {
+  const { a, b, g, id } = await together(`line-long-${account}`, account), all = [a, b, g].filter(Boolean), was = a.docs.p.text;
+  const long = Array.from({ length: 1500 }, () => `    ${randomBytes(300).toString('base64')}`).join('\n');
+  await change(a, 'p', (t) => t.replace('    Pricing', `    Pricing\n${long}`)); await a.sync.sync(); assert.match(a.sync.status().error, /too (long|big) to sync/); assert.equal(g.docs[id].text, L('Copy - 30', '  Hero', '  Pricing'));
+  await change(a, 'p', () => was.replace('Hero', 'Hero 2')); await settle(...all); assert.equal(a.sync.status().error, '');
+  await change(g, id, (t) => `${t}\n  from g`); await settle(...all);
+  assert.equal(g.docs[id].text, L('Copy - 30', '  Hero 2', '  Pricing', '  from g')); assert.equal(under1(a), g.docs[id].text); if (b) assert.equal(b.docs.p.text, a.docs.p.text);
+});
+test('an account too big to open again is never sent, and says why', async () => {
+  next('too-big'); const line = 'the same few words, over and over, which pack down to nearly nothing\n', a = device({ p: page('small') }); await signIn(a); await a.sync.sync();
+  const b = device(); await signIn(b); await b.sync.enterKey(a.sync.recoveryKey()); await b.sync.sync(); assert.equal(b.docs.p.text, 'small');
+  a.docs.big = page(line.repeat(130000), 'Big'); await a.sync.sync(); assert.match(a.sync.status().error, /too big to sync/);
+  b.docs.p.text = 'still going'; await b.sync.sync(); assert.equal(b.sync.status().error, '', 'the others carry on'); assert.equal(b.docs.p.text, 'still going');
+  delete a.docs.big; await a.sync.sync(); assert.equal(a.sync.status().error, ''); assert.equal(a.docs.p.text, 'still going');
+});
+test('a shared page that grows too long says so, and goes on once it’s shorter', async () => {
+  next('too-long'); const words = Array.from({ length: 1500 }, () => randomBytes(300).toString('base64')).join('\n'), a = device({ p: page('one') }); await a.sync.share('p'); await a.sync.sync();
+  a.docs.p.text = words; await a.sync.sync(); assert.match(a.sync.status().error, /too long to sync/);
+  a.docs.p.text = 'two'; await a.sync.sync(); assert.equal(a.sync.status().error, '');
 });
