@@ -16,14 +16,14 @@ const PAGES = [
 Interview notes #deep - 45
   what surprised us, in three lines
 break (walk) - 10
-Scope the proposal - 30
+Draft the newsletter - 30
 lunch - 40
 Call the printer #quick - 20
 
 ? finish
 ? focus` },
   { kind: "project", name: "Launch the site", meta: ["due: 2027-01-15"], text: `Words
-  Interview notes - 1 !2027-01-04
+  Gather the old copy - 1 !2027-01-04
   Home page copy - 3 !2027-01-05
   Pricing page - 2 !2027-01-06
 Design
@@ -43,18 +43,20 @@ writeFileSync(stage, `<!doctype html><meta name="viewport" content="width=device
 const q = new URLSearchParams(location.search), f = document.querySelector("iframe"), wait = (ms) => new Promise((r) => setTimeout(r, ms));
 (async () => {
   while (!f.contentWindow.DynadoroTest) await wait(50);
-  const { core } = f.contentWindow.DynadoroTest;
+  const { core, status } = f.contentWindow.DynadoroTest, first = core.state.current;
+  // Not a first visit: no list of things to try, and no offer to ring. The first page keeps its id, or the app says it was deleted.
+  localStorage.removeItem("dynadoro.try"); f.contentWindow.dispatchEvent(new f.contentWindow.StorageEvent("storage", { key: "dynadoro.try" })); status({ offer: null });
   core.replace((s) => {
-    s.docs = ${JSON.stringify(PAGES)}.map((p, i) => ({ ...s.docs[0], id: "d" + i, progress: {}, took: {}, folded: {}, zoom: null, meta: [], ...p })); s.current = "d0";
+    s.docs = ${JSON.stringify(PAGES)}.map((p, i) => ({ ...s.docs[0], id: i ? "d" + i : first, progress: {}, took: {}, folded: {}, zoom: null, meta: [], ...p })); s.current = first;
     Object.assign(s.settings, { theme: q.get("theme"), guide: false, tagStarters: false, aheadView: "runway", sideHidden: q.has("rail") });
   });
-  core.dispatch({ do: "select", docId: "d0" });
-  if (q.has("run")) { core.dispatch({ do: "start", docId: "d0", line: 2 }); core.state.run.segStart -= 17 * 60e3 + 26e3; core.tick(); if (core.run()?.title !== "Interview notes") throw new Error("not running"); }
-  f.contentWindow.location.hash = q.get("go"); await wait(900); document.title = "ready";
+  core.dispatch({ do: "select", docId: first });
+  if (q.has("run")) { core.dispatch({ do: "start", docId: first, line: 2 }); core.state.run.segStart -= 17 * 60e3 + 26e3; core.tick(); if (core.run()?.title !== "Interview notes") throw new Error("not running"); }
+  f.contentWindow.location.hash = q.get("go") ?? "#/p/" + first; await wait(900); document.title = "ready";
 })().catch((e) => { document.title = "failed: " + e.message; });
 </script>`);
 
-const MONDAY = String(new Date(2027, 0, 4, 9, 40).getTime());
+const MONDAY = String(Date.UTC(2027, 0, 4, 11, 10)); // blood-browser's clock is in UTC
 async function take(name, path, size, widths) {
   const png = widths ? join(tmp, `${name}.png`) : `${out}${name}.png`;
   await run("blood-browser", ["screenshot", "--clock-ms", MONDAY, "--scale", widths ? "2" : "1", "--viewport", size, "--wait-function", path.startsWith("/app/") ? "/^(ready|failed)/.test(document.title)" : "!!document.querySelector('.sq')", ...(path === "/" ? ["--dark"] : []), "-o", png, site.url + path]);
@@ -64,8 +66,8 @@ try {
   for (const theme of ["dark", "light"]) {
     const at = (q) => `/app/_shots.html?theme=${theme}&${q}`;
     await take(`runway-${theme}`, at("rail&go=%23/ahead"), "1280x600", [[`runway-${theme}`, 2560]]);
-    await take(`desk-${theme}`, at("run&go=%23/p/d0"), "1280x800", [[`desk-${theme}`, 2560]]);
-    await take(`run-${theme}`, at("run&go=%23/p/d0"), "390x780", [[`run-${theme}`, 780]]);
+    await take(`desk-${theme}`, at("run"), "1280x800", [[`desk-${theme}`, 2560]]);
+    await take(`run-${theme}`, at("run"), "390x780", [[`run-${theme}`, 780]]);
   }
   await take("card", "/", "1200x630");
 } finally { site.stop(); rmSync(tmp, { recursive: true }); rmSync(stage, { force: true }); }
