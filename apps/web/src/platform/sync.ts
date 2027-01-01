@@ -112,6 +112,7 @@ export function createSyncControl(o: SyncParts): SyncControl {
       return d.id;
     },
     branch: (id, line) => { const d = core.doc(id); return d && core.branchPage(d, line); },
+    title: (kind, text) => core.branchPage({ kind: kind === "project" ? "project" : "plan", text }, 0)?.name ?? "",
     // A page whose timer runs isn't untouched, even with every word as it was.
     untouched: (id) => { const d = core.doc(id); return !!d && core.state.run?.docId !== id && !Object.keys(d.progress || {}).length && o.isSample(d); },
     // Mid-composition or mid-drag, nothing is changed underneath you. Nor once another tab has taken over.
@@ -128,7 +129,7 @@ export function createSyncControl(o: SyncParts): SyncControl {
   const look = (): SyncView => {
     const account = client.account(), st = client.status();
     let waiting = false; try { waiting = !!(JSON.parse(keeper.sync.state ?? "{}") as Json).verifier; } catch { /* not signed in */ }
-    return { available, account: account && { ...account }, locked: !!account && !account.key, busy: running, at: st.at, error: trouble || st.error, server: client.server(), links: core.state.docs.flatMap(({ id }) => [...(client.linked(id) ? [id] : []), ...(client.viewOf(id) ? [`${id} view`] : []), ...client.linesOf(id).map((n) => `${id} ${n}`)]), waiting };
+    return { available, account: account && { ...account }, locked: !!account && !account.key, busy: running, at: st.at, error: trouble || st.error, server: client.server(), links: core.state.docs.flatMap(({ id }) => [...(client.linked(id) ? [id] : []), ...(client.viewOf(id) ? [`${id} view`] : []), ...client.linesOf(id).map((n) => `${id} ${n}`), ...client.together(id).map((n) => `${id} ${n} together`)]), waiting };
   };
   const view = live<SyncView>(look());
   const show = () => { const v = look(); if (!Merge.same(v, view.get())) view.set(v); };
@@ -151,7 +152,7 @@ export function createSyncControl(o: SyncParts): SyncControl {
       finally { running = false; checkedAt = Date.now(); show(); }
     });
   }
-  const linkedHere = () => !document.hidden && !!client.linked(core.state.current);
+  const linkedHere = () => !document.hidden && (!!client.linked(core.state.current) || client.together(core.state.current).length > 0);
   const soon = () => {
     if (!tabs.leading() || !client.active()) return;
     const now = Date.now(); unsentAt ||= now; clearTimeout(timer);

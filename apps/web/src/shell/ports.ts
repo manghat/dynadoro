@@ -102,8 +102,10 @@ export interface Platform {
   /** Share → "Send a copy" and "Edit together". They do the clipboard and say what happened. */
   sendCopy(docId: string, line?: number | null): Promise<void>;
   live: {
-    available: boolean; shared(docId: string): boolean; share(docId: string): Promise<void>; stop(docId: string): Promise<void>;
-    /** View-only links, to the page (`line` null) or to one line and what's under it. `lines`: the page's lines that have one. */
+    available: boolean;
+    /** Editable links, to the page or to one line (`line`) and what's under it. */
+    shared(docId: string, line?: number | null): boolean; share(docId: string, line?: number | null): Promise<void>; stop(docId: string, line?: number | null, link?: string | null): Promise<void>;
+    /** View-only links, to the page (`line` null) or to one line and what's under it. `lines`: the page's lines with a link of either kind. */
     viewed(docId: string, line: number | null): boolean; lines(docId: string): number[];
     shareView(docId: string, line: number | null): Promise<void>; stopView(docId: string, line: number | null, link?: string | null): Promise<void>;
   };

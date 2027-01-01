@@ -6552,7 +6552,7 @@ Marketing and planning - 3
     viewLink: () => { closeShareMenu(); viewLink(curDoc()); },
     stopView: () => { closeShareMenu(); const d = curDoc(); stopView(Sync.viewOf(d.id, openedLine(d))); },
     sharedLine: (b) => { closeShareMenu(); const d = curDoc(), l = parseLines(d.text, d.kind)[+b.dataset.line]; if (l && l.type !== 'blank') setZoom(d, l.key); },
-    stopShare: () => { closeShareMenu(); stopShare(curDoc().id); },
+    stopShare: () => { closeShareMenu(); const d = curDoc(), line = openedLine(d); stopShare(d.id, line == null ? null : Sync.lineOf(d.id, line)); },
     stop: (b) => arm(b, 'End it?', () => cmd('stop')),
     toggle: () => window.Tempo.command('toggle'),
     skip: () => cmd('skip'),
@@ -6804,6 +6804,7 @@ Marketing and planning - 3
     },
     addPage(p) { const d = blankDoc(p.kind, p.name, p.text); S.docs.push(d); commit(); return d.id; },
     branch: (id, line) => { const d = docById(id); return d ? branchPage(d, line) : null; },
+    title: (kind, text) => { const p = branchPage({ kind, text }, 0); return p ? p.name : ''; },
     // A sample nobody touched stays behind when this device joins an account.
     untouched: (id) => { const d = docById(id); return !!d && !Object.keys(d.progress || {}).length && ((d.name === 'Today' && d.text === SAMPLE_PLAN) || (d.name === 'Launch' && d.text === SAMPLE_PROJECT)); },
     // Mid-composition or mid-drag, or with the pages folder unreadable, nothing is changed underneath you.
@@ -6826,7 +6827,7 @@ Marketing and planning - 3
   // Something arrived from elsewhere in the last `ms`. (Typing here is no reason to look: a send is refused if
   // anyone else wrote, and that's when we find out.)
   const heard = (ms) => Date.now() - theirsAt < ms;
-  const writingTogether = () => { const d = curDoc(); return !document.hidden && !!d && !!Sync.linked(d.id); };
+  const writingTogether = () => { const d = curDoc(); return !document.hidden && !!d && (!!Sync.linked(d.id) || Sync.together(d.id).length > 0); };
   function syncEvery() {
     const r = S.run, running = !!r && r.phase === 'running';
     if (!document.hidden && heard(2e4)) return 2e3; // someone is at it right now
@@ -6864,17 +6865,19 @@ Marketing and planning - 3
   // One Share button: the same page for both of you, one to look at, or a copy that goes its own way. With a line open
   // it's about that line and what's under it, and says so.
   const shareOpen = () => { const m = $('#shareMenu'); return !!m && !m.hidden; };
+  const editable = (d, line) => !!(line == null ? Sync.linked(d.id) : Sync.lineOf(d.id, line));
+  const sharedLines = (d) => [...new Set([...Sync.together(d.id), ...Sync.linesOf(d.id)])].sort((a, b) => a - b);
   function renderShareMenu() {
     const m = $('#shareMenu'), d = curDoc(); if (!m || !d) return;
-    const line = openedLine(d), on = line == null && !!Sync.linked(d.id), viewed = !!Sync.viewOf(d.id, line), L = parseLines(d.text, d.kind);
+    const line = openedLine(d), on = editable(d, line), viewed = !!Sync.viewOf(d.id, line), L = parseLines(d.text, d.kind);
     const item = (act, name, sub, more = '') => `<button type="button" class="vm-item vm-link" role="menuitem" data-act="${act}"${more}><span class="vm-text"><span class="vm-name">${name}</span><span class="vm-sub">${sub}</span></span></button>`;
     const html = `<p class="vm-what">${line == null ? 'Sharing the whole page' : `Sharing <b>${esc(branchPage(d, line).name)}</b> and what’s under it, not the rest of the page`}</p>`
-      + (on ? item('liveLink', 'Copy live link', 'This page is shared. Changes go both ways') + item('stopShare', 'Stop sharing', 'The live link stops updating')
-      : syncAvailable && line == null ? item('liveLink', 'Edit together', 'A live link. Changes go both ways') : '')
+      + (on ? item('liveLink', 'Copy live link', `${line == null ? 'This page' : 'This line'} is shared. Changes go both ways`) + item('stopShare', 'Stop sharing', 'The live link stops updating')
+      : syncAvailable ? item('liveLink', 'Edit together', 'A live link. Changes go both ways') : '')
       + (viewed || syncAvailable ? item('viewLink', viewed ? 'Copy view-only link' : 'View only', 'They see your changes, and can’t edit') : '')
       + (viewed ? item('stopView', 'End view-only link', 'It stops opening') : '')
       + item('copyLink', 'Send a copy', 'They get their own. Later edits stay apart')
-      + (line == null ? Sync.linesOf(d.id).filter((n) => L[n]).map((n) => item('sharedLine', `“${esc(L[n].title)}” is shared too`, 'View only. Open it to copy or end its link', ` data-line="${n}"`)).join('') : '');
+      + (line == null ? sharedLines(d).filter((n) => L[n]).map((n) => item('sharedLine', `“${esc(L[n].title)}” is shared too`, `${Sync.lineOf(d.id, n) ? 'Edited together' : 'View only'}. Open it to copy or end its link`, ` data-line="${n}"`)).join('') : '');
     if (m._html !== html) { m._html = html; m.innerHTML = html; }
   }
   function openShareMenu() {
@@ -6887,21 +6890,23 @@ Marketing and planning - 3
     $('#shareMenu').hidden = true; $('#shareBtn').setAttribute('aria-expanded', 'false');
     if (refocus) $('#shareBtn').focus({ preventScroll: true });
   }
-  const stopShare = (id) => Sync.stop(id).then(() => sayNote('No longer shared.'), () => sayNote('Couldn’t reach the server, so it’s still shared.'));
+  const stopShare = (id, r) => (r ? Sync.stopLine(r) : Sync.stop(id)).then(() => sayNote('No longer shared.'), () => sayNote('Couldn’t reach the server, so it’s still shared.'));
 
   async function liveLink(d) {
     if (!d) return;
     if (!d.text.trim()) return sayNote('There’s nothing on this page to share yet.');
+    const line = openedLine(d);
     try {
-      const link = Sync.share(d.id);
+      const link = line == null ? Sync.share(d.id) : Sync.shareLine(d.id, line);
       if (isNative) native({ type: 'copy', text: await link });
       else {
         // As in copyLink: Safari needs the clipboard write to start with the click.
         try { await navigator.clipboard.write([new ClipboardItem({ 'text/plain': link.then((t) => new Blob([t], { type: 'text/plain' })) })]); }
         catch (e) { copyText(await link); }
       }
-      sayNote('Live link copied. Anyone with it can edit this page.', 'Stop sharing', () => stopShare(d.id), 9000);
-    } catch (e) { sayNote('Couldn’t reach the sync server.', null, null, 6000); }
+      const r = line == null ? null : DynaSync.readLink((await link).split('#p=')[1]).r;
+      sayNote(`Live link copied. Anyone with it can edit ${line == null ? 'this page' : 'this line and what’s under it'}.`, 'Stop sharing', () => stopShare(d.id, r), 9000);
+    } catch (e) { sayNote(e.status === 413 ? 'That’s too long to share.' : 'Couldn’t reach the sync server.', null, null, 6000); }
   }
   // A view-only link to the page, or to the line you've opened.
   const stopView = (r) => (r ? Sync.stopView(r).then(() => sayNote('That view-only link has ended.'), () => sayNote('Couldn’t reach the server, so the link still works.')) : null);
@@ -7010,7 +7015,7 @@ Marketing and planning - 3
 
   function renderShareBtn() {
     const share = $('#shareBtn'), d = curDoc(); if (!share || !d) return;
-    const line = openedLine(d), on = line == null && !!Sync.linked(d.id), viewed = !!Sync.viewOf(d.id, line) || (line == null && Sync.linesOf(d.id).length > 0);
+    const line = openedLine(d), on = editable(d, line) || (line == null && Sync.together(d.id).length > 0), viewed = !!Sync.viewOf(d.id, line) || (line == null && Sync.linesOf(d.id).length > 0);
     share.classList.toggle('on', on || viewed); share.title = on ? 'Shared: changes go both ways' : viewed ? 'Shared, view only' : line == null ? 'Share this page' : 'Share this line';
     if (shareOpen()) renderShareMenu();
   }

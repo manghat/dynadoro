@@ -19,7 +19,7 @@ export function PageMenus({ doc }: { doc: Doc }) {
 }
 export function ShareMenu({ doc }: { doc: Doc }) {
   useStatus(); // a link was made or ended
-  const { core, platform: { live } } = useShell(), share = useMenu("share"), line = openLine(core, doc), on = line == null && live.shared(doc.id), viewed = live.viewed(doc.id, line) || (line == null && !!live.lines(doc.id).length);
+  const { core, platform: { live } } = useShell(), share = useMenu("share"), line = openLine(core, doc), on = live.shared(doc.id, line) || (line == null && live.lines(doc.id).some((n) => live.shared(doc.id, n))), viewed = live.viewed(doc.id, line) || (line == null && !!live.lines(doc.id).length);
   return <Menu label="Share" {...share} trigger={<IconButton label={on ? "Shared: changes go both ways" : viewed ? "Shared, view only" : line == null ? "Share this page" : "Share this line"} className={on || viewed ? "text-focus-ink" : ""}><Share size={17} strokeWidth={1.8} /></IconButton>}><ShareItems doc={doc} item={MenuItem} /></Menu>;
 }
 export function ViewMenu() {

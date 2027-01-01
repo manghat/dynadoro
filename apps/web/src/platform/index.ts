@@ -240,16 +240,20 @@ export async function createPlatform(): Promise<Platform & { inside: Inside; sto
     },
     live: {
       get available() { return sync.view.get().available; },
-      shared: (docId) => !!sync.client.linked(docId),
-      async share(docId) {
+      shared: (docId, line = null) => !!(line == null ? sync.client.linked(docId) : sync.client.lineOf(docId, line)),
+      async share(docId, line = null) {
         const d = core.doc(docId); if (!d) return;
         if (!d.text.trim()) return say("There’s nothing on this page to share yet.");
-        const link = sync.act((c) => c.share(docId));
-        try { await copyText(link); } catch { return say(await link.then(() => "Your browser didn’t allow copying. Try again.", () => "Couldn’t reach the sync server."), undefined, 6000); }
+        const link = sync.act((c) => (line == null ? c.share(docId) : c.shareLine(docId, line)));
+        try { await copyText(link); } catch { return say(await link.then(() => "Your browser didn’t allow copying. Try again.", (e: { status?: number }) => (e.status === 413 ? "That’s too long to share." : "Couldn’t reach the sync server.")), undefined, 6000); }
+        if (line != null) {
+          const r = sync.client.lineOf(docId, line);
+          return say("Live link copied. Anyone with it can edit this line and what’s under it.", { label: "Stop sharing", run: () => void this.stop(docId, line, r) }, 9000, docId, `Live link to “${core.branchPage(d, line)?.name ?? "that line"}” copied.`);
+        }
         say("Live link copied. Anyone with it can edit this page.", { label: "Stop sharing", run: () => void this.stop(docId) }, 9000, docId, `Live link to ${d.name ? `“${d.name}”` : "your untitled page"} copied. Anyone with it can edit that page.`);
       },
       viewed: (docId, line) => !!sync.client.viewOf(docId, line),
-      lines: (docId) => sync.client.linesOf(docId).filter((n) => n >= 0),
+      lines: (docId) => [...new Set([...sync.client.together(docId), ...sync.client.linesOf(docId)])].filter((n) => n >= 0).sort((a, b) => a - b),
       async shareView(docId, line) {
         const d = core.doc(docId); if (!d) return;
         if (!d.text.trim()) return say("There’s nothing on this page to share yet.");
@@ -260,7 +264,7 @@ export async function createPlatform(): Promise<Platform & { inside: Inside; sto
         say(`View-only link copied. Anyone with it can see ${what}.`, stop, 9000, docId, `View-only link to ${line == null ? (d.name ? `“${d.name}”` : "your untitled page") : `“${core.branchPage(d, line)?.name ?? "that line"}”`} copied.`);
       },
       stopView: (docId, line, link) => sync.act(async (c) => { const r = link ?? c.viewOf(docId, line); if (r) await c.stopView(r); }).then(() => say("That view-only link has ended."), () => say("Couldn’t reach the server, so the link still works.")),
-      stop: (docId) => sync.act((c) => c.stop(docId)).then(() => say("No longer shared."), () => say("Couldn’t reach the server, so it’s still shared.")),
+      stop: (docId, line = null, link) => sync.act(async (c) => { const r = link ?? (line == null ? null : c.lineOf(docId, line)); if (r) await c.stopLine(r); else if (line == null) await c.stop(docId); }).then(() => say("No longer shared."), () => say("Couldn’t reach the server, so it’s still shared.")),
     },
     look: (code, version) => Sync.look((u, i) => fetch(u, { ...i, signal: AbortSignal.timeout(25_000) }), code, version),
     openLink, SyncSettings: syncRows.Rows, DeviceSettings: deviceRows.Rows, inside,

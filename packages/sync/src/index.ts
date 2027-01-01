@@ -17,7 +17,7 @@ export interface MergeApi {
 export interface SyncHost {
   pages(): Record<string, Json>; order(): string[]; extras(): { settings: Json; wins: Json; pomoStreak: number; run: unknown };
   apply(vault: Json, mine: Json): void; page(id: string): Json | null; applyPage(id: string, page: Json): void; addPage(page: Json): string;
-  branch(id: string, line: number): Json | null; untouched(id: string): boolean; busy(): boolean; backup(): void; changed(): void; note(text: string): void;
+  branch(id: string, line: number): Json | null; title(kind: string, line: string): string; untouched(id: string): boolean; busy(): boolean; backup(): void; changed(): void; note(text: string): void;
 }
 export interface SyncAccount { server: string; id: string; token: string; email: string; key: string | null; isNew: boolean }
 export interface SyncClient {
@@ -26,6 +26,8 @@ export interface SyncClient {
   signOut(): Promise<void>; deleteAccount(): Promise<void>; savedKey(): void; touchedRun(): void; quiet(): boolean;
   /** View-only links. `line`: one line of the page, or null for all of it. */
   shareView(id: string, line?: number | null): Promise<string>; stopView(link: string): Promise<void>; viewOf(id: string, line?: number | null): string | null;
+  /** One line edited together: its link, the link's id, and where this page's are. */
+  shareLine(id: string, line: number): Promise<string>; stopLine(link: string): Promise<void>; lineOf(id: string, line: number): string | null; together(id: string): number[];
   linesOf(id: string): number[]; follow(here?: boolean): void;
   linked(id: string): { s: string; r: string; k: string; o?: string } | null; active(): boolean; account(): SyncAccount | null;
   recoveryKey(): string; server(): string; setServer(s: string): boolean; status(): { at: number; error: string }; reload(): void;

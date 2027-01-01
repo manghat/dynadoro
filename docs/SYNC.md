@@ -124,7 +124,7 @@ The account says, in the same write as the page's text, which version of the roo
 1. **In:** a device reads the room, merges what's new into the line *in the account's copy of the page*, and writes both back. The words show on its own screen only once the account has taken them.
 2. **Out:** the page's words go to the account first, with the name of the write about to be made to the room and its words (`out`). Only then are they sent to the room. If the answer is lost, or that device goes away, any other finds the name in what the room has (`past`) and knows those words are the owner's own.
 
-If the room has lost count of the names (40 writes later, or someone on 2.9.2 or earlier wrote), the version nearest to what the room says now is taken as the starting point.
+If the room doesn't name either (40 writes later, or someone on 2.9.2 or earlier wrote), the version nearest to what the room says now is taken as the starting point, and the older if that's a tie: a deleted line may come back, but none goes missing.
 
 A device on 2.9.4 is one more writer to the account. It passes the entry on with the settings, as it does for view-only links.
 
@@ -137,7 +137,7 @@ It merges the room into its own page and sends from there, as for a whole page, 
 - **Signing out** leaves the account's lines to the other devices. A line this device keeps stays with it.
 
 ### What's stored
-Entry: `{ d: page, s, r, k, o: secret that ends it, t, i: the line's words and place, h: hash of the page's text when placed, v: room version, b: the line's words at v, nm: the room's name for it, n: name of the write that made v, e: blank lines round it, out, by }`. In the account it's among the settings as `line.<id>`, for the same reason as `link.<id>`, and `0` once ended. A device also keeps, for itself, where each line is in its page and in the account's copy. Nothing in the app's own state changes, so there's no migration.
+Entry: `{ d: page, s, r, k, o: secret that ends it, t, i: the line's words and place, h: hash of the page's text when placed, v: room version, b: the line's words at v, n: name of the write that made v, nt: the title last sent, out, by }`. In the account it's among the settings as `line.<id>`, for the same reason as `link.<id>`, and `0` once ended. A device also keeps, for itself, where each line is in its page and in the account's copy. Nothing in the app's own state changes, so there's no migration.
 
 The room has `{ kind, name, text, past }`, as any live link has: made from the line and what's under it alone, by one function (`cutLine` in `web/sync/client.js`).
 
@@ -150,7 +150,7 @@ What comes from the room is put in order before it goes on the page (`inside`):
 - Blank lines at the edges stay in the room. They're someone about to type, and aren't put on the page or taken away.
 - Everything deleted: what's under the line goes, the line itself stays. What they write next replaces its words.
 
-Their page's name follows the line's title when that changes. Renaming their page doesn't rename the line.
+Their page's name follows the line's title, with the next words sent. Renaming their page doesn't rename the line.
 
 ### Case by case
 | | |
@@ -159,7 +159,7 @@ Their page's name follows the line's title when that changes. Renaming their pag
 | Indented or moved within the page, by the owner | The link follows. Edits made inside it meanwhile go with it: the line is merged apart from the rest of the page, which has only a marker where it goes. A 2.9.4 device merges the page whole, so there "moving a line while another edits it can leave both copies" still holds |
 | Indented by the other person | No change on the page; it moves back on theirs |
 | Moved to another page, or deleted, by the owner | Nothing more goes either way. Back within a minute (ten, if it went on another device), by undo or paste, and it carries on, with what the other person wrote meanwhile. After that the link ends; they keep their copy |
-| Deleted by the other person | The line stays, what's under it goes |
+| Deleted by the other person | The line stays, what's under it goes. If they delete only its title, the next line takes its place |
 | Sublines, folds, code | Sublines and code are text and go along. Folds and logged pomodoros aren't sent |
 | A shared line inside a shared line | Two rooms, one keeper. Each is merged in turn |
 | A shared line on a shared page | One device keeps the line, as above |
@@ -168,7 +168,14 @@ Their page's name follows the line's title when that changes. Renaming their pag
 | Ending it | The room is deleted and the entry becomes `0`. Both sides keep what they have. The page was already whole in the account, so there's nothing to put back |
 | The page deleted | The link ends |
 
-When it isn't certain which line is the shared one, nothing is sent or taken in (see "Following the line").
+When it isn't certain which line is the shared one, nothing is sent or taken in (see "Following the line"). That includes a page both sides changed where the line can't be found on one of them: merging it whole could have put a line from the rest of the page in under it.
+
+### Known limits
+- A line one person deletes while two others each change it differently can come back as both. Links to a whole page do the same (1 in 150 runs of the random test).
+- A Mac on 2.9.4 that writes in a line while another device moves it merges the page whole: the new line can land where the shared one was, or an edited line be there twice.
+- On a page that's shared whole too, only one of the owner's devices keeps the line. If that device is gone for good, end the link and make a new one.
+
+Tests: "edited together" in `tests/sync.test.mjs` (random edits, and case by case; `RUNS`, `SEED` and `TRACE=1` help with a failure) and `apps/web/e2e/edit-together.spec.ts`.
 
 ### What it costs
 An idle check asks once for the account and once per shared line, as for any live link. An edit is one write to the account and one to the room, and the account notes the room's new version at the next check, or with the next edit.
@@ -234,7 +241,7 @@ The 45s rule lets a pause made on another device arrive before this one rings. W
 - Site copy that says "No account, no network" changes to say both are optional.
 
 ## State of the build (Dec 2026)
-Built: merge (`web/sync/merge.js`), client and encryption (`web/sync/client.js`), server (`server/`), offline web app (`web/sw.js`), live links, view-only links, Google sign-in, sync of pages, settings, timer and wins, quiet on devices you aren't using, a privacy page. Tests: `node --test tests/sync.test.mjs` (files), and with `STORE=redis` in front (the Vercel function on Redis).
+Built: merge (`web/sync/merge.js`), client and encryption (`web/sync/client.js`), server (`server/`), offline web app (`web/sw.js`), live links, view-only links, editing one line together, Google sign-in, sync of pages, settings, timer and wins, quiet on devices you aren't using, a privacy page. Tests: `node --test tests/sync.test.mjs` (files), and with `STORE=redis` in front (the Vercel function on Redis).
 
 Hosting is on Vercel (owner, Dec 2026): `api/index.mjs` with Upstash Redis (`server/redis.mjs`), at `https://www.dynadoro.app`.
 
