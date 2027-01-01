@@ -54,7 +54,7 @@ Before Dates, `03835a5` passed 250 of 250 with each of 2.9.4, 2.10 and 2.11.
 
 ## Known limits
 - **With a 2.11 Mac, rarely, the two sides can differ** (1 of the last 500 runs; earlier also one line back three times and one pause that didn't end). 2.11 doesn't know dates and doubles a line that moved and got one. Updating that Mac is the way out. 2.12 doesn't do it, and the normal suite now uses 2.12 instead of 2.11.
-- **One unexplained failure, before the merges:** 1 run of 250 with someone else editing the whole page. One of the owner's lines ended up beside the bullet and missing from the other person's copy. The owner kept it and nothing private got out. 500 new runs passed.
+- **Rarely, a line added under the shared one ends up beside it** (1 run of 250 here, 1 of 160 in the lead's check, traced from seed 2174224). It takes someone with the whole page moving the shared line while the owner's device adds to it. The owner keeps the line, the other person doesn't see it, and nothing private gets out (docs/SYNC.md, Known limits).
 - **A deleted line can come back,** rarely twice, when it was deleted on one device and changed on another. The test allows it.
 - **Already on main, not from this work:** lines with nearly identical names, moved on two devices at once, can double or go missing when a page merges. 2,290 of 20,000 deliberately extreme cases; none of 20,000 with distinct names. Measured before Dates.
 - **`push.test.ts` can fail on a busy Mac.** It gives the app a fixed 120 or 450 ms to send. Same code and test as main.

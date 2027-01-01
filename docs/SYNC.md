@@ -185,6 +185,7 @@ With an older Mac in regular use on that page, this pauses often. Updating it is
 ### Known limits
 - Versions up to 2.10 can double a line by themselves when they merge a page, shared or not (fixed in 2.11). The line is paused by then, so the owner sees it before the other person does.
 - On a page that's shared whole too, a line of it you deleted while someone there changed it can come back beside the shared line, where the other person doesn't see it.
+- On a page that's shared whole too, if someone there moves the shared line while one of your devices adds a line under it, the new one can stay where the shared line was. It's on your page, beside the shared line, and the other person doesn't see it. Nothing pauses, because what's under the shared line didn't change. The other way round, a private line landing under it, always changes `c`, so that does pause.
 - On a page that's shared whole too, only one of the owner's devices keeps the line. If that device is gone for good, end the link and make a new one.
 
 - A shared line too long for its room (400,000 characters once packed) says so and isn't sent until it's shorter. The page still syncs between your own devices.
