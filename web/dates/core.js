@@ -104,11 +104,15 @@
   // What a date on a line says. `dates` as the parser reads them.
   const label = (k, x, T) => (k === 'by' ? `by ${dayName(day(x.by), T)}` : k === 'when' ? `${!x.done && day(x.when) < T ? 'since ' : x.done && x.every && day(x.when) > T ? 'again ' : ''}${dayName(day(x.when), T)}` : k === 'time' ? ampm(x.time) : `every ${x.every}`);
 
+  // Sums read better whole; small ones keep their half.
+  const about = (n) => P(n < 3 ? n : Math.round(n));
+
   // host: { today(), pomo(), settings(), pages(): [{ doc, lines(): parsed lines }], planned(): Map('id\0key' → { plan, line, i }), todayPlan(),
   //         linked(plan, line): { doc, line } | null, due(doc), cutDates, readDates, writeDates, withDue(meta, iso) }
   function make(host) {
     let T = 0, IX = new Map(), PAGES = [], MEMO = null, plan = null, lastKey = null, MAPPED = new Map();
     const cache = new Map(), ids = new Map(), rid = (k) => { let v = ids.get(k); if (!v) ids.set(k, (v = `d${ids.size}`)); return v; };
+    const aside = (doc) => !!(host.aside && host.aside(doc)); // in a folder set aside: its dates show, but it asks for no room
     const memo = () => (MEMO && MEMO.plan === plan ? MEMO : (MEMO = { plan, items: null, on: null, load: new Map(), by: new Map(), own: null, fits: new Map() }));
     const room = () => { const s = host.settings(); return { per: +s.dayRoom >= 0 && s.dayRoom != null ? +s.dayRoom : 5, off: Array.isArray(s.daysOff) ? s.daysOff : [0, 6], on: s.roomOn && typeof s.roomOn === 'object' ? s.roomOn : {} }; };
 
@@ -135,15 +139,15 @@
     // Reads the pages again if anything changed. Cheap when nothing did: only changed pages are gone through.
     function index() {
       const t = host.today(), list = host.pages(), planned = host.planned(), tp = host.todayPlan(), r = room();
-      const key = [t, host.pomo(), tp && tp.id, JSON.stringify(r), plan, ...list.flatMap(({ doc }) => [doc.id, doc.name, doc.text, doc.kind, JSON.stringify(doc.progress || {}), (doc.meta || []).join('\n')])];
+      const key = [t, host.pomo(), tp && tp.id, JSON.stringify(r), plan, ...list.flatMap(({ doc }) => [doc.id, doc.name, doc.text, doc.kind, JSON.stringify(doc.progress || {}), (doc.meta || []).join('\n'), aside(doc)])];
       if (lastKey && key.length === lastKey.length && key.every((v, i) => v === lastKey[i])) return;
       lastKey = key; T = t; IX = new Map(); MEMO = null; PAGES = []; MAPPED = new Map();
       for (const { doc, lines } of list) {
-        const today = !!tp && doc.id === tp.id, nodes = tree(doc, lines), page = { doc, today, nodes, root: null }; PAGES.push(page);
+        const today = !!tp && doc.id === tp.id, nodes = tree(doc, lines), page = { doc, today, nodes, root: null, aside: aside(doc) }; PAGES.push(page);
         for (const x of nodes) {
-          x.page = page; x.onToday = null; x.link = null; IX.set(x.id, x); MAPPED.set(`${doc.id}:${x.line}`, x);
+          x.page = page; x.onToday = null; x.link = null; x.lent = null; IX.set(x.id, x); MAPPED.set(`${doc.id}:${x.line}`, x);
           if (doc.kind === 'plan') x.link = x.step && doc.text.includes('[[') ? host.linked(doc, lines()[x.line]) : null;
-          else if (x.step) { const p = planned.get(`${doc.id}\u0000${x.key}`); if (p && p.i === 0) x.onToday = (p.line.count != null ? p.line.count : (p.line.mins || 0) / host.pomo()); }
+          else if (x.step) { const p = planned.get(`${doc.id}\u0000${x.key}`); const w = p && p.line.dates && p.line.dates.when ? day(p.line.dates.when) : null; if (w > T) x.lent = w; /* its line on the list says a later day */ else if (p && p.i === 0) x.onToday = (p.line.count != null ? p.line.count : (p.line.mins || 0) / host.pomo()); }
         }
         // A project can be due as a whole: it stands for every top line without a deadline of its own.
         if (doc.kind === 'project') {
@@ -159,14 +163,14 @@
     const leaves = (x) => (branch(x) ? x.kids.flatMap(leaves) : [x]);
     const isDone = (x) => x.done || (!!x.parent && isDone(x.parent));
     // A line on a day plan is the plan's own business unless it says another day.
-    const isItem = (x) => !x.whole && !x.rest && !x.link && !branch(x) && (x.doc.kind === 'project' ? x.step || x.when != null : x.when != null && !(x.page.today && x.when <= T));
+    const isItem = (x) => !x.whole && !x.page.aside && !x.rest && !x.link && !branch(x) && (x.doc.kind === 'project' ? x.step || x.when != null : x.when != null && !(x.page.today && x.when <= T));
     const left = (x) => (branch(x) ? leaves(x).reduce((a, l) => a + left(l), 0) : isDone(x) || x.rest ? 0 : Math.max(0, x.size - x.logged));
     // A parent written bigger than its steps add up to: work nobody has written down yet.
     const spare = (x) => (isDone(x) ? 0 : x.kids.reduce((a, k) => a + (branch(k) ? spare(k) : 0), 0) + (x.budget ? Math.max(0, x.budget - x.kids.reduce((a, k) => a + Math.max(k.budget || 0, k.whole ? 0 : branch(k) ? leaves(k).reduce((s, l) => s + l.size, 0) : k.size), 0)) : 0));
     const items = () => { const m = memo(); return m.items || (m.items = [...IX.values()].filter((x) => isItem(x) && !isDone(x))); };
 
     // ─── When and by. A parent's day is its steps' until they have one; the nearest deadline above a step is its own. ───
-    const own = (x) => (x.when != null ? x.when : x.parent ? own(x.parent) : null);
+    const own = (x) => (x.when != null ? x.when : x.lent != null ? x.lent : x.parent ? own(x.parent) : null);
     const whenOf = (x) => (plan && plan.map.has(x.id) ? plan.map.get(x.id) : x.onToday != null ? T : own(x));
     const byOf = (x) => Math.min(x.by != null ? x.by : Infinity, x.whole ? Infinity : x.parent ? byOf(x.parent) : x.page.root && x.page.root.by != null && x.by == null ? x.page.root.by : Infinity);
 
@@ -263,7 +267,7 @@
       if (x.by < T) return { tone: 'warn', text: `was due ${dayName(x.by, T)}`, lay: false };
       if (f.late.length) return { tone: 'warn', text: `${f.late.length} after the deadline`, lay };
       if (!f.need) return f.undated ? { tone: '', text: `${f.undated} without a day`, lay: false } : { tone: 'ok', text: 'every step has a day', lay: false };
-      if (f.spare < -EPS) return { tone: 'warn', text: `${P(-f.spare)} too much by ${dayName(f.by, T)}`, lay };
+      if (f.spare < -EPS) return { tone: 'warn', text: `${about(-f.spare)} too much by ${dayName(f.by, T)}`, lay };
       if (f.start <= T + 1) return { tone: 'warn', text: `start ${dayName(f.start, T)} to make it`, lay };
       return { tone: '', text: `${many(free0, 'day')} of slack`, lay };
     }
@@ -288,17 +292,17 @@
         let b = null; for (let y = at(doc.id, line); y && !b; y = y.parent) if (y.by != null) b = y;
         b = b || pg.nodes.find((y) => y.by != null && !isDone(y)) || (pg.root && pg.root.by != null ? pg.root : null);
         if (!b) return 'give a line a !by date first';
-        const f = fits(b); return !f.left ? 'nothing left to fit' : !f.need ? 'yes, every step has a day' : f.spare < -EPS ? `no, ${P(-f.spare)} too much by ${dayName(f.by, T)}` : `yes, ${P(f.spare)} to spare by ${dayName(f.by, T)}`;
+        const f = fits(b); return !f.left ? 'nothing left to fit' : !f.need ? 'yes, every step has a day' : f.spare < -EPS ? `no, ${about(-f.spare)} too much by ${dayName(f.by, T)}` : `yes, ${about(f.spare)} to spare by ${dayName(f.by, T)}`;
       }
-      if (/^(this )?week$/.test(q)) { const ds = days(T, T + 6); return `${P(ds.reduce((a, d) => a + load(d), 0))} planned, room for ${P(ds.reduce((a, d) => a + free(d), 0))} more`; }
-      const r = q.length > 2 ? readDate(q, T, host.dayFirst ? host.dayFirst() : true) : null; if (!r || r.d == null || r.every || r.timeOnly || r.soon || r.kind !== 'when') return null;
+      if (/^(this )?week$/.test(q)) { const ds = days(T, T + 6); return `${about(ds.reduce((a, d) => a + load(d), 0))} planned, room for ${about(ds.reduce((a, d) => a + free(d), 0))} more`; }
+      const r = q.length > 2 && q !== 'next' ? readDate(q, T, host.dayFirst ? host.dayFirst() : true) : null; if (!r || r.d == null || r.every || r.timeOnly || r.soon || r.kind !== 'when') return null;
       return `${P(load(r.d))} on ${dayName(r.d, T)}, ${over(r.d) ? `${P(load(r.d) - cap(r.d))} over` : cap(r.d) ? `room for ${P(free(r.d))}` : 'a day off'}`;
     }
     // One row per deadline, then what has none. `t`: the thing that's due; `xs`: its open steps.
     function groups() {
       const out = [];
       for (const p of PAGES) {
-        if (p.doc.kind !== 'project') continue;
+        if (p.doc.kind !== 'project' || p.aside) continue;
         const tops = p.nodes.filter((x) => !x.parent && !isDone(x) && (x.step || branch(x) || x.when != null || x.by != null)), rest = tops.filter((x) => x.by == null);
         tops.filter((x) => x.by != null).forEach((t) => out.push({ k: t.id, t, doc: p.doc, name: t.name, xs: leaves(t).filter((x) => isItem(x) && !isDone(x)) }));
         const xs = rest.flatMap(leaves).filter((x) => isItem(x) && !isDone(x)); if (xs.length || p.root.by != null) out.push({ k: p.doc.id, t: p.root.by != null ? p.root : null, doc: p.doc, name: p.root.name, xs });
@@ -312,6 +316,6 @@
       read: (q) => readDate(q, T, host.dayFirst ? host.dayFirst() : true), name: (d) => dayName(d, T), inDays: (d) => inDays(d, T), typed: (d) => typed(d, T),
     };
   }
-  const api = { make, readDate, nextEvery, turn, label, dayName, dayFull, ampm, iso, day, dow, days, date: D, DOW, DOWL, MON, MONL, P, p1, mins, many };
+  const api = { make, readDate, nextEvery, turn, label, dayName, dayFull, ampm, iso, day, dow, days, date: D, DOW, DOWL, MON, MONL, P, p1, about, mins, many };
   if (typeof module === 'object' && module.exports) module.exports = api; else root.DynaDates = api;
 })(typeof self !== 'undefined' ? self : globalThis);

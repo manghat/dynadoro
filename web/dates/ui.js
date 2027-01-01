@@ -81,7 +81,7 @@
       else if (d == null) { head = by ? 'Done by…' : 'Keep going'; sub = by ? 'A day, like fri or 15 jan' : 'every mon, next fri, in 3 days'; }
       else {
         head = r.timeOnly && here ? `Today at ${ampm(r.time)}` : `${r.soon && here ? `First day with room: ${DOWL[dow(d)]}` : dayFull(d)}${r.time ? `, ${ampm(r.time)}` : ''}`;
-        if (by) { const f = E.fits(x, d); sub = !f.need ? E.inDays(d) : f.spare < -EPS ? overWord(`${E.inDays(d)}, ${P(-f.spare)} more than there’s room for`) : `${E.inDays(d)}, fits with ${P(f.spare)} to spare`; }
+        if (by) { const f = E.fits(x, d); sub = !f.need ? E.inDays(d) : f.spare < -EPS ? overWord(`${E.inDays(d)}, ${D.about(-f.spare)} more than there’s room for`) : `${E.inDays(d)}, fits with ${D.about(f.spare)} to spare`; }
         else if (r.every && here) sub = `every ${esc(r.every)}, first ${E.inDays(d)}`;
         else { const l = E.load(d, skip), c = E.cap(d), after = l + size; sub = `${r.soon && here ? dayFull(d).replace(/^\w+ /, '') : E.inDays(d)}, ${!c ? 'a day off' : after > c + EPS && size ? overWord(`${P(after - c)} over with this`) : l ? `${P(l)} on it, room for ${P(c - l)}` : 'nothing on it yet'}`; }
       }
@@ -137,7 +137,9 @@
       host.say(`${many(m.length, 'step')} ${m.length === 1 ? 'has' : 'have'} a day now`, 'Undo', undo);
     }
     const dropLay = () => { E.drop(); draw(); };
+    let laid = null;
     function drawLay() {
+      if (laid !== E.plan) { laid = E.plan; if (host.laid) host.laid(); }
       const p = E.plan; lay.hidden = !p; if (!p) { lay.innerHTML = ''; return; }
       const n = p.map.size, ds = [...p.map.values()], last = Math.max(...ds), kept = [...p.kept].reduce((a, [, v]) => a + v, 0), name = (d) => E.name(d);
       const note = p.no.length ? overWord(`No day has room for ${esc(p.no.slice(0, 3).map((id) => `${E.X(id).name} (${leftAmt(E.X(id))})`).join(', '))}${p.no.length > 3 ? ` and ${p.no.length - 3} more` : ''}`)
@@ -207,7 +209,7 @@
     }
     function headHTML(w) {
       const t = T(), seven = days(t, t + 6), mon = t - ((dow(t) + 6) % 7) + V.from * 7, def = host.settings().aheadView || 'runway';
-      return `<header class="dd-h"><h1>Ahead</h1><p>${P(seven.reduce((a, d) => a + E.load(d), 0))} on the next seven days, room for ${P(seven.reduce((a, d) => a + E.free(d), 0))} more</p>${w === 'week' ? `<div class="wknav"><button type="button" data-wk="-1" aria-label="Earlier"${V.from ? '' : ' disabled'}>‹</button><button type="button" data-wk="0">${V.from ? `${dayNum(mon)} ${dayMon(mon)} to ${dayNum(mon + 6)} ${dayMon(mon + 6)}` : 'This week'}</button><button type="button" data-wk="1" aria-label="Later">›</button></div>` : ''}<div class="dd-seg" role="group" aria-label="View">${VIEWS.map(([k, n], i) => `<button type="button" aria-pressed="${w === k}" data-ahead="${k}" title="${n}  ${i + 1}">${n}</button>`).join('')}</div></header>${def === w ? '' : `<button type="button" class="mkdef" data-do="def">Open Ahead here from now on</button>`}`;
+      return `<header class="dd-h"><h1>Ahead</h1><p>${D.about(seven.reduce((a, d) => a + E.load(d), 0))} on the next seven days, room for ${D.about(seven.reduce((a, d) => a + E.free(d), 0))} more</p>${w === 'week' ? `<div class="wknav"><button type="button" data-wk="-1" aria-label="Earlier"${V.from ? '' : ' disabled'}>‹</button><button type="button" data-wk="0">${V.from ? `${dayNum(mon)} ${dayMon(mon)} to ${dayNum(mon + 6)} ${dayMon(mon + 6)}` : 'This week'}</button><button type="button" data-wk="1" aria-label="Later">›</button></div>` : ''}<div class="dd-seg" role="group" aria-label="View">${VIEWS.map(([k, n], i) => `<button type="button" aria-pressed="${w === k}" data-ahead="${k}" title="${n}  ${i + 1}">${n}</button>`).join('')}</div></header>${def === w ? '' : `<button type="button" class="mkdef" data-do="def">Open Ahead here from now on</button>`}`;
     }
     const KEYS = '<p class="dd-key"><span><b>←→</b> move it a day</span><span><b>↑↓</b> next one</span><span><b>!</b> pick a date</span><span><b>S</b> first day with room</span><span><b>⌫</b> no date</span><span><b>↵</b> open its line</span><span><b>⌘Z</b> undo</span></p>';
     function aheadHTML() {
@@ -216,11 +218,11 @@
       if (w === 'runway') return head + runway();
       if (w === 'days') return `${head}<div class="dd-ah">${trayHTML()}<div>${days(t, t + 20).filter((d) => E.cap(d) || E.load(d) || E.dayItems(d).length || dues(d)).map((d) => {
         const xs = E.dayItems(d), f = d === t ? E.todayOwn() : [], l = E.load(d), c = E.cap(d);
-        return `<section class="day${d === t ? ' today' : ''}${xs.length + f.length ? '' : ' empty'}" data-day="${d}"><header><h3>${near(d) < 2 ? cap1(E.name(d)) : dayFull(d).replace(/ \w+$/, '')}</h3><div class="lb${E.over(d) ? ' full' : ''}"><i style="width:${Math.min(100, c ? l / c * 100 : l ? 100 : 0)}%"></i></div>${roomHTML(d)}${dues(d)}</header><div class="in">${f.map((x) => fixed(x)).join('')}${xs.map((x) => block(x)).join('')}</div></section>`; }).join('')}</div></div>${KEYS}`;
+        return `<section class="dy${d === t ? ' today' : ''}${xs.length + f.length ? '' : ' empty'}" data-day="${d}"><header><h3>${near(d) < 2 ? cap1(E.name(d)) : dayFull(d).replace(/ \w+$/, '')}</h3><div class="lb${E.over(d) ? ' full' : ''}"><i style="width:${Math.min(100, c ? l / c * 100 : l ? 100 : 0)}%"></i></div>${roomHTML(d)}${dues(d)}</header><div class="in">${f.map((x) => fixed(x)).join('')}${xs.map((x) => block(x)).join('')}</div></section>`; }).join('')}</div></div>${KEYS}`;
       const mon = t - ((dow(t) + 6) % 7) + V.from * 7, ds = days(mon, mon + 6), wide = (d) => E.cap(d) || E.dayItems(d).length || dow(d) % 6;
       return `${head}<div class="dd-ah">${trayHTML()}<div class="wk" style="--u:${U}px;grid-template-columns:${ds.map((d) => (wide(d) ? 'minmax(96px,1fr)' : '46px')).join(' ')}">${ds.map((d) => {
         let sum = 0; const c = E.cap(d), bl = (x, f) => { const n = f ? x.size : E.onDay(x); sum += n; const st = `height:${Math.max(24, n * U - 4)}px`; return f ? fixed(x, st) : block(x, E.over(d) && sum > c + EPS && n ? ' over' : '', st); };
-        return `<section class="col${d === t ? ' today' : ''}${d < t ? ' gone' : ''}" data-day="${d}"><header><b>${DOW[dow(d)]} ${dayNum(d)}</b>${c || E.load(d) ? roomHTML(d) : `<span class="rm"><span>off</span><button type="button" data-room="${d}:1" title="Work this day" aria-label="Work on ${dayFull(d)}">+</button></span>`}${dues(d)}</header><div class="well">${c ? `<div class="slot" style="height:${c * U}px" data-l="${E.free(d) > EPS ? `${P(E.free(d))} free` : ''}"></div>` : ''}${d === t ? E.todayOwn().map((x) => bl(x, true)).join('') : ''}${E.dayItems(d).map((x) => bl(x)).join('')}</div></section>`; }).join('')}</div></div>${KEYS}`;
+        return `<section class="col${d === t ? ' today' : ''}${d < t ? ' gone' : ''}" data-day="${d}"><header><b>${DOW[dow(d)]} ${dayNum(d)}</b>${c || E.load(d) ? roomHTML(d) : `<span class="rm"><span>off</span><button type="button" data-room="${d}:1" title="Work this day" aria-label="Work on ${dayFull(d)}">+</button></span>`}${dues(d)}</header><div class="well">${c ? `<div class="slot" style="height:${c * U}px" data-l="${d >= t && E.free(d) >= .5 ? `${P(E.free(d))} free` : ''}"></div>` : ''}${d === t ? E.todayOwn().map((x) => bl(x, true)).join('') : ''}${E.dayItems(d).map((x) => bl(x)).join('')}</div></section>`; }).join('')}</div></div>${KEYS}`;
     }
     // One line per deadline. Slack is thin, the stretch you can't give away is solid, the flag is the end.
     function runway() {
@@ -237,7 +239,7 @@
       };
       const loadBar = (d) => { const mine = d === t ? E.todayOwn().reduce((a, x) => a + x.size, 0) : 0, by = new Map(), seg = (n, c) => `<s style="height:${n / max * 100}%;${c}"></s>`; E.dayItems(d).forEach((x) => by.set(x.doc, (by.get(x.doc) || 0) + E.onDay(x))); return (mine ? seg(mine, '') : '') + [...by].map(([doc, n]) => seg(n, `--h:${hue(doc)};background:hsl(var(--h) 50% 58%)`)).join(''); };
       const due = G.filter((g) => g.t), none = G.filter((g) => !g.t);
-      return `<div class="rw" tabindex="-1"><div class="rr rtop"><div class="nm"><span>Each day, against what it holds</span><button type="button" class="dd-pill tod" data-do="now" title="Back to today  T">‹ Today</button></div><div class="lane" style="grid-template-columns:${cols}">${ds.map((d) => `<div class="hd${we(d)}${d === t ? ' today' : ''}${E.over(d) ? ' full' : ''}" data-hd="${d}" title="${dayFull(d)}: ${E.cap(d) ? `${p1(E.load(d))} of ${P(E.cap(d))}` : 'day off'}"><div class="ld">${loadBar(d)}${E.cap(d) ? `<u style="bottom:${E.cap(d) / max * 100}%"></u>` : ''}</div>${we(d) && !E.dayItems(d).length && !E.cap(d) ? '<b>&nbsp;</b>' : `<b>${dayNum(d) === 1 || d === t ? `${dayNum(d) === 1 ? dayMon(d) : dayNum(d)}` : dayNum(d)}</b><small>${d === t ? 'today' : DOW[dow(d)][0]}</small>`}</div>`).join('')}</div></div>
+      return `<div class="rw" tabindex="-1"><div class="rr rtop"><div class="nm"><span>Each day, against what it holds</span><button type="button" class="dd-pill tod" data-do="now" title="Back to today  T">‹ Today</button></div><div class="lane" style="grid-template-columns:${cols}">${ds.map((d) => `<div class="hd${we(d)}${d === t ? ' today' : ''}${E.over(d) ? ' full' : ''}" data-hd="${d}" title="${dayFull(d)}: ${E.cap(d) ? `${p1(E.load(d))} of ${P(E.cap(d))}` : 'day off'}"><div class="ld">${loadBar(d)}${E.cap(d) ? `<u style="bottom:${E.cap(d) / max * 100}%"></u>` : ''}</div>${we(d) && !E.dayItems(d).length && !E.cap(d) ? '<b>&nbsp;</b>' : `<b>${dayNum(d) === 1 && d !== t ? dayMon(d) : dayNum(d)}</b><small>${d === t ? 'today' : DOW[dow(d)][0]}</small>`}</div>`).join('')}</div></div>
         ${due.map(row).join('')}${none.length ? `<h4>No deadline</h4>${none.map(row).join('')}` : ''}</div>
         <p class="dd-key rk"><span><i class="k1"></i>has a day</span><span><i class="k2"></i>slack</span><span><i class="k3"></i>start here at the latest</span><span>${FLAG}due, drag to move</span></p>`;
     }
@@ -378,7 +380,7 @@
       /** Shows Ahead in `box`, or nowhere (null). */
       ahead(box) {
         if (box === el) return; if (el) { el.removeEventListener('click', onClick); el.removeEventListener('pointerdown', onDown); el.removeEventListener('dblclick', onDbl); el.removeEventListener('click', onTap); el.innerHTML = ''; closePick(); if (E.plan) E.drop(); }
-        el = box; lastAhead = ''; V.view = null; V.from = 0; if (!el) return drawLay(); el.classList.add('dd', 'dd-ahead'); el.addEventListener('click', onClick); el.addEventListener('click', onTap); el.addEventListener('pointerdown', onDown); el.addEventListener('dblclick', onDbl); draw();
+        el = box; lastAhead = ''; if (!el) return drawLay(); el.classList.add('dd', 'dd-ahead'); el.addEventListener('click', onClick); el.addEventListener('click', onTap); el.addEventListener('pointerdown', onDown); el.addEventListener('dblclick', onDbl); draw();
       },
       /** What came due, in `box`, while `on`. */
       arrivals(box, on) {
