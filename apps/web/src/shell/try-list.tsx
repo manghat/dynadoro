@@ -29,7 +29,7 @@ function goTo(s: Shell, k: TryItem, touch: boolean) {
   s.openPage(plan.id); requestAnimationFrame(() => s.ledger.current?.focus("end"));
 }
 
-/** Things to try, on someone's first days: in the sidebar, or as a card under the page on a phone. Someone who had pages
+/** Things to try, on someone's first days: in the sidebar, or as a card under the page on a phone or tablet, where there is no open sidebar. Someone who had pages
  *  before never has one (state/tried.ts). */
 export function TryList({ card }: { card?: boolean }) {
   const s = useShell(), core = useCore(), t = useTried(), touch = useTouch(), doc = core.doc(core.state.current), run = core.run();

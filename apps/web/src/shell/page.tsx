@@ -17,7 +17,7 @@ import { TryList } from "./try-list";
 const PageMenus = later(() => import("./menus").then((m) => m.PageMenus)), ShareMenu = later(() => import("./menus").then((m) => m.ShareMenu));
 
 export function PageView({ id, at, tag }: { id: string; at?: string; tag?: string }) {
-  const s = useShell(), core = useCore(), phone = useSize() === "phone", touch = useTouch(), doc = core.doc(id), find = s.ui.use((u) => u.find);
+  const s = useShell(), core = useCore(), size = useSize(), phone = size === "phone", touch = useTouch(), doc = core.doc(id), find = s.ui.use((u) => u.find);
   const run = core.run(), mine = run?.docId === id ? run : null, Ledger = s.Ledger, was = useRef(at), name = useRef<string | null>(null), gone = !doc;
 
   // The address says where you are. Going somewhere sets the page's zoom; a zoom made in the page (or a line renamed
@@ -64,7 +64,7 @@ export function PageView({ id, at, tag }: { id: string; at?: string; tag?: strin
         <Actions r={ended} className="mt-2.5" />
       </section>}
       <Backlinks doc={doc} />
-      {phone && <TryList card />}
+      {size !== "desktop" && <TryList card />}
       {(core.state.settings.guide || empty) && <Guide kind={doc.kind} closable={!empty} />}
       <div className="h-[calc(var(--bar-bottom)+30vh)]" onPointerDown={(e) => { if (e.pointerType === "mouse") { e.preventDefault(); s.ledger.current?.focus("end"); } }} />
     </article>
