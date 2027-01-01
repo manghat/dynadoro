@@ -13,7 +13,7 @@ Agreed with the owner, Dec 2026. See "State of the build" at the end.
 The repo stays public, server included. Anyone can host their own; we charge for hosting it for people (owner, Dec 2026). So the server runs with plain Node and files on disk, not only on Vercel; both apps let you set the server address; self-hosters bring their own Google client. The licence stays MIT unless the owner changes it.
 
 ## Paying for sync
-Decided with the owner, 1 Jan 2027: charge from launch, not "free for now". $24 a year or $3 a month for sync between your own devices on our server, after a 14-day trial without a card. The app, files, live links and running your own server are free.
+Decided with the owner, 1 Jan 2027: charge from launch, not "free for now". $24 a year or $3 a month for sync between your own devices on our server, after a 14-day trial without a card. Tax is added on top everywhere (the owner, 1 Jan 2027). The app, files, live links and running your own server are free.
 
 - **Off without the Polar keys** (`server/billing.mjs`, `server/README.md`), so a server someone runs themselves never charges.
 - **Polar knows who has paid.** The server keeps a note of its answer. The webhook isn't believed, so it isn't checked for a signature either: it only makes the server ask Polar again, so a late, lost, repeated or made-up one can't change the answer. Without any webhook, a payment is still found when the app next looks, and the server asks about a paying account once a day, as Polar charges for a renewal 15 minutes after saying it has happened.

@@ -1,6 +1,6 @@
 # 32 · Polar: report
 
-Paid sync works against Polar's real sandbox: both prices, renewal, a declined renewal, cancelling and deleting the account. Three faults turned up that the pretend Polar had hidden; they're fixed. On `ux/paid-sync`, not committed, pushed, merged, deployed or installed. Nothing was created in the live account.
+Paid sync works against Polar's real sandbox: both prices, renewal, a declined renewal, cancelling and deleting the account. Three faults turned up that the pretend Polar had hidden; they're fixed. Committed on `ux/paid-sync`; not pushed, merged, deployed or installed. Nothing was created in the live account.
 
 ## Set up
 - **Polar CLI 3.8.1** in `~/.polar/bin`, signed in to the sandbox only. `polar agent setup` wasn't run: it would add Polar's plugin (skills and an MCP server) to Claude Code for every project, and nothing here needed it.
@@ -36,14 +36,14 @@ Also passing: 19 billing tests, 78 sync tests, 107 in `packages/sync`, type chec
 - A webhook from Polar straight to a public address. The CLI forwarded them, and it sent every kind, not only `customer.state_changed`.
 - A buyer in the US, Canada or India, where tax is added. All purchases were from Germany.
 
-## For the owner to decide
-**Tax.** The app says "$24 a year or $3 a month, plus any tax". Polar's default adds tax only in the US, Canada and India; elsewhere it's inside the price. A German buyer pays $24, of which $3.83 is tax. Either keep that and change the words, or set the live organization to add tax everywhere.
+## Decided by the owner
+**Tax goes on top of the price, everywhere** (1 Jan 2027), which is what the app says: "plus any tax". Polar's default does that only in the US, Canada and India, so each price is set to `tax_behavior: exclusive`. Checked in the sandbox with checkouts that weren't paid: $24 comes to $28.56 in Germany, $28.80 in the UK, $28.32 in India and $26.13 in New York. The purchases above were made before this, with tax inside the price.
 
 ## Left for the owner, in the live account
 Done by Wed 6 Jan; cutoff Fri 8 Jan.
 
 1. **Finance → Account:** identity (document and selfie), a payout account (the bank account must be in the same country as the business or home, in its currency), a product description, the website, and a support email confirmed by code.
-2. **Two products,** as in the sandbox: $24 yearly and $3 monthly, no trial. Needed before the review.
+2. **Two products,** as in the sandbox: $24 yearly and $3 monthly, no trial, tax behavior exclusive. Needed before the review.
 3. **An access token** with the five scopes. Also needed before the review. Give it no expiry, or note the date: when it runs out, nobody can pay or delete an account.
 4. **A webhook** to `https://www.dynadoro.app/api/billing/hook`, format Raw, version 2026-10, only `customer.state_changed`.
 5. **Submit for review.** Polar says the first answer is automatic, in minutes. If it's a no and the appeal is too, a person replies in one to two business days, so submit early.

@@ -30,7 +30,7 @@ Put it behind a proxy that does HTTPS (the apps only accept `https`, or `http://
 
 You don't need this to run your own server. How it works: docs/SYNC.md, "Paying for sync".
 
-1. In [Polar](https://polar.sh), make two subscription products, one yearly and one monthly, without a trial (ours needs no card). The prices shown in the app are in `server/billing.mjs` (`PRICES`), and for the Mac app in `renderSync` in `web/app.js`: keep them the same as Polar's.
+1. In [Polar](https://polar.sh), make two subscription products, one yearly and one monthly, without a trial (ours needs no card), each price with tax behavior "exclusive": tax is added at the checkout, as the app says. Polar's default takes it out of the price in most countries. The prices shown in the app are in `server/billing.mjs` (`PRICES`), and for the Mac app in `renderSync` in `web/app.js`: keep them the same as Polar's.
 2. Make an organization access token with `checkouts:write`, `customers:read`, `customers:write`, `customer_sessions:write` and `subscriptions:read` (to see a renewal that failed).
 3. Set `POLAR_TOKEN`, and the products' IDs as `POLAR_YEAR` and `POLAR_MONTH`.
 4. Add a webhook to `PUBLIC_URL/api/billing/hook` for `customer.state_changed`, format Raw. Use the address that answers without a redirect.
