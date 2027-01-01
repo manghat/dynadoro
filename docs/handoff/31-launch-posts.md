@@ -22,9 +22,12 @@ For Tue 12 Jan 2027, 8 to 10am US Eastern. Nothing here is posted. It's yours to
 
 **Before posting**
 - [ ] The first paragraph is a guess at your story. Make it true.
-- [ ] Dates and Ahead are live, on the web and on the Mac.
-- [ ] You have an answer to "how do you make money?". It will be asked.
+- [x] Dates and Ahead are live, on the web and on the Mac (2.12 and later). Checked 2 Jan 2027.
+- [ ] Someone can really pay for sync, or the answer below changes. Decide on refunds: nothing is written down yet.
 - [ ] If the Mac app is notarised by then, cut that line, the site's question and the "Open Anyway" steps.
+
+**If someone asks "how do you make money?"** (only once paying works)
+> Sync. Keeping your own devices in step through our server costs [PRICE: waiting for the owner to confirm]. It's end-to-end encrypted. [WHAT'S FREE: waiting for the owner to confirm.] The server is in the repo if you'd rather run your own.
 
 **The GitHub repo** (ask before changing it)
 - Homepage: https://www.dynadoro.app (it's still the old Tempo address)
