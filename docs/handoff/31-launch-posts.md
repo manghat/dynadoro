@@ -14,7 +14,7 @@ For Tue 12 Jan 2027, 8 to 10am US Eastern. Nothing here is posted. It's yours to
 >
 > The front page has a small version you can type in. It runs the app's own parser and scheduling code.
 >
-> Pages are plain text (Markdown files on the Mac). No account needed, no analytics. The app is free. To sync between devices, host the server yourself or pay for mine: $24 a year or $3 a month, plus any tax. The Mac app is Swift around the system WebKit. MIT, server included.
+> Pages are plain text (Markdown files on the Mac). No account needed, no analytics. The app is free. To sync between devices, host the server yourself or pay for mine: $30 a year or $3 a month, plus any tax. The Mac app is Swift around the system WebKit. MIT, server included.
 >
 > What it can't do: split one step over two days, read your calendar, or run natively anywhere but a Mac. The Mac app isn't notarised yet.
 >
@@ -29,7 +29,7 @@ For Tue 12 Jan 2027, 8 to 10am US Eastern. Nothing here is posted. It's yours to
 - [ ] If the Mac app is notarised by then, cut that line, the site's question and the "Open Anyway" steps.
 
 **If someone asks "how do you make money?"**
-> Sync. Host the server yourself for free, or pay me to run it: $24 a year or $3 a month, plus any tax.
+> Sync. Host the server yourself for free, or pay me to run it: $30 a year or $3 a month, plus any tax.
 
 **The GitHub repo** (ask before changing it)
 - Homepage: https://www.dynadoro.app (it's still the old Tempo address)
