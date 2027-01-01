@@ -103,8 +103,75 @@ A view-only page isn't one of the viewer's pages. It's read into memory and show
 
 It shows only what's true for someone else. Pomodoros logged aren't shared, and start times would come from the viewer's clock, so neither is shown, and `?` questions that need them have no answer.
 
-### Not built
-Editing a single line together. The same lines would then have two sources, the page and the line's own room, and merging both ways is what doubled lines in 2.9.
+## Editing one line together
+Agreed as brief 29 (Jan 2027). Open a line, Share → Edit together: whoever has the link edits that line and what's under it. Nothing else on the page reaches them, and what they write lands only inside it.
+
+### Which source decides
+**A shared line's room hangs off one place only.** Its words enter the owner's side at one point and leave from the same point, so an edit has one way in and can't meet itself coming round another way. That point is the line's *keeper*:
+
+| The page | Keeper | So |
+|---|---|---|
+| is in an account, with no link to the whole page | **the account** | any of the owner's devices may carry words between the two, one at a time |
+| isn't in an account, or is shared as a whole too | **one device** (`by`) | only that device carries them |
+
+Whole pages do it the other way: there the link decides and the account holds a copy. That doesn't carry over to part of a page. A Mac on 2.9.4 doesn't know about the line's link and writes what it changes into the account, so the account can't be only a copy.
+
+To the other person it's an ordinary live link (`L`) to a page of their own. So the server and the link's format don't change, an app on 2.9.4 can open one, and their own account and devices work as for any live link.
+
+### When the account is the keeper
+The account says, in the same write as the page's text, which version of the room that text already has. So the two can't get out of step, and if two devices try at once the account takes one and the other looks again.
+
+1. **In:** a device reads the room, merges what's new into the line *in the account's copy of the page*, and writes both back. The words show on its own screen only once the account has taken them.
+2. **Out:** the page's words go to the account first, with the name of the write about to be made to the room and its words (`out`). Only then are they sent to the room. If the answer is lost, or that device goes away, any other finds the name in what the room has (`past`) and knows those words are the owner's own.
+
+If the room has lost count of the names (40 writes later, or someone on 2.9.2 or earlier wrote), the version nearest to what the room says now is taken as the starting point.
+
+A device on 2.9.4 is one more writer to the account. It passes the entry on with the settings, as it does for view-only links.
+
+### When one device is the keeper
+It merges the room into its own page and sends from there, as for a whole page, noting each write before it's sent. The owner's other devices show the line as shared and can end it. If that device is off, words wait on both sides until it's back.
+
+- **Signing in** hands a line to the account: page, room version and unanswered writes in one write. From just before that write until its outcome is known, the device leaves the room alone.
+- **Sharing the whole page** as well takes the line back from the account first, and only then makes the page's link. If an older Mac makes the page's link, the first newer device to see it takes the line.
+- **The page's link ending** hands it to the account again.
+- **Signing out** leaves the account's lines to the other devices. A line this device keeps stays with it.
+
+### What's stored
+Entry: `{ d: page, s, r, k, o: secret that ends it, t, i: the line's words and place, h: hash of the page's text when placed, v: room version, b: the line's words at v, nm: the room's name for it, n: name of the write that made v, e: blank lines round it, out, by }`. In the account it's among the settings as `line.<id>`, for the same reason as `link.<id>`, and `0` once ended. A device also keeps, for itself, where each line is in its page and in the account's copy. Nothing in the app's own state changes, so there's no migration.
+
+The room has `{ kind, name, text, past }`, as any live link has: made from the line and what's under it alone, by one function (`cutLine` in `web/sync/client.js`).
+
+### What's inside the line
+**Indentation alone decides**, also in code blocks: the line, and everything after it that's further in. An unclosed ``` can otherwise pair with one further down the page and take in what's between.
+
+What comes from the room is put in order before it goes on the page (`inside`):
+- The first line with words is the shared line. Its depth on the page is the owner's.
+- Any other line at the left edge moves in one level, with what's under it. The other person sees it move in too.
+- Blank lines at the edges stay in the room. They're someone about to type, and aren't put on the page or taken away.
+- Everything deleted: what's under the line goes, the line itself stays. What they write next replaces its words.
+
+Their page's name follows the line's title when that changes. Renaming their page doesn't rename the line.
+
+### Case by case
+| | |
+|---|---|
+| Renamed, ticked | Ordinary edits, either side. Both at once: as in "When edits overlap" |
+| Indented or moved within the page, by the owner | The link follows. Edits made inside it meanwhile go with it: the line is merged apart from the rest of the page, which has only a marker where it goes. A 2.9.4 device merges the page whole, so there "moving a line while another edits it can leave both copies" still holds |
+| Indented by the other person | No change on the page; it moves back on theirs |
+| Moved to another page, or deleted, by the owner | Nothing more goes either way. Back within a minute (ten, if it went on another device), by undo or paste, and it carries on, with what the other person wrote meanwhile. After that the link ends; they keep their copy |
+| Deleted by the other person | The line stays, what's under it goes |
+| Sublines, folds, code | Sublines and code are text and go along. Folds and logged pomodoros aren't sent |
+| A shared line inside a shared line | Two rooms, one keeper. Each is merged in turn |
+| A shared line on a shared page | One device keeps the line, as above |
+| View-only and editable links to one line | Separate records and keys. Ending one leaves the other |
+| The other person has an account | Their page is theirs, with a live link, as today |
+| Ending it | The room is deleted and the entry becomes `0`. Both sides keep what they have. The page was already whole in the account, so there's nothing to put back |
+| The page deleted | The link ends |
+
+When it isn't certain which line is the shared one, nothing is sent or taken in (see "Following the line").
+
+### What it costs
+An idle check asks once for the account and once per shared line, as for any live link. An edit is one write to the account and one to the room, and the account notes the room's new version at the next check, or with the next edit.
 
 ## When an answer is lost
 A write can land while its answer doesn't come back. The client notes each write before sending it (`sent` in its own state): the first 16 characters, which are random and so name that write. Its words go in `said`, apart from the names, so that 2.9.2 can still read `sent` if someone goes back to it. What's stored also carries `past`, the names (8 characters each) of the last 40 writes it was built on. So a device finds its own write even when others have written on top, and what it said then is what was last agreed. Without that, its own words would be merged as someone else's: a changed number would leave two lines, and a deleted line would come back.
