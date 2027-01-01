@@ -12,7 +12,7 @@ New agent sessions are started as Rex tabs, each with a brief in `docs/handoff/N
 
 ## Layout
 - `web/`: the whole UI, vanilla HTML/CSS/JS, no build step. `index.html`, `styles.css`, `app.js` (one IIFE, sections marked with `// ─── Name ───` banners), `sounds/` (generated).
-- `mac/main.swift`: native shell (WKWebView, menu bar item + popover, notifications, sound, global hotkey, floating mini timer).
+- `mac/main.swift`: native shell (WKWebView, menu bar item + popover, notifications, sound, global hotkey, floating mini timer). `mac/FolderCheck.swift`: which folders to ask about before keeping pages there (`tests/folder-check.sh`).
 - `web/dates/`: dates and Ahead (`core.js` the thinking, `ui.js` the screens), shared with the web app as they are (docs/PRODUCT.md "Dates").
 - `web/fx.js`: the words and drawings behind lines that come alive (an Easter egg: never mention it in the app, site or release notes). `mac/Companion.swift`: the face on your screen.
 - `mac/make-sounds.mjs`: synthesises every sound into `web/sounds/`. `mac/make-icon.swift`: app icon.
