@@ -16,6 +16,8 @@ export interface DaysHost {
   today(): Day; pomo(): number; settings(): Settings; pages(): { doc: Doc; lines(): Line[] }[]; todayPlan(): Doc | null;
   planned(): Map<string, { i: number; plan: Doc; line: Line }>; linked(plan: Doc, line: Line): unknown; due(doc: Doc): string | null;
   cutDates(s: string): [string, string]; readDates(tail: string): Dates; writeDates(d: Dates): string; withDue(meta: string[], day: string | null): string[]; dayFirst?(): boolean;
+  /** In a folder set aside: its dates show, but it asks for no room. */
+  aside?(doc: Doc): boolean; /** True: nothing has changed since the last look. */ fresh?(): boolean;
 }
 export interface Engine {
   index(): void; X(id: string): Dated | undefined; at(docId: string, line: number): Dated | null; readonly T: Day;
@@ -23,6 +25,8 @@ export interface Engine {
   verdict(x: Dated): { tone: "" | "ok" | "warn"; text: string; lay: boolean };
   arrivals(): { x: Dated; why: string }[]; left(x: Dated): number; load(d: Day): number; cap(d: Day): number; free(d: Day): number; soon(size: number): Day; whenOf(x: Dated): Day | null;
   rewrite(changes: { id: string; set: { when?: Day | null; by?: Day | null; time?: string | null; every?: string | null } }[]): { doc: Doc; text: string; meta: string[] }[];
+  /** The days on offer while something is being laid out (web/dates/ui.js). */
+  plan: { map: Map<string, Day> } | null; name(d: Day): string; typed(d: Day): string; isDone(x: Dated): boolean;
   comeRound(): { doc: Doc; text: string; keys: LineKey[] }[];
   [more: string]: unknown;
 }
@@ -31,6 +35,7 @@ export interface DaysApi {
   /** A repeating line's dates once it's checked off or unchecked; null when nothing changes. */
   turn(ds: Dates | undefined, done: boolean, today: Day): Dates | null;
   iso(d: Day): string; day(iso: string): Day; dayName(d: Day, today: Day): string; dayFull(d: Day): string; ampm(time: string): string; P(n: number): string;
+  label(k: string, x: Dates & { done?: boolean }, today: Day): string;
 }
 // The file exports through `module.exports` where there is one (bundlers, tests) and a global where there isn't.
 const api = (file as { default?: DaysApi }).default ?? (globalThis as unknown as { DynaDates?: DaysApi }).DynaDates;

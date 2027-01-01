@@ -1,6 +1,7 @@
 // Merging, live links and account sync: two simulated devices against the real server. `node --test tests/sync.test.mjs`
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { randomBytes } from 'node:crypto';
 import { createServer } from 'node:http';
 import { mkdtemp, readdir, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -1016,4 +1017,17 @@ test('the line you have open stays on your device', async () => {
   await signIn(b); await b.sync.enterKey(a.sync.recoveryKey()); await b.sync.sync(); assert.equal(b.docs.p.text, open.text);
   const was = await puts(); a.docs.p.zoom = 'notes'; await a.sync.sync(); assert.equal(await puts(), was, 'opening a line sends nothing');
   a.docs.p.text += '\n  b'; await a.sync.sync(); await b.sync.sync(); assert.match(b.docs.p.text, /b$/); assert.equal(b.docs.p.zoom ?? null, null, 'nor does it go along with an edit');
+});
+
+test('an account too big to open again is never sent, and says why', async () => {
+  next('too-big'); const line = 'the same few words, over and over, which pack down to nearly nothing\n', a = device({ p: page('small') }); await signIn(a); await a.sync.sync();
+  const b = device(); await signIn(b); await b.sync.enterKey(a.sync.recoveryKey()); await b.sync.sync(); assert.equal(b.docs.p.text, 'small');
+  a.docs.big = page(line.repeat(130000), 'Big'); await a.sync.sync(); assert.match(a.sync.status().error, /too big to sync/);
+  b.docs.p.text = 'still going'; await b.sync.sync(); assert.equal(b.sync.status().error, '', 'the others carry on'); assert.equal(b.docs.p.text, 'still going');
+  delete a.docs.big; await a.sync.sync(); assert.equal(a.sync.status().error, ''); assert.equal(a.docs.p.text, 'still going');
+});
+test('a shared page that grows too long says so, and goes on once it’s shorter', async () => {
+  next('too-long'); const words = Array.from({ length: 1500 }, () => randomBytes(300).toString('base64')).join('\n'), a = device({ p: page('one') }); await a.sync.share('p'); await a.sync.sync();
+  a.docs.p.text = words; await a.sync.sync(); assert.match(a.sync.status().error, /too long to sync/);
+  a.docs.p.text = 'two'; await a.sync.sync(); assert.equal(a.sync.status().error, '');
 });

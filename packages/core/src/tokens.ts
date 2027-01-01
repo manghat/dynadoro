@@ -86,7 +86,7 @@ export function makeTokens({ resolveLink }: Links) {
       if (dm) { const x = a + dm[0].length; add(a, a + dm[1]!.length, "hl-check"); add(x, end, "hl-done"); return read(x); }
       // Dates at the end of a line are chips of their own, after everything the line says.
       const [said, dates] = cutDates(rest);
-      if (dates) { for (const d of dates.matchAll(new RegExp(DATE_TOK, "gi"))) { const x = at + said.length + d.index; add(x, x + d[0].length, "hl-date"); } rest = said; end = at + said.length; }
+      if (dates) { for (const d of dates.matchAll(new RegExp(DATE_TOK, "gi"))) { const x = at + said.length + d.index; const y = x + d[0].length; add(x, y, /^!by\b/i.test(d[0].trimStart()) ? "hl-date by" : "hl-date"); add(x, y, "hl-dt"); } rest = said; end = at + said.length; }
       const m = taskMatch(rest.replace(BULLET_RE, "").trim()) && rest.match(TAIL_RE);
       if (!m || !m[1]!.trim()) { add(at, end, "hl-note"); return inline(at, end); }
       const brk = BREAK_RE.test(rest), num = at + m[1]!.length, had = out.length + 1;

@@ -8,6 +8,7 @@ import type { Pages } from "./pages";
 import type { Parse } from "./parse";
 import type { Plan } from "./plan";
 import type { Rollup } from "./rollup";
+import type { Side } from "./side";
 import type { Target, Timer } from "./timer";
 import type { makeView } from "./view";
 import { blankDoc } from "./state";
@@ -15,7 +16,7 @@ import { plainText } from "./text";
 
 const NO: CommandResult = { ok: false };
 
-export function makeCommands(c: Base & Parse & Rollup & Outline & Clock & Plan & Links & Pages & Timer & ReturnType<typeof makeView>) {
+export function makeCommands(c: Base & Parse & Rollup & Outline & Clock & Plan & Links & Pages & Timer & Side & ReturnType<typeof makeView>) {
   const { parseLines, docById, toggleChecks, moveBlock, dropBlock, onDocText, view, unhide } = c;
   let gone: { doc: Doc; at: number; run: AppRun; current: string } | null = null;
   type AppRun = Base["run"];
@@ -172,10 +173,18 @@ export function makeCommands(c: Base & Parse & Rollup & Outline & Clock & Plan &
         S.settings.hideDone = on; c.forgetDone(); return done({ note: on ? "Done lines hidden" : "Showing done lines" });
       }
       case "select": S.current = cmd.docId; return done({ docId: cmd.docId });
-      case "newDoc": { const n = blankDoc(c, cmd.kind, cmd.name, cmd.text); S.docs.push(n); S.current = n.id; return done({ docId: n.id }); }
+      case "newDoc": { const n = blankDoc(c, cmd.kind, cmd.name, cmd.text); n.dir = cmd.make ? c.makeDirs(cmd.make) : (cmd.dir && c.folderAt(cmd.dir)) || ""; c.revealDir(n.dir); S.docs.push(n); S.current = n.id; return done({ docId: n.id }); }
       case "rename": d!.name = cmd.name; return done();
       case "delete": return remove(cmd.docId);
       case "undelete": return undelete();
+      case "newFolder": { const folder = c.addFolder(cmd.name ?? "New folder", (cmd.dir && c.folderAt(cmd.dir)) || ""); c.revealDir(folder.slice(0, Math.max(0, folder.lastIndexOf("/")))); return done({ folder }); }
+      case "place": { const r = c.place(cmd.rows, cmd.dir, cmd.after); return r ? done({ rows: r.ids, note: r.note }) : NO; }
+      case "renameFolder": { const folder = c.renameFolder(cmd.path, cmd.name); return folder ? done({ folder }) : NO; }
+      case "removeRows": { const note = c.removeItems(cmd.rows, cmd.next); return note ? done({ note, docId: S.current }) : NO; }
+      case "sideUndo": return c.sideUndo() ? done({ docId: S.current }) : NO;
+      case "pins": S.settings.pins = [...new Set(cmd.docs)]; return done();
+      case "aside": c.setAside(cmd.path, cmd.on); return done();
+      case "shut": c.setShut(cmd.paths, cmd.on); return done();
       case "set": Object.assign(S.settings, cmd.settings); return done();
       case "pages": cmd.edits.forEach((e) => { const p = docById(e.docId); if (!p) return; if (e.meta) { p.meta = e.meta; p.updated = c.now(); } if (e.text !== p.text) onDocText(p, e.text); }); return done();
       case "comeRound": cmd.pages.forEach((e) => { const p = docById(e.docId); if (!p) return; e.keys.forEach((k) => { delete p.progress[k]; }); onDocText(p, e.text); }); return cmd.pages.length ? done() : NO;

@@ -1,5 +1,6 @@
 // What every part of the core shares. Each file adds its functions to one context, in the order index.ts lists them,
 // so a part can only use the parts before it.
+import type { Engine } from "./dates";
 import type { AppState, CoreHost, Cue, Doc, Kind, Line, LineKey, PomoSeg, Run, Took } from "./types";
 
 export interface Base {
@@ -15,6 +16,8 @@ export interface Base {
   commit(why?: "local" | "sync" | "tick"): void;
   cue(cue: Cue, manual: boolean): void;
   /** The page the timer is on changed. With `doc`, it's the edit itself, done; without, a linked page changed it. */
+  /** What each day holds, what is due and whether it fits (dates.ts). */
+  dates: Engine;
   runEdited(doc?: Doc): void;
 }
 

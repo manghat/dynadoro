@@ -74,6 +74,10 @@ export type RowPart =
   | { k: "ask"; key: LineKey; open: boolean; /** "done?", or "time's up" while the timer asks */ label: string; title?: string; actions: ActionPart[] }
   /** Where a project step is planned ("today 9:00"): goes to that plan's line. */
   | { k: "goto"; docId: string; line: number; text: string; title?: string }
+  /** While steps are being laid out: the day on offer for this one. */
+  | { k: "laid"; text: string }
+  /** What a deadline says ("fits", "2p over"). `lay`: the UI offers "Lay it out" for this line. */
+  | { k: "verdict"; text: string; tone: "" | "ok" | "warn"; lay?: { docId: string; line: number } }
   | ActionPart;
 export interface ActionPart { k: "action"; cmd: Command; label: string; icon?: "play" | "pause" | "skip" | "restart" | "check"; primary?: boolean; rest?: boolean; title?: string }
 export interface Row { parts: RowPart[]; cls: string; band?: "" | "now" | "now b" | "held" | "held b" | "ask" }
@@ -102,12 +106,20 @@ export type Command =
   | { do: "hideDone"; on?: boolean }
   | { do: "reveal"; docId: string; line: number } // make a line visible: out of a zoom that hides it, its folded parents open
   // pages
-  | { do: "select"; docId: string } | { do: "newDoc"; kind: Kind; name?: string; text?: string }
+  | { do: "select"; docId: string } | { do: "newDoc"; kind: Kind; name?: string; text?: string; /** the folder it goes in */ dir?: string; /** folders to make on the way there, from the top level */ make?: string[] }
   | { do: "rename"; docId: string; name: string } | { do: "delete"; docId: string } | { do: "undelete" }
+  // the sidebar. Rows are named by id: a page's own, or "f/" and a folder's path. Every move, rename and delete here can be undone by `sideUndo`.
+  | { do: "newFolder"; dir?: string; name?: string } // result: its path in `folder`
+  | { do: "place"; rows: string[]; dir: string; /** the row it lands under; null: first; left out: last */ after?: string | null } // result: where they are now in `rows`
+  | { do: "renameFolder"; path: string; name: string }
+  | { do: "removeRows"; rows: string[]; /** the page to go to if yours goes too */ next?: string }
+  | { do: "sideUndo" }
+  | { do: "pins"; docs: string[] } | { do: "aside"; path: string; on: boolean }
+  | { do: "shut"; paths: string[]; on: boolean } // fold folders, on this device only
   | { do: "set"; settings: Partial<Settings> }
   // dates (docs/PRODUCT.md "Dates"): new words or details for several pages at once; and repeating lines whose day has come
   | { do: "pages"; edits: { docId: string; text: string; meta?: string[] }[] } | { do: "comeRound"; pages: { docId: string; text: string; keys: LineKey[] }[] };
-export interface CommandResult { ok: boolean; /** say this to the person */ note?: string; docId?: string; line?: number; /** ask again to confirm (e.g. switching a running timer) */ confirm?: boolean }
+export interface CommandResult { ok: boolean; /** say this to the person */ note?: string; docId?: string; line?: number; folder?: string; rows?: string[]; /** ask again to confirm (e.g. switching a running timer) */ confirm?: boolean }
 
 // ─── The run, for a card, a pill, a title or a notification ───
 export interface RunView {
@@ -123,6 +135,20 @@ export type Cue = "focus" | "break" | "done" | "warn" | "win" | "held";
 export interface TimelineEntry { startAt: number; endAt: number; title: string; isBreak: boolean; cue: string; fx?: string | null; nTitle: string; nBody: string; /** the next block waits if you're away when this ends */ holdAway?: boolean }
 
 export interface PageSummary { docId: string; name: string; kind: Kind; sub: string; frac: number; running: boolean; done: boolean; canStart: boolean; startLabel: string; headline: string; doneBy: string }
+/** A row of the sidebar: a page (`doc`) or a folder (`path`). `dir` is the folder it's in. */
+export interface SideNode { id: string; path?: string; doc?: Doc; dir: string; name: string }
+/** What a row says at its end: a plan's minutes, or pomodoros left (a folder's are its projects', without what's set aside). */
+export interface SideFacts { mins: number; left: number; projects: number; done: boolean; frac: number; live: boolean; aside: boolean }
+export interface SideView {
+  node(id: string): SideNode | null;
+  children(dir: string): SideNode[];
+  isShut(path: string): boolean;
+  /** The pages pinned on top, in order. Until someone pins or unpins, their plans. */
+  pins(): string[];
+  asides(): string[];
+  /** For one drawing: what each page adds up to is worked out once. */
+  facts(): (n: SideNode) => SideFacts;
+}
 export interface Hit { docId: string; line: number; ranges: [number, number][] }
 
 /** What the outside world gives the core. No DOM, no storage, no timers inside core. */
@@ -134,6 +160,8 @@ export interface CoreHost {
   quiet?(): boolean;
   uid?(): string;
   locale?: string; timeZone?: string;
+  /** 1/2 is the 1st of February. Left out: yes. */
+  dayFirst?(): boolean;
   cue?(cue: Cue, manual: boolean): void;
   /** A step was finished early or a branch/project/plan ended: the UI celebrates. */
   celebrate?(what: { kind: "step" | "branch" | "project" | "plan"; docId: string; key?: LineKey; title?: string; nth?: number }): void;
@@ -166,6 +194,7 @@ export interface Core {
   branchPage(doc: Pick<Doc, "kind" | "text">, line: number): { kind: Kind; name: string; text: string } | null;
   zoomTitle(doc: Doc): { title: string; summary: string; crumbs: { title: string; key: LineKey | null }[] } | null;
   summary(doc: Doc): PageSummary;
+  side: SideView;
   run(): RunView | null;
   /** what the timer is asking about right now, for when its line is off screen or on another page */
   ask(): Ask | null;

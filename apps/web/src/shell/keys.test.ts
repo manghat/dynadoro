@@ -1,6 +1,6 @@
 import { expect, test, vi } from "vitest";
 vi.stubGlobal("matchMedia", () => ({ matches: false }));
-const { findKeys } = await import("./keys");
+const { findKeys } = await import("./key-list");
 const mac: Parameters<typeof findKeys>[0] = [["Timer", [["⌘P", "Pause or resume"], ["⌥⌘P", "End the timer"], ["⌘D", "Done"]]], ["View", [["⇧⌘F", "Focus mode"]]]];
 const what = (list: typeof mac, q: string) => findKeys(list, q).flatMap(([, rows]) => rows.map((r) => r[1]));
 test("the shortcuts list is searched by what a key does, as it's drawn, or as it's said", () => {

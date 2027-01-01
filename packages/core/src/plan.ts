@@ -70,5 +70,5 @@ export function makePlan(c: Base & Parse & Rollup & Clock) {
   const stepEnd = (P: Schedule, i: number) => (P.live && !P.won && i === P.idx ? c.now() + remainingMs() + segTail(c.run!) * 60000 : P.at.get(P.tasks[i]!.line)! + P.tasks[i]!.mins * 60000);
   // When a plan block's own time starts (after its lead break), for the start time on its line.
   const shownAt = (P: Schedule, i: number) => P.at.get(P.tasks[i]!.line)! + (P.tasks[i]!.lead || 0) * 60000;
-  return { planSnapshot, runSnap, aboveRun, pinOf, pinAfter, onLead, pomosBefore, cueOf, planSchedule, stepEnd, shownAt };
+  return { isLater, planSnapshot, runSnap, aboveRun, pinOf, pinAfter, onLead, pomosBefore, cueOf, planSchedule, stepEnd, shownAt };
 }

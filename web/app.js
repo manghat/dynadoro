@@ -5304,7 +5304,7 @@ Marketing and planning - 3
 
   // tests/outline.html loads the app with ?test and checks the roll-up through these (no effect otherwise).
   if (/[?&]test\b/.test(location.search)) {
-    window.TempoTest = { state: () => S, onDocText, planFor, plannedSteps, parseLines, cutDates, readDates, writeDates, todayISO, hlLine, writeUnits, measure, pomoSegs, rollup, projectStats, planSnapshot, planSchedule, ledgerRows, answerQ, zoomSummary,
+    window.TempoTest = { state: () => S, onDocText, planFor, plannedSteps, parseLines, cutDates, readDates, writeDates, todayISO, hlLine, writeUnits, measure, pomoSegs, rollup, projectStats, planSnapshot, planSchedule, ledgerRows: (d) => { daysOld = true; return ledgerRows(d); }, answerQ, zoomSummary,
       dockHTML, budgetMarks, hlLine, hlSub, toggleChecks, moveBlock, carryKeys, doneBranches, lineMarks, renderAll: () => renderAll(),
       tokenAt, resolveLink, tagIndex, tagged, litLines, backlinks, linkTextFor, tagSuggestions, starterTags, tagsHTML: () => tagsHTML(),
       editors, curDoc: () => curDoc(), select: (id) => select(id),

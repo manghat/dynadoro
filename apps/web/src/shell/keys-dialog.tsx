@@ -2,7 +2,7 @@ import { Dialog } from "@dynadoro/ui/components/base";
 import { IconButton, Kbd } from "@dynadoro/ui/components/button";
 import { Search, X } from "lucide-react";
 import { useRef, useState } from "react";
-import { findKeys, KEY_LIST } from "./keys";
+import { findKeys, KEY_LIST } from "./key-list";
 import { useShell } from "./shell";
 
 export function KeysDialog() {
