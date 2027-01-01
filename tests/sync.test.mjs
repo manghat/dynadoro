@@ -1025,12 +1025,12 @@ test('the line you have open stays on your device', async () => {
 
 // ─── Editing one line together (docs/SYNC.md) ───
 /** The client as Macs on that version have it, or null where the tag isn't (a shallow clone). */
-const oldOnes = new Map(), OLD = ['v2.9.4', 'v2.10', 'v2.11'];
+const oldOnes = new Map(), OLD = process.env.OLD?.split(',') ?? ['v2.9.4', 'v2.10', 'v2.12'], AT = { 'v2.12': '07a4f2a' };
 test.after(async () => { for (const x of oldOnes.values()) if (x) await rm(x.at, { recursive: true, force: true }); });
 async function oldClient(tag) {
   if (!oldOnes.has(tag)) {
     const at = await mkdtemp(join(tmpdir(), 'dyna-old-'));
-    try { for (const f of ['client.js', 'merge.js']) await writeFile(join(at, f), execFileSync('git', ['show', `${tag}:web/sync/${f}`], { cwd: new URL('..', import.meta.url), stdio: ['ignore', 'pipe', 'ignore'] })); oldOnes.set(tag, { at, client: require(join(at, 'client.js')) }); }
+    try { for (const f of ['client.js', 'merge.js']) await writeFile(join(at, f), execFileSync('git', ['show', `${AT[tag] ?? tag}:web/sync/${f}`], { cwd: new URL('..', import.meta.url), stdio: ['ignore', 'pipe', 'ignore'] })); oldOnes.set(tag, { at, client: require(join(at, 'client.js')) }); }
     catch { await rm(at, { recursive: true, force: true }); oldOnes.set(tag, null); }
   }
   return oldOnes.get(tag)?.client ?? null;
@@ -1061,9 +1061,10 @@ async function randomEdits(seed, { old = [], account = true, whole = false, read
   // Someone with the link to the whole page, who may see all of it and doesn't know where the line ends.
   const r1 = reader ? device({}, reader === 'new' ? C : await oldClient(reader)) : null, rid = r1 && await r1.sync.join(codeOf(pageUrl)), pagers = [...owners, ...(r1 ? [r1] : [])];
   const all = [...pagers, ...others], docOf = (d) => d.docs[d === r1 ? rid : owners.includes(d) ? 'p' : id];
-  // Versions up to 2.10 can double a line by themselves when they merge a page (fixed in 2.11), shared or not. Whoever has it
+  // Older versions can double a line by themselves when they merge a page, shared or not: up to 2.10 any line that moved,
+  // 2.11 one that got a date too. 2.12 doesn't. Whoever has it
   // twice first made it: if that's one of those, it isn't the link's doing.
-  const theirsTwice = new Set(), twice = new Set(), older = new Set([...owners.slice(2).filter((_, i) => old[i] !== 'v2.11'), ...(r1 && reader === 'v2.10' ? [r1] : [])]);
+  const theirsTwice = new Set(), twice = new Set(), older = new Set([...owners.slice(2), ...(r1 && reader === 'v2.10' ? [r1] : [])]);
   const count = (d) => { const t = docOf(d)?.text ?? ''; for (const w of [...by.keys(), root]) if (!twice.has(w) && t.split(w).length > 2) { twice.add(w); if (older.has(d)) theirsTwice.add(w); } };
   for (const d of all) d.applied = () => count(d);
   // The owner looks at what's under a paused line, puts it right, and goes on.
@@ -1075,7 +1076,9 @@ async function randomEdits(seed, { old = [], account = true, whole = false, read
     const seen = new Set(), once = (x) => { const w = /[a-z]{8,}/.exec(x)?.[0]; if (!w || !theirsTwice.has(w)) return true; if (seen.has(w)) return false; seen.add(w); return true; };
     const own = l.slice(at + 1, end + 1).filter((x) => !has(x, outside) && !x.includes(root)).filter(once), strays = l.slice(at + 1, end + 1).filter((x) => has(x, outside)).map((x) => x.trim()), rest = [...l.slice(0, at), ...l.slice(end + 1)].filter((x) => !x.includes(root));
     const back = rest.filter((x) => has(x, inside)).filter(once).map((x) => `${pad}  ${x.trim()}`), n = l.slice(0, at).filter((x) => !has(x, inside) && !x.includes(root)).length, kept = rest.filter((x) => !has(x, inside)), all = [...strays, ...kept.slice(0, n)].filter(once);
-    docOf(d).text = [...all, l[at], ...own, ...back, ...kept.slice(n).filter(once)].join('\n'); d.sync.follow();
+    // Where a second copy went, what was under it mustn't end up under the shared line.
+    const below = kept.slice(n).filter(once); for (let i = 0; i < below.length && (!below[i].trim() || depth(below[i]) > depth(l[at])); i++) below[i] = below[i].trim() && pad + below[i].trim();
+    docOf(d).text = [...all, l[at], ...own, ...back, ...below].join('\n'); d.sync.follow();
     const now = docOf(d).text.split('\n').findIndex((x) => x.includes(root)), r = d.sync.lineOf('p', now); trace('looked'); if (!r) return false; try { await d.sync.resumeLine(r); resumed++; } catch {} trace('resumed'); return true;
   };
   const room = C.readLink(code), spied = async () => { const x = onRedis ? redis.data.get([...redis.data.keys()].find((k) => k.endsWith(`:rooms:${room.r}`))).v : await readFile(join(dir, 'rooms', `${room.r}.json`), 'utf8'); const t = JSON.stringify(await C.open(room.k, JSON.parse(x).data)); for (const w of [...outside, 'private']) assert.ok(!t.includes(w), `${say}: “${w}” is in the room: ${t}`); };
