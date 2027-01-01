@@ -95,6 +95,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
     var knownDirs: [String] = [], shownDirs: [String] = [] // the folders in it, and those worth showing (Listing)
     var known: [String: String] = [:]      // file name → the bytes Dynadoro last wrote or read there
     var missing = Set<String>()            // files gone in the last scan (dropped only if still gone in the next)
+    var ours = Set<String>()               // folders Dynadoro made or has had pages in, lowercased: always looked into (scan)
     var pendingFiles: [String] = []        // iCloud files not downloaded yet (their pages are kept from the copy)
     var diskOK = false
     var diskError = ""
@@ -355,6 +356,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
         companionMenuItem = pal
         sub("View", [
             side,
+            mi("Map", #selector(menuMap), "\\", [.command, .shift]),
             hideDone,
             pal,
             .separator(),
@@ -531,6 +533,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
     @objc func menuZoomReset() { send("zoomReset") }
     func applyZoom() { webView.pageZoom = pipOn ? 1 : zoomLevel }
     @objc func menuNewFolder() { showWindow(); send("newFolder") }
+    @objc func menuMap() { showWindow(); send("map") }
     @objc func menuJump() { showWindow(); send("jump") }
     @objc func menuNewPlan() { showWindow(); send("newPlan") }
     @objc func menuNewProject() { showWindow(); send("newProject") }
@@ -1354,6 +1357,13 @@ extension AppDelegate {
         if let s = state, ((s["v"] as? Double) ?? 0) < 4 { backupState(tag: "pre-markdown") }
         // First launch of the build with folders: the same.
         if let s = state, s["docs"] != nil, s["folders"] == nil { backupState(tag: "pre-folders") }
+        // The folders and files the copy knows of, so a folder that's skipped or can't be read at launch keeps its pages too.
+        let files = (state?["docs"] as? [[String: Any]] ?? []).compactMap { $0["file"] as? String }
+        pendingFiles = files
+        for d in files.map({ ($0 as NSString).deletingLastPathComponent }) + (state?["folders"] as? [String] ?? []) {
+            var at = d
+            while !at.isEmpty { ours.insert(Self.dirKey(at)); at = (at as NSString).deletingLastPathComponent }
+        }
         rescanAll()
         watchPages()
     }
@@ -1443,9 +1453,21 @@ extension AppDelegate {
 
     // Pages by path ("Clients/Northwind/Site.md"), in the folder and the folders in it. Not hidden folders, links to other
     // places, bundles, or code (a folder with .git in it, node_modules): their Markdown isn't anyone's pages.
-    // `waiting` is in iCloud, not on this Mac. `closed` are folders that couldn't be read.
-    struct Scan { var files: [String] = [], waiting: [String] = [], dirs: [String] = [], shown: [String] = [], closed: [String] = [] }
-    static func scan(_ root: URL) -> Scan {
+    // A folder in `ours` is looked into whatever it's called ("linear.app") and whatever turned up in it (.git),
+    // and so is any with pages Dynadoro wrote (holdsPages).
+    // `waiting` is in iCloud, not on this Mac. `closed` are folders that couldn't be read, `skipped` those not looked into.
+    struct Scan { var files: [String] = [], waiting: [String] = [], dirs: [String] = [], shown: [String] = [], closed: [String] = [], skipped: [String] = [] }
+    static func dirKey(_ p: String) -> String { p.precomposedStringWithCanonicalMapping.lowercased() }
+    // Whether Dynadoro wrote a page in it, or in a folder right inside it: someone's pages, renamed in Finder or from another Mac.
+    static func holdsPages(_ u: URL, deeper: Bool = true) -> Bool {
+        let all = (try? FileManager.default.contentsOfDirectory(at: u, includingPropertiesForKeys: [.isDirectoryKey, .isSymbolicLinkKey], options: .skipsHiddenFiles)) ?? []
+        if all.contains(where: { isPageName($0.lastPathComponent) && ((try? String(contentsOf: $0, encoding: .utf8)).map(isTempoFile) ?? false) }) { return true }
+        return deeper && all.contains {
+            let v = try? $0.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey])
+            return v?.isDirectory == true && v?.isSymbolicLink != true && $0.lastPathComponent != "node_modules" && holdsPages($0, deeper: false)
+        }
+    }
+    static func scan(_ root: URL, ours: Set<String> = []) -> Scan {
         let fm = FileManager.default
         var out = Scan()
         // Whether there's a page somewhere in it, and whether it's empty.
@@ -1469,10 +1491,10 @@ extension AppDelegate {
                     if isPageName(n) { out.files.append(path); pages = true }
                     continue
                 }
-                if v?.isSymbolicLink == true || v?.isPackage == true || n == "node_modules" || depth >= maxDepth
-                    || fm.fileExists(atPath: dir.appendingPathComponent(n).appendingPathComponent(".git").path) { empty = false; continue }
                 // Accents one way ("é", not "e" + accent), as the web side writes them.
                 let sub = path.precomposedStringWithCanonicalMapping
+                if v?.isSymbolicLink == true || depth >= maxDepth || (!ours.contains(dirKey(sub)) && (v?.isPackage == true || n == "node_modules"
+                    || fm.fileExists(atPath: dir.appendingPathComponent(n).appendingPathComponent(".git").path)) && !holdsPages(dir.appendingPathComponent(n))) { empty = false; out.skipped.append(sub); continue }
                 out.dirs.append(sub)
                 let at = out.shown.count, r = walk(sub, depth + 1)
                 if r.pages || r.empty || out.shown.count > at { out.shown.insert(sub, at: at); pages = pages || r.pages }
@@ -1493,7 +1515,8 @@ extension AppDelegate {
         } else if !isDir.boolValue {
             return Listing(ok: false, error: "\(folderDisplay) isn’t a folder.", files: [:], pending: [])
         }
-        let found = Self.scan(pagesDir)
+        let found = Self.scan(pagesDir, ours: ours)
+        ours.formUnion(found.dirs.map(Self.dirKey))
         if found.closed.contains("") {
             return Listing(ok: false, error: "Dynadoro can’t open \(folderDisplay). If macOS asked about access, allow it in System Settings → Privacy & Security → Files and Folders.", files: [:], pending: [])
         }
@@ -1501,11 +1524,11 @@ extension AppDelegate {
         // In iCloud but not here: ask for it, and keep the page until it arrives.
         for f in found.waiting { l.pending.append(f); try? fm.startDownloadingUbiquitousItem(at: pagesDir.appendingPathComponent(f)) }
         for f in found.files { if let s = read(pagesDir.appendingPathComponent(f)) { l.files[f] = s } else { l.pending.append(f) } }
-        // A folder that can't be read hasn't lost its pages: keep what was there.
-        for d in found.closed {
+        // A folder that can't be read, or isn't looked into, hasn't lost its pages: keep what was there.
+        for d in found.closed + found.skipped {
             l.pending += Set(known.keys).union(pendingFiles).filter { $0.hasPrefix(d + "/") }
-            for k in knownDirs where k.hasPrefix(d + "/") { l.dirs.append(k) }
-            for k in shownDirs where k.hasPrefix(d + "/") { l.shown.append(k) }
+            for k in knownDirs where k.hasPrefix(d + "/") || (k == d && !l.dirs.contains(k)) { l.dirs.append(k) }
+            for k in shownDirs where k.hasPrefix(d + "/") || (k == d && !l.shown.contains(k)) { l.shown.append(k) }
         }
         return l
     }
@@ -1605,7 +1628,7 @@ extension AppDelegate {
         if !pages.isEmpty { reply = writePages(pages, verify: false) }
         for d in dirs?["drop"] as? [String] ?? [] { dropDir(d) }
         if dirs != nil {
-            let now = Self.scan(pagesDir)
+            let now = Self.scan(pagesDir, ours: ours)
             if now.closed.isEmpty { knownDirs = now.dirs; shownDirs = now.shown; reply["dirs"] = now.dirs; reply["shown"] = now.shown }
         }
         if let s = body["data"] as? String {
@@ -1636,7 +1659,7 @@ extension AppDelegate {
             } else {
                 guard (try? fm.createDirectory(at: u, withIntermediateDirectories: false)) != nil else { return false }
             }
-            at = want
+            at = want; ours.insert(Self.dirKey(want))
         }
         return true
     }
@@ -1651,6 +1674,8 @@ extension AppDelegate {
         func moved(_ f: String) -> String { f.hasPrefix(from + "/") ? to + f.dropFirst(from.count) : f }
         known = Dictionary(known.map { (moved($0.key), $0.value) }, uniquingKeysWith: { x, _ in x })
         missing = Set(missing.map(moved)); pendingFiles = pendingFiles.map(moved)
+        let was = Self.dirKey(from), now = Self.dirKey(to)
+        ours = Set(ours.map { $0 == was || $0.hasPrefix(was + "/") ? now + $0.dropFirst(was.count) : $0 }).union([now])
         return true
     }
     // Takes a folder away only when nothing is left in it. Anything Dynadoro doesn't know stays where it is.
@@ -1690,7 +1715,15 @@ extension AppDelegate {
             if !dir.isEmpty, !makeDir(dir) { failed.append(id); err = "Dynadoro couldn’t make the folder “\(dir)” in \(folderDisplay)."; continue }
             let file = freeName(want, id: id, prev: prev)
             let dest = pagesDir.appendingPathComponent(file)
-            if let prev, prev != file {
+            let moved = p["moved"] as? Bool == true
+            if moved, let prev, prev != file, pendingFiles.contains(prev) {
+                // In iCloud, not on this Mac: it goes along unread, as itself or as its placeholder (".Name.md.icloud").
+                func holder(_ u: URL) -> URL { u.deletingLastPathComponent().appendingPathComponent(".\(u.lastPathComponent).icloud") }
+                let src = pagesDir.appendingPathComponent(prev)
+                for (a, b) in [(src, dest), (holder(src), holder(dest))] where fm.fileExists(atPath: a.path) && !fm.fileExists(atPath: b.path) {
+                    if rename(a.path, b.path) == 0 { pendingFiles = pendingFiles.map { $0 == prev ? file : $0 } }
+                }
+            } else if let prev, prev != file {
                 let src = pagesDir.appendingPathComponent(prev)
                 // Only move a file that is still this page's (rename(2) also handles a change of case).
                 if fm.fileExists(atPath: src.path), isPage(src, prev, id),
@@ -1698,9 +1731,14 @@ extension AppDelegate {
                     if rename(src.path, dest.path) == 0 { known[file] = known[prev]; known[prev] = nil }
                 }
             }
+            // Only moved: what the file says stays as it is. If that's newer than what Dynadoro last read, the next scan brings it in.
+            if moved, pendingFiles.contains(file) || (known[file] != nil && fm.fileExists(atPath: dest.path)) {
+                wrote.append(["id": id, "file": file]); scheduleScan(0.3); continue
+            }
             let current = read(dest)
             if current == md { known[file] = md; wrote.append(["id": id, "file": file]); continue }
-            if let current, !Self.isTempoFile(current) { keepOriginal(dest, current) }
+            // Someone else's words that Dynadoro hasn't read yet are kept too.
+            if let current, !Self.isTempoFile(current) || (known[file] != nil && known[file] != current) { keepOriginal(dest, current) }
             do {
                 try Data(md.utf8).write(to: dest, options: .atomic)
                 if verify, read(dest) != md { throw NSError(domain: "Dynadoro", code: 1, userInfo: [NSLocalizedDescriptionKey: "\(file) didn’t read back the same."]) }

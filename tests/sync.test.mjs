@@ -34,6 +34,17 @@ test('merge: the same change arriving twice counts once', () => {
 test('merge: an item changed on one side and its subline on the other', () => {
   assert.equal(M.mergeText(L('A - 5', '  //> a', 'B - 5'), L('✓ A - 5', '  //> a', 'B - 5'), L('A - 5', '  //> a, and b', '  //> c', 'B - 5')), L('✓ A - 5', '  //> a, and b', '  //> c', 'B - 5'));
 });
+test('merge: a line in another place on one side and changed on the other is one line, with the change', () => {
+  const b = L('root', 'alpha', 'bravo', 'delta');
+  for (const [m, t, want] of [
+    [L('root', 'alpha - 58', 'bravo', 'delta'), L('root', 'bravo', 'delta', '  alpha'), L('root', 'bravo', 'delta', '  alpha - 58')],
+    [L('root', 'bravo', 'delta', 'alpha'), L('root', '✓ alpha', 'bravo', 'delta'), L('root', 'bravo', 'delta', '✓ alpha')],
+    [L('alpha', 'root', 'bravo', 'delta'), L('root', 'bravo', 'delta', 'alpha'), null],
+  ]) {
+    const out = M.mergeText(b, m, t); if (want) assert.equal(out, want);
+    for (const w of ['root', 'alpha', 'bravo', 'delta']) assert.equal(out.split(w).length, 2, `${w}: ${out}`);
+  }
+});
 test('merge: a deleted line stays deleted unless the other side changed it', () => {
   assert.equal(M.mergeText(L('a', 'b', 'c'), L('a', 'c'), L('a', 'b', 'c', 'd')), L('a', 'c', 'd'));
   assert.equal(M.mergeText(L('a', 'write - 1', 'c'), L('a', 'c'), L('a', 'write - 2', 'c')), L('a', 'write - 2', 'c'));

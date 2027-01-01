@@ -140,11 +140,30 @@
     return m.concat(t.filter((x) => { const n = left.get(x); if (n) { left.set(x, n - 1); return false; } return true; }));
   }
 
+  // A line that's in another place on one side looks deleted there, and added. If the other side changed it, or has it in
+  // another place again, both would stay. So it goes where it was moved to, once, with both sides' changes. Only a line
+  // whose name is there once in each version, as otherwise it isn't certain which is which.
+  function moves(b, M, T) {
+    const count = (L) => { const n = new Map(); for (const x of L) { const k = identity(x); if (k) n.set(k, (n.get(k) || 0) + 1); } return n; };
+    const inBase = count(b), all = [M, T].map((s) => count([...s.at.filter((x) => x != null), ...s.added.flat()]));
+    const find = (s, k) => { for (const g of s.added) { const i = g.findIndex((x) => typeof x === 'string' && identity(x) === k); if (i >= 0) return { g, i }; } return null; };
+    b.forEach((l, n) => {
+      const k = identity(l); if (!k || (M.at[n] != null && T.at[n] != null) || inBase.get(k) !== 1 || all.some((c) => c.get(k) !== 1)) return;
+      const m = M.at[n] == null ? find(M, k) : null, t = T.at[n] == null ? find(T, k) : null;
+      if ((M.at[n] == null && !m) || (T.at[n] == null && !t)) return;
+      const both = mergeLine(l, m ? m.g[m.i] : M.at[n], t ? t.g[t.i] : T.at[n]);
+      (m || t).g[(m || t).i] = both; if (m && t) t.g[t.i] = [];
+      M.at[n] = T.at[n] = null;
+    });
+    for (const s of [M, T]) s.added = s.added.map((g) => g.flat());
+  }
+
   function mergeText(base, mine, theirs) {
     if (mine === theirs || theirs === base) return mine;
     if (mine === base) return theirs;
     const lines = (s) => (s === '' ? [] : s.split('\n'));
     const b = lines(base), M = side(b, lines(mine)), T = side(b, lines(theirs)), out = [];
+    moves(b, M, T);
     for (let i = 0; i <= b.length; i++) {
       const gm = M.added[i], gt = T.added[i];
       out.push(...(same(gm, gt) ? gm : union(gm, gt)));

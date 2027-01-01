@@ -236,7 +236,7 @@
     // Colours for the theme the page is in now. The names above are all a drawing knows.
     theme(css, light) {
       const v = (n) => css.getPropertyValue(n).trim();
-      k = { warm: v('--focus-a'), gold: v('--focus-b'), rest: v('--break-a'), cool: v('--break-b'), text: v('--text'), pink: light ? '#d2699a' : '#f6a6c8', leaf: light ? '#4b9a5e' : '#62be78', paper: light ? '#efe1c9' : '#f4ecdf', paperInk: '#5a4632', snow: light ? '#a9bccb' : '#eef4fa' };
+      k = { warm: v('--t-danger'), gold: v('--t-accent'), rest: v('--t-rest'), cool: v('--t-link'), text: v('--t-ink'), pink: light ? '#d2699a' : '#f6a6c8', leaf: light ? '#4b9a5e' : '#62be78', paper: light ? '#efe1c9' : '#f4ecdf', paperInk: '#5a4632', snow: light ? '#a9bccb' : '#eef4fa' };
     },
     draw(name, c, g, p, t, e, dt, m, alpha = 1) {
       const f = ART[name]; if (!f) return;
