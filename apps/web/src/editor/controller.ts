@@ -240,7 +240,7 @@ export class Controller {
     clearTimeout(this.settleT); this.settleT = 0;
     if (wait) this.settleT = window.setTimeout(this.settle, wait);
     this.root = zoomed ? v.root : null;
-    const effect = setHidden.of({ hidden, pad });
+    const effect = setHidden.of({ hidden, pad, last: v.to });
     this.view.dispatch({ effects: effect });
     // A caret left on a line that no longer shows goes to the one it's now under.
     const head = this.view.state.selection.main.head, r = hiddenAt(this.view.state.field(hiddenField), head), span = shownSpan(this.view.state);
