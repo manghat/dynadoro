@@ -7079,6 +7079,7 @@ Marketing and planning - 3
     viewLink: () => { closeShareMenu(); viewLink(curDoc()); },
     stopView: () => { closeShareMenu(); const d = curDoc(); stopView(Sync.viewOf(d.id, openedLine(d))); },
     sharedLine: (b) => { closeShareMenu(); const d = curDoc(), l = parseLines(d.text, d.kind)[+b.dataset.line]; if (l && l.type !== 'blank') setZoom(d, l.key); },
+    resumeLine: () => { closeShareMenu(); const d = curDoc(), line = openedLine(d), r = line == null ? null : Sync.lineOf(d.id, line); if (r) Sync.resumeLine(r).then(() => sayNote('Edited together again.'), () => sayNote('Still paused. The page just changed, or the server couldn’t be reached. Look again, then resume.', null, null, 7000)); },
     stopShare: () => { closeShareMenu(); const d = curDoc(), line = openedLine(d); stopShare(d.id, line == null ? null : Sync.lineOf(d.id, line)); },
     stop: (b) => arm(b, 'End it?', () => cmd('stop')),
     toggle: () => window.Tempo.command('toggle'),
@@ -7398,17 +7399,20 @@ Marketing and planning - 3
   const shareOpen = () => { const m = $('#shareMenu'); return !!m && !m.hidden; };
   const editable = (d, line) => !!(line == null ? Sync.linked(d.id) : Sync.lineOf(d.id, line));
   const sharedLines = (d) => [...new Set([...Sync.together(d.id), ...Sync.linesOf(d.id)])].sort((a, b) => a - b);
+  // Why a line edited together is waiting, and what to do about it. The same words are in apps/web (shell/items.tsx).
+  const pausedWhy = (p) => `Paused. ${p.why === 'old' ? 'An older version of Dynadoro changed this page, and it can’t tell where this line ends. Update Dynadoro on that Mac.' : 'Someone with the link to the whole page changed this line.'} ${p.here ? 'Check that everything under this line is meant to be shared, then resume.' : 'Resume it on the device that shared it.'}`;
   function renderShareMenu() {
     const m = $('#shareMenu'), d = curDoc(); if (!m || !d) return;
-    const line = openedLine(d), on = editable(d, line), viewed = !!Sync.viewOf(d.id, line), L = parseLines(d.text, d.kind);
+    const line = openedLine(d), on = editable(d, line), viewed = !!Sync.viewOf(d.id, line), L = parseLines(d.text, d.kind), paused = line == null ? null : Sync.pausedLine(d.id, line);
     const item = (act, name, sub, more = '') => `<button type="button" class="vm-item vm-link" role="menuitem" data-act="${act}"${more}><span class="vm-text"><span class="vm-name">${name}</span><span class="vm-sub">${sub}</span></span></button>`;
     const html = `<p class="vm-what">${line == null ? 'Sharing the whole page' : `Sharing <b>${esc(branchPage(d, line).name)}</b> and what’s under it, not the rest of the page`}</p>`
-      + (on ? item('liveLink', 'Copy live link', `${line == null ? 'This page' : 'This line'} is shared. Changes go both ways`) + item('stopShare', 'Stop sharing', 'The live link stops updating')
+      + (paused ? `<p class="vm-what">${pausedWhy(paused)}</p>` + (paused.here ? item('resumeLine', 'Resume', 'Everything under this line now is shared') : '') + item('stopShare', 'Stop sharing', 'The live link ends')
+      : on ? item('liveLink', 'Copy live link', `${line == null ? 'This page' : 'This line'} is shared. Changes go both ways`) + item('stopShare', 'Stop sharing', 'The live link stops updating')
       : syncAvailable ? item('liveLink', 'Edit together', 'A live link. Changes go both ways') : '')
       + (viewed || syncAvailable ? item('viewLink', viewed ? 'Copy view-only link' : 'View only', 'They see your changes, and can’t edit') : '')
       + (viewed ? item('stopView', 'End view-only link', 'It stops opening') : '')
       + item('copyLink', 'Send a copy', 'They get their own. Later edits stay apart')
-      + (line == null ? sharedLines(d).filter((n) => L[n]).map((n) => item('sharedLine', `“${esc(L[n].title)}” is shared too`, `${Sync.lineOf(d.id, n) ? 'Edited together' : 'View only'}. Open it to copy or end its link`, ` data-line="${n}"`)).join('') : '');
+      + (line == null ? sharedLines(d).filter((n) => L[n]).map((n) => item('sharedLine', `“${esc(L[n].title)}” is shared too`, `${Sync.pausedLine(d.id, n) ? 'Paused. Open it to look, then resume' : `${Sync.lineOf(d.id, n) ? 'Edited together' : 'View only'}. Open it to copy or end its link`}`, ` data-line="${n}"`)).join('') : '');
     if (m._html !== html) { m._html = html; m.innerHTML = html; }
   }
   function openShareMenu() {

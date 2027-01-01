@@ -215,6 +215,16 @@
   }
   // Tells two versions of a page's text apart. Not a secret: it's only kept where the text is.
   function hash(s) { let a = 0x811c9dc5, b = 5381; for (let i = 0; i < s.length; i++) { const c = s.charCodeAt(i); a = Math.imul(a ^ c, 16777619); b = (Math.imul(b, 33) + c) | 0; } return `${s.length}.${(a >>> 0).toString(36)}.${(b >>> 0).toString(36)}`; }
+  // ─── Who wrote it: an app that doesn't know where a shared line ends may have put something private under it ───
+  // Devices that know the line leave a print of the page (`g`) and of the line with what's under it (`c`) beside each
+  // text they write. Others can't, so after one of them changed the line neither fits.
+  const print = (text, i, was) => ({ g: hash(text), c: i >= 0 ? hash(cutLine(text, i)) : was && was.c });
+  // Whether `text` is as such a device left it, or has the line exactly as it did, in one place: { i: where, if it was looked for }.
+  function vouched(x, text) {
+    if (!x || !x.g) return null; if (x.g === hash(text)) return {};
+    const all = text.split('\n').flatMap((l, n) => (l.trim() && x.c && hash(cutLine(text, n)) === x.c ? [n] : []));
+    return all.length === 1 ? { i: all[0] } : null;
+  }
   // Which of the owner's words the room's were built on: the newest it names. When it has lost count, the nearest.
   function builtOn(e, room) {
     const outs = e.out || [], has = (n) => room.n === n || room.past.includes(n);
@@ -236,7 +246,7 @@
   const withViews = (s, views, lines) => ({ ...plain(s), ...Object.fromEntries([...Object.entries(views).map(([r, x]) => [VIEW + r, x]), ...Object.entries(lines).map(([r, x]) => [LINE + r, x])]) });
 
   function createSync({ host, storage, fetch: f, server }) {
-    const blank = () => ({ device: b64(random(9)), server: null, account: null, base: null, version: 0, links: {}, rooms: {}, sent: {}, said: {}, past: {}, left: {}, archive: {}, views: {}, on: {}, at: {}, lost: {}, had: {}, put: {}, lines: {}, spots: {}, giving: {}, split: {}, runAt: 0, ringer: null, verifier: null });
+    const blank = () => ({ device: b64(random(9)), server: null, account: null, base: null, version: 0, links: {}, rooms: {}, sent: {}, said: {}, past: {}, left: {}, archive: {}, views: {}, on: {}, at: {}, lost: {}, had: {}, put: {}, lines: {}, spots: {}, giving: {}, split: {}, told: {}, mess: {}, runAt: 0, ringer: null, verifier: null });
     const load = () => {
       try {
         const s = JSON.parse(storage.get() || '{}');
@@ -405,9 +415,10 @@
         const known = base ? Object.keys(base.pages || {}) : [];
         if (known.length > 1 && !known.some((id) => mine.pages[id])) base = null;
         if (!base && theirs) ({ local, base } = firstJoin(local, theirs));
-        const merged = M.mergeVault(base, local, theirs), placed = joinViews(st.base, theirs); joinLines(theirs, !!got.data);
+        const merged = M.mergeVault(base, local, theirs), placed = joinViews(st.base, theirs); joinLines(theirs, !!got.data); checkLines(st.base, mine, theirs, linked);
         if (merged.settings) merged.settings = withViews(merged.settings, st.views, linesOut(theirs));
         const spots = mergeLines(merged, base, mine, theirs, linked);
+        if (theirs && unseen(Object.keys(spots), (id) => merged.pages[id].text, (id) => (theirs.pages[id] || {}).text, spots).length) merged.settings = withViews(merged.settings, st.views, linesOut(theirs));
         // `local` has the words to keep for these pages; they aren't merged again.
         for (const id of linked) if (merged.pages[id] && local.pages[id]) merged.pages[id] = { ...merged.pages[id], text: local.pages[id].text, name: local.pages[id].name };
         const rooms = notes(merged, theirs, linked); if (rooms) merged.rooms = rooms;
@@ -472,13 +483,15 @@
         const page = host.page(id); if (!page || !theirs) return;
         const known = agreed(link.r, got.data, theirs, past), mine = shared(page), from = known || room.base || undefined, merged = M.mergePage(from, mine, theirs);
         merged.kind = mine.kind; follow(false);
-        const lines = from && linesOn(id).length ? mergeOne(id, merged.text, from.text, mine.text, theirs.text) : null; if (lines) merged.text = lines.text;
+        const prints = read ? printsOf(read) : room.c || {}, owes = checkRoom(id, prints, room.c || {}, theirs.text, from && from.text, mine.text);
+        const lines = from && linesOn(id).length ? mergeOne(id, merged.text, from.text, mine.text, theirs.text, {}, {}, (r) => !keeps(r) && !vouched(printIn(prints, r), theirs.text)) : null; if (lines) merged.text = lines.text;
         if (!M.same(merged, mine)) { follow(false); host.applyPage(id, merged); follow(false); if (lines) for (const [r, i] of Object.entries(lines.at)) place(r, i); }
-        const said = { mine: !!known || room.mine, copy: room.copy }; if (got.data) forget(link.r); st.past[link.r] = past; // what linkWords goes by
-        if (M.same(merged, theirs)) { st.rooms[id] = { base: theirs, version: got.version, ...said }; keep(); return; }
+        const hidden = lines ? unseen(linesOn(id), () => merged.text, () => theirs.text, lines.at) : [];
+        const said = { mine: !!known || room.mine, copy: room.copy, c: prints }; if (got.data) forget(link.r); st.past[link.r] = past; // what linkWords goes by
+        if (!owes && M.same(merged, theirs)) { st.rooms[id] = { base: theirs, version: got.version, ...said }; keep(); return; }
         st.rooms[id] = { base: theirs, version: got.version, ...said }; keep(); // as in syncAccount: theirs is in the page now
         for (const r of linesOn(id)) if (st.on[id] === merged.text) note(r, merged.text, st.at[r]);
-        const data = await seal(link.k, { ...merged, past });
+        const c = printRoom(id, prints, theirs.text, merged.text, hidden), data = await seal(link.k, { ...merged, past, ...(Object.keys(c).length ? { c } : {}) });
         if (ended()) return;
         let put;
         try { put = await call(link.s, 'PUT', `/api/rooms/${link.r}`, { data: sending(link.r, data, merged), version: got.version }); }
@@ -489,7 +502,7 @@
           return;
         }
         // What the account has been told may have changed meanwhile, so `copy` is read now.
-        if (put.status !== 409) { st.rooms[id] = { ...st.rooms[id], base: merged, version: put.version, mine: true }; st.past[link.r] = after(past, data); forget(link.r); keep(); return; }
+        if (put.status !== 409) { st.rooms[id] = { ...st.rooms[id], base: merged, version: put.version, mine: true, c }; st.past[link.r] = after(past, data); forget(link.r); keep(); return; }
       }
     }
 
@@ -552,9 +565,11 @@
       if (!st.links[id]) {
         await claimLines(id);
         const s = cleanServer(serverURL()), page = shared(host.page(id)), k = b64(random(32));
-        const made = await call(s, 'POST', '/api/rooms', { data: await seal(k, page) });
+        follow(false); for (const r of linesOn(id)) if (st.on[id] === page.text) note(r, page.text, st.at[r]);
+        const c = printRoom(id, {}, page.text, page.text, []);
+        const made = await call(s, 'POST', '/api/rooms', { data: await seal(k, { ...page, ...(Object.keys(c).length ? { c } : {}) }) });
         st.links[id] = { s, r: made.id, k, o: made.owner };
-        st.rooms[id] = { base: page, version: made.version, mine: true }; delete st.left[id];
+        st.rooms[id] = { base: page, version: made.version, mine: true, c }; delete st.left[id];
         keep(); host.changed(); claimed.delete(id);
       }
       const l = st.links[id];
@@ -568,7 +583,7 @@
       const got = await call(link.s, 'GET', `/api/rooms/${link.r}?v=0`);
       const read = await open(link.k, got.data), page = cleanPage(read);
       const id = host.addPage(page);
-      st.links[id] = link; st.rooms[id] = { base: page, version: got.version }; st.past[link.r] = after(pastOf(read), got.data);
+      st.links[id] = link; st.rooms[id] = { base: page, version: got.version, c: printsOf(read) }; st.past[link.r] = after(pastOf(read), got.data);
       keep(); host.changed();
       return id;
     }
@@ -596,6 +611,8 @@
       const v = entry(r);
       if (was !== undefined && !st.lost[r]) st.had[r] = was;
       if (i < 0 || !L[i].trim()) { const back = L.flatMap((x, n) => (x.trim() && under(L, n) === st.had[r] ? [n] : [])); if (back.length === 1) i = back[0]; }
+      // Paused, its name is enough: nothing goes anywhere before its owner has opened it and looked.
+      if (i < 0 && v.p) i = L.findIndex((x) => x.trim() === v.t);
       st.at[r] = i;
       if (i >= 0 && L[i].trim()) { if (st.views[r] || v.by) { v.t = L[i].trim(); v.i = i; } delete st.lost[r]; delete st.had[r]; }
       else st.lost[r] = st.lost[r] || Date.now() + (here ? LOST : LOST_THERE);
@@ -715,7 +732,7 @@
     // In memory: `seen`, each room as last read, and `box`, a write the account has noted and the room hasn't answered.
     const seen = new Map(), box = new Map(), waits = new Map(), claimed = new Set(), PATIENCE = 20e3;
     const keeps = (r) => !!st.lines[r] && st.lines[r].by === st.device;
-    function dropLine(r) { delete st.lines[r]; delete st.spots[r]; delete st.giving[r]; for (const k of LOCAL) delete st[k][r]; forget(r); delete st.past[r]; seen.delete(r); box.delete(r); waits.delete(r); }
+    function dropLine(r) { delete st.lines[r]; delete st.spots[r]; delete st.giving[r]; delete st.told[r]; delete st.mess[r]; for (const k of LOCAL) delete st[k][r]; forget(r); delete st.past[r]; seen.delete(r); box.delete(r); waits.delete(r); }
     function endedLine(r) { dropLine(r); st.lines[r] = 0; }
     function keepLine(r, e) {
       const { out, ...rest } = copy(e); st.lines[r] = rest; forget(r); delete st.giving[r]; box.delete(r);
@@ -725,7 +742,7 @@
     // As the account has them. One that a device keeps needs no more there than to be shown and ended.
     function linesOut(v) {
       const t = linesIn(v);
-      return Object.fromEntries(Object.entries(st.lines).map(([r, x]) => { if (!x || !x.by) return [r, x]; const { d, s, k, o, t: words, i, by } = x; return [r, t[r] && t[r].by ? t[r] : { d, s, r, k, o, t: words, i, by }]; }));
+      return Object.fromEntries(Object.entries(st.lines).map(([r, x]) => { if (!x || !x.by) return [r, x]; const { d, s, k, o, t: words, i, by } = x; const { p, ...rest } = t[r] && t[r].by ? t[r] : { d, s, r, k, o, q: x.q, t: words, i, by }, why = keeps(r) ? x.p : p; return [r, why ? { ...rest, p: why } : rest]; }));
     }
     function joinLines(theirs, news) {
       for (const [r, x] of Object.entries(linesIn(theirs))) {
@@ -736,6 +753,68 @@
         else st.lines[r] = copy(x);
       }
       if (news || !st.account || !st.sent[st.account.id]) for (const r of Object.keys(st.giving)) if (keeps(r)) delete st.giving[r]; // that write never landed, and can't any more
+    }
+    // ─── Paused: nothing is sent or taken in until the owner has looked (docs/SYNC.md, "When an app that doesn't know the line changed it") ───
+    // `p`: why. 'old': an app from before this. 'page': someone with the link to the whole page.
+    const resuming = new Map(); // a line → the print of its page when the owner had looked and said to go on
+    function pause(r, why) { if (!st.lines[r].p) st.lines[r].p = why; box.delete(r); waits.delete(r); }
+    function announce() {
+      for (const r of liveLines()) {
+        const e = st.lines[r]; if (!e.p) { delete st.told[r]; continue; } if (st.told[r]) continue; st.told[r] = 1;
+        const page = host.page(e.d), name = page ? titled(page.kind, e.t) : '';
+        host.note(`Editing ${name ? `“${name}”` : 'a line'} together is paused. ${e.p === 'old' ? 'An older version of Dynadoro' : 'Someone with the link to the whole page'} changed it. Open it, then Share, to resume.`);
+      }
+    }
+    // Any change an older app made to the page's text counts, also beside the line: a line it meant for inside may have landed there.
+    // What the account has, before anything of it goes further. It depends on nothing but those words, so each round says the same.
+    function checkLines(base, mine, theirs, linked) {
+      for (const r of liveLines()) {
+        const e = st.lines[r], t = theirs && theirs.pages[e.d]; if (!t || e.p || (e.by && (!keeps(r) || linked.includes(e.d)))) continue;
+        // One this device still keeps has no prints in the account yet: as it is here, or as last agreed, is all that's sure.
+        const b = base && base.pages && base.pages[e.d], m = mine.pages[e.d], at = b ? spot(r, b.text) : undefined;
+        const ok = e.by ? (b && b.text === t.text) || vouched(m && print(m.text, st.at[r]), t.text) || vouched(at >= 0 ? print(b.text, at) : null, t.text) : e.g === hash(t.text);
+        if (!ok) pause(r, 'old'); else if (ok.i >= 0) note(r, t.text, ok.i);
+      }
+      announce();
+    }
+    // `mess`: this device merged the page whole while it had words of its own to add. They may have landed under the line, or
+    // one meant for it outside, and the owner can't have seen that on another device. So until all of it is where the others
+    // have it, this device vouches for nothing: it pauses the line (again). Answers the lines that goes for.
+    function unseen(rs, text, theirs, at) {
+      const out = rs.filter((r) => { if (!st.mess[r] || !st.lines[r]) return false; const id = st.lines[r].d; if (text(id) === theirs(id)) { delete st.mess[r]; return false; } return at[r] !== undefined; });
+      for (const r of out) if (!st.lines[r].by || keeps(r)) pause(r, 'old');
+      if (out.length) announce(); return out;
+    }
+    // The same for a page with a link of its own. There the prints are in what the link stores, by each line's `q`, and
+    // whoever doesn't know the line passes them on (an older app drops them). Answers whether this device has to leave new ones.
+    const printsOf = (read) => Object.fromEntries(Object.entries(read.c && typeof read.c === 'object' ? read.c : {}).filter(([q, x]) => q.length === 8 && Array.isArray(x)).slice(-40));
+    const printIn = (c, r) => { const x = c[st.lines[r].q]; return x ? { g: x[0], c: x[1] } : null; };
+    function checkRoom(id, c, had, text, from, mine) {
+      let owes = false;
+      for (const r of linesOn(id)) {
+        if (!keeps(r)) continue;
+        const known = vouched(printIn(c, r), text), at = from === undefined ? undefined : spot(r, from); owes = owes || !known;
+        const older = !known && !printIn(c, r) && !!printIn(had, r); // newer apps pass the prints on
+        const ok = older || (!known && (printIn(c, r) || {}).g === '') ? null : known || from === text || vouched(at >= 0 ? print(from, at) : null, text) || vouched(st.at[r] >= 0 ? print(mine, st.at[r]) : null, text);
+        if (!ok) { if (!st.lines[r].p) accountSoon(); pause(r, older ? 'old' : 'page'); } else if (ok.i >= 0) note(r, text, ok.i);
+      }
+      announce(); return owes;
+    }
+    function printRoom(id, c, theirs, now, hidden) {
+      const out = { ...c };
+      for (const r of linesOn(id)) { const was = printIn(c, r), q = st.lines[r].q; if (q && hidden.includes(r) && !keeps(r)) out[q] = ['', '']; /* for its keeper to pause */ else if (q && (keeps(r) || vouched(was, theirs))) { const x = print(now, spot(r, now) ?? -1, was); out[q] = [x.g, x.c]; } }
+      return out;
+    }
+    const pausedLine = (id, line) => { const r = linesOn(id).find((x) => st.at[x] === line), e = r && st.lines[r]; return e && e.p ? { why: e.p, here: !e.by || keeps(r) } : null; };
+    // The owner has looked at what's under it: all of that is shared from here on. Only that: if the page changes before the
+    // account has heard, it stays paused.
+    async function resumeLine(r) {
+      follow(true); const e = st.lines[r], page = e && host.page(e.d), i = st.at[r]; if (!e || !e.p) return;
+      if (!page || !(i >= 0)) throw new Error('the line isn’t there');
+      if (e.by && !keeps(r)) throw new Error('another device keeps it');
+      if (e.by && !st.giving[r]) { delete e.p; delete st.mess[r]; delete st.told[r]; keep(); host.changed(); await sync(); return; }
+      delete st.mess[r]; resuming.set(r, hash(page.text)); try { await sync(); } finally { resuming.delete(r); }
+      if (st.lines[r] && st.lines[r].p) throw new Error('still paused');
     }
     const spot = (r, text, e) => { if (text === undefined) return undefined; const h = hash(text), x = (st.spots[r] || []).find(([y]) => y === h); return e && e.h === h ? e.i : x && x[1]; };
     function note(r, text, i) { const h = hash(text); st.spots[r] = [...(st.spots[r] || []).filter(([x]) => x !== h).slice(-11), [h, i]]; }
@@ -751,7 +830,7 @@
     }
     // One page's merge where there are shared lines on it. `text`: merged as usual. → that, with each shared line merged apart
     // from the rest, and where they are in it.
-    function mergeOne(id, text, b, m, t, W = {}, E = {}) {
+    function mergeOne(id, text, b, m, t, W = {}, E = {}, messy = () => false) {
       const rs = linesOn(id), where = rs.map((r) => {
         const x = { b: spot(r, b, W[r]), t: spot(r, t, E[r]), m: m !== undefined && st.on[id] === m ? st.at[r] : spot(r, m) };
         for (let i = 0; i < 2; i++) for (const [to, other] of [['b', b], ['t', t], ['m', m]]) {
@@ -763,15 +842,18 @@
         for (const [k, other] of [['b', b], ['t', t], ['m', m]]) if (x[k] !== undefined && other !== undefined) note(r, other, x[k]);
         return x;
       });
-      const all = (x) => x.b >= 0 && x.m >= 0 && x.t >= 0, apart = b !== undefined && where.some(all) ? mergeAround(b, m, t, where.filter(all)) : null, at = {};
+      // Paused, or about to be: an older app may have moved lines across its edge, so the page is merged whole, like any other.
+      // Kept apart, a line that left on one side and changed on the other would be there twice.
+      rs.forEach((r, k) => { where[k].whole = !!st.lines[r].p || messy(r); });
+      const all = (x) => !x.whole && x.b >= 0 && x.m >= 0 && x.t >= 0, apart = b !== undefined && where.some(all) ? mergeAround(b, m, t, where.filter(all)) : null, at = {};
       if (apart) text = apart.text;
       // Both sides changed the page, and it isn't certain where the line is on one of them: a line from the rest of the page
       // may have been merged in under it. So it's taken for gone, and nothing is sent.
       const unsure = b !== undefined && m !== undefined && t !== undefined && m !== t && m !== b && t !== b;
       let n = 0;
       rs.forEach((r, k) => {
-        const x = where[k];
-        at[r] = apart && all(x) ? apart.at[n++] : unsure ? -1 : text === t && x.t !== undefined ? x.t : text === m && x.m !== undefined ? x.m : Math.max(x.t >= 0 ? find(t, text, x.t) : -1, x.m >= 0 && !(x.t >= 0) ? find(m, text, x.m) : -1);
+        const x = where[k]; if (unsure && !(apart && all(x))) st.mess[r] = 1;
+        at[r] = apart && all(x) ? apart.at[n++] : unsure && !st.lines[r].p ? -1 : text === t && x.t !== undefined ? x.t : text === m && x.m !== undefined ? x.m : Math.max(x.t >= 0 ? find(t, text, x.t) : -1, x.m >= 0 && !(x.t >= 0) ? find(m, text, x.m) : -1);
         note(r, text, at[r]);
       });
       return { text, at };
@@ -797,16 +879,18 @@
     // The account's turn for the lines it keeps: what the rooms have that it doesn't goes in, and what the page has that
     // the rooms don't is noted, before it's sent. → { vault, out: what to send then, at: where each line is in `vault` }
     async function carry(merged, spots, linked) {
-      const at = { ...spots }, text = {}, E = {}, out = [], shared = (d) => linked.includes(d) || !!(merged.links || {})[d] || claimed.has(d);
+      const at = { ...spots }, text = {}, E = {}, out = [], still = new Set(), shared = (d) => linked.includes(d) || !!(merged.links || {})[d] || claimed.has(d);
       const mine = liveLines().filter((r) => merged.pages[st.lines[r].d]);
       for (const r of mine) {
         const e = st.lines[r], id = e.d, kept = keeps(r), here = at[r] ?? st.at[r] ?? -1;
         if (e.by && !kept) continue;
         if (shared(id)) { if (!kept) E[r] = { ...e, by: st.device }; continue; } // the page's own link decides its words now
-        if (here < 0 || st.left[id]) continue;
+        if (here < 0 || st.left[id]) { if (!kept) { E[r] = e; still.add(r); } continue; }
         if (kept) { const { raw, by, ...x } = copy(e); E[r] = { ...x, ...(unanswered(r).length ? { out: unanswered(r) } : {}) }; st.giving[r] = 1; continue; } // from here the account has it
-        E[r] = e; const room = seen.get(r); if (!room || room.v <= e.v) continue;
-        const now = text[id] ?? merged.pages[id].text, body = cutLine(now, here), from = builtOn(e, room), to = takeIn(body, from, inside(room.text));
+        E[r] = e; const room = seen.get(r), now = text[id] ?? merged.pages[id].text;
+        if (e.p) { if (resuming.get(r) !== hash(now)) continue; const { p, ...x } = e; E[r] = x; }
+        if (!room || room.v <= e.v) continue;
+        const body = cutLine(now, here), from = builtOn(e, room), to = takeIn(body, from, inside(room.text));
         E[r] = taken(e, room, from);
         if (to === body) continue;
         const next = putLine(now, here, to), size = (x) => x.split('\n').length; text[id] = next;
@@ -814,8 +898,9 @@
       }
       for (const r of Object.keys(E)) {
         const e = E[r], id = e.d, room = seen.get(r), now = text[id] ?? merged.pages[id].text;
-        if (!e.by && at[r] >= 0) {
-          Object.assign(e === st.lines[r] ? (E[r] = { ...e }) : e, { t: now.split('\n')[at[r]].trim(), i: at[r], h: hash(now) });
+        if (!e.by && at[r] !== undefined) {
+          Object.assign(e === st.lines[r] ? (E[r] = { ...e }) : e, print(now, at[r], e), at[r] >= 0 ? { t: now.split('\n')[at[r]].trim(), i: at[r], h: hash(now) } : {});
+          if (still.has(r) || e.p) continue;
           const send = room && room.v === e.v && !box.has(r) && !st.giving[r] ? toSend(e, merged.pages[id].kind, cutLine(now, at[r]), room) : null, last = (e.out || []).at(-1);
           if (!send) continue;
           // Someone has noted a write that hasn't shown up. It may be on its way.
@@ -839,6 +924,7 @@
         const page = host.page(id), was = merged.pages[id].text, now = sent.text[id]; if (!page) continue;
         const rs = linesOn(id), where = rs.map((r) => ({ b: spot(r, was), m: st.at[r], t: sent.at[r] })), ok = where.every((x) => x.b >= 0 && x.m >= 0 && x.t >= 0);
         const all = (ok && mergeAround(was, page.text, now, where)) || { text: M.mergeText(was, page.text, now) };
+        if (!all.at && page.text !== was) rs.forEach((r) => { st.mess[r] = 1; });
         host.applyPage(id, { ...page, text: all.text }); follow(false);
         // Merged whole because a line couldn't be told apart: taken for gone until the account says where it is.
         rs.forEach((r, k) => place(r, all.at ? all.at[k] : page.text === was ? sent.at[r] : -1));
@@ -867,6 +953,7 @@
         if (!host.page(e.d)) return endLine(r); // deleting a page ends its links
         if (st.lost[r] && Date.now() >= st.lost[r]) { await endLine(r, 'The line you shared is gone, so its live link has ended.'); return accountSoon(); }
       }
+      if (e.p) return;
       try {
         if (keeps(r)) return st.giving[r] ? undefined : await keepRoom(r);
         if (e.by || !st.account || !st.account.key) return;
@@ -887,7 +974,7 @@
     const accountSoon = () => { if (st.account && st.account.key && !gathering) go('account', accountTurn); };
     // This device keeps the line: its own page is where the two meet, as with a link to a whole page.
     async function keepRoom(r) {
-      const mine = () => keeps(r) && !st.giving[r];
+      const mine = () => keeps(r) && !st.giving[r] && !st.lines[r].p;
       for (let tries = 0; tries < 5; tries++) {
         const was = st.lines[r], page = () => host.page(st.lines[r].d);
         const changed = st.at[r] >= 0 && cutLine(page().text, st.at[r]) !== was.b;
@@ -923,7 +1010,7 @@
         const text = page.text, body = cutLine(text, line), s = cleanServer(serverURL()), k = b64(random(32)), title = titled(page.kind, body);
         const data = await seal(k, { kind: page.kind, name: title, text: body }), made = await call(s, 'POST', '/api/rooms', { data });
         follow(true); r = made.id;
-        st.lines[r] = { d: id, s, r, k, o: made.owner, by: st.device, t: text.split('\n')[line].trim(), i: line, v: made.version, b: body, raw: body, n: data.slice(0, 8), nm: title, nt: title };
+        st.lines[r] = { d: id, s, r, k, o: made.owner, by: st.device, q: b64(random(6)), t: text.split('\n')[line].trim(), i: line, v: made.version, b: body, raw: body, n: data.slice(0, 8), nm: title, nt: title };
         st.past[r] = after([], data); st.at[r] = line;
         const now = host.page(id); if (now) { st.on[id] = now.text; put(r, now.text.split('\n'), track(text, now.text, line, true), true, under(text.split('\n'), line)); anchor(id); } // it may have moved while we waited
         keep(); host.changed(); sync();
@@ -991,7 +1078,7 @@
       touchedRun() { if (!lanes.size) st = load(); st.runAt = Date.now(); st.ringer = st.device; keep(); },
       quiet: () => !!(st.account && st.account.key && st.ringer && st.ringer !== st.device),
       linked: (id) => st.links[id] || null,
-      shareView, stopView, viewOf, shareLine, stopLine,
+      shareView, stopView, viewOf, shareLine, stopLine, pausedLine, resumeLine,
       // The link to a line edited together, and where this page's are.
       lineOf: (id, line) => linesOn(id).find((r) => st.at[r] === line) || null,
       together: (id) => linesOn(id).map((r) => (st.at[r] === undefined ? st.lines[r].i : st.at[r])),

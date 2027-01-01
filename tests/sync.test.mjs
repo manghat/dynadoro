@@ -210,18 +210,20 @@ function device(pages = {}, client = C) {
     extras: () => structuredClone({ settings: d.settings, wins: { day: '', n: 0 }, pomoStreak: 0, run: d.run }),
     apply: (v) => { d.docs = Object.fromEntries(v.order.map((id) => [id, structuredClone(v.pages[id])])); d.settings = { ...v.settings }; d.run = structuredClone(v.run.v); d.applied?.(); },
     page: (id) => (d.docs[id] ? { ...d.docs[id] } : null),
-    applyPage: (id, p) => { Object.assign(d.docs[id], p); },
+    applyPage: (id, p) => { Object.assign(d.docs[id], p); d.applied?.(); },
     addPage: (p) => { const id = `got${d.n++}${Math.random()}`; d.docs[id] = { ...p }; return id; },
     branch: (id, line) => cutOut(d.docs[id], line), title: (kind, line) => cutOut({ kind, text: line }, 0)?.name ?? '', untouched: (id) => d.samples.has(id), busy: () => false, backup: () => {}, changed: () => {}, note: (t) => d.notes.push(t),
   };
-  d.sync = client.createSync({ host, server: base, storage: { get: () => d.saved, set: (s) => { d.saved = s; } }, fetch: async (u, o) => {
+  // `use`: the app on this device replaced by another version, with what it had kept.
+  d.use = (c) => { d.sync = c.createSync({ host, server: base, storage: { get: () => d.saved, set: (s) => { d.saved = s; } }, fetch: async (u, o) => {
     if (!d.net) throw new TypeError('offline');
     if (d.flaky?.()) throw new TypeError('never got there');
     if (d.hang?.(String(u), o)) await new Promise((ok, no) => d.held.push({ ok, no })); // no answer, until a test lets go
     const res = await fetch(u, o);
     if (d.lose && o.method === 'PUT' && res.ok) { d.lose--; throw new TypeError('the answer was lost'); }
     return res;
-  } });
+  } }); };
+  d.use(client);
   return d;
 }
 const page = (text, name = 'Today') => ({ kind: 'plan', name, text });
@@ -999,43 +1001,64 @@ test('the line you have open stays on your device', async () => {
 });
 
 // ─── Editing one line together (docs/SYNC.md) ───
-/** The client as Macs on 2.9.4 have it, or null where the tag isn't (a shallow clone). */
-let old294, oldDir;
-test.after(() => oldDir && rm(oldDir, { recursive: true, force: true }));
-async function oldClient() {
-  if (old294 !== undefined) return old294;
-  const at = oldDir = await mkdtemp(join(tmpdir(), 'dyna-old-'));
-  try { for (const f of ['client.js', 'merge.js']) await writeFile(join(at, f), execFileSync('git', ['show', `v2.9.4:web/sync/${f}`], { cwd: new URL('..', import.meta.url), stdio: ['ignore', 'pipe', 'ignore'] })); }
-  catch { return (old294 = null); }
-  return (old294 = require(join(at, 'client.js')));
+/** The client as Macs on that version have it, or null where the tag isn't (a shallow clone). */
+const oldOnes = new Map(), OLD = ['v2.9.4', 'v2.10', 'v2.11'];
+test.after(async () => { for (const x of oldOnes.values()) if (x) await rm(x.at, { recursive: true, force: true }); });
+async function oldClient(tag) {
+  if (!oldOnes.has(tag)) {
+    const at = await mkdtemp(join(tmpdir(), 'dyna-old-'));
+    try { for (const f of ['client.js', 'merge.js']) await writeFile(join(at, f), execFileSync('git', ['show', `${tag}:web/sync/${f}`], { cwd: new URL('..', import.meta.url), stdio: ['ignore', 'pipe', 'ignore'] })); oldOnes.set(tag, { at, client: require(join(at, 'client.js')) }); }
+    catch { await rm(at, { recursive: true, force: true }); oldOnes.set(tag, null); }
+  }
+  return oldOnes.get(tag)?.client ?? null;
 }
 const depth = (x) => x.length - x.trimStart().length;
 /** Where the shared line is, by the word in it that nobody changes. */
 const endOf = (l, i) => { let e = i; for (let n = i + 1; n < l.length; n++) { if (!l[n].trim()) continue; if (depth(l[n]) <= depth(l[i])) break; e = n; } return e; };
 const tidy = (t) => t.replace(/^\s*\n|\n\s*$/g, '').split('\n').map((x) => (x.trim() ? x : '')).join('\n');
 
-async function randomEdits(seed, { old = false, account = true, whole = false, guests = 2, steps = 26, asPage = false } = {}) {
-  const start = seed; const rnd = (n) => (seed = (seed * 16807) % 2147483647) % n, say = `seed ${start} ${JSON.stringify({ old, account, whole, guests })}`;
+const seenPauses = [], madeTwice = [];
+async function randomEdits(seed, { old = [], account = true, whole = false, reader = '', guests = 2, steps = 26, asPage = false } = {}) {
+  const start = seed; const rnd = (n) => (seed = (seed * 16807) % 2147483647) % n, say = `seed ${start} ${JSON.stringify({ old, account, whole, reader, guests })}`;
   const word = () => Array.from({ length: 8 }, () => 'abcdefghijklmnopqrstuvwxyz'[rnd(26)]).join('');
-  next(`both-${start}-${old}-${whole}-${account}`);
+  next(`both-${start}-${old}-${whole}-${account}-${reader}`);
   const outside = new Set(), inside = new Set(), gone = new Set(), by = new Map(), fresh = (set, who) => { const w = word(); set.add(w); by.set(w, who); return w; };
   const o1 = device(), owners = [o1]; const O = (w) => fresh(outside, w), I = (w) => fresh(inside, w), root = `root${word()}`;
   o1.docs.p = page(L(O(o1), `  ${O(o1)} - 5`, O(o1), `  ${root} - 10`, `    ${I(o1)}`, `    ${I(o1)} - 5`, `  ${O(o1)}`, O(o1)), `private${word()}`);
   if (asPage) { outside.clear(); inside.clear(); o1.docs.p = page(L(`${root} - 10`, `  ${I(o1)}`, `  ${I(o1)} - 5`), 'x'); }
   if (account) {
-    await signIn(o1); const o2 = device(); owners.push(o2); if (old) owners.push(device({}, await oldClient()));
+    await signIn(o1); const o2 = device(); owners.push(o2); for (const v of old) owners.push(device({}, await oldClient(v)));
     for (const d of owners.slice(1)) { await signIn(d); await d.sync.enterKey(o1.sync.recoveryKey()); }
   }
-  if (whole) { await o1.sync.share('p'); await o1.sync.sync(); }
+  const pageUrl = whole ? await o1.sync.share('p') : null; if (whole) await o1.sync.sync();
   const code = codeOf(asPage ? await o1.sync.share('p') : await o1.sync.shareLine('p', 3)); await o1.sync.sync();
   for (const d of owners) await d.sync.sync();
-  sub = `guest-${start}-${old}-${whole}-${account}`; const g1 = device(), id = await g1.sync.join(code), others = [g1];
+  sub = `guest-${start}-${old}-${whole}-${account}-${reader}`; const g1 = device(), id = await g1.sync.join(code), others = [g1];
   if (guests > 1) { await signIn(g1); const g2 = device(); others.push(g2); await signIn(g2); await g2.sync.enterKey(g1.sync.recoveryKey()); }
-  const all = [...owners, ...others], docOf = (d) => d.docs[owners.includes(d) ? 'p' : id];
+  // Someone with the link to the whole page, who may see all of it and doesn't know where the line ends.
+  const r1 = reader ? device({}, reader === 'new' ? C : await oldClient(reader)) : null, rid = r1 && await r1.sync.join(codeOf(pageUrl)), pagers = [...owners, ...(r1 ? [r1] : [])];
+  const all = [...pagers, ...others], docOf = (d) => d.docs[d === r1 ? rid : owners.includes(d) ? 'p' : id];
+  // Versions up to 2.10 can double a line by themselves when they merge a page (fixed in 2.11), shared or not. Whoever has it
+  // twice first made it: if that's one of those, it isn't the link's doing.
+  const theirsTwice = new Set(), twice = new Set(), older = new Set([...owners.slice(2).filter((_, i) => old[i] !== 'v2.11'), ...(r1 && reader === 'v2.10' ? [r1] : [])]);
+  const count = (d) => { const t = docOf(d)?.text ?? ''; for (const w of [...by.keys(), root]) if (!twice.has(w) && t.split(w).length > 2) { twice.add(w); if (older.has(d)) theirsTwice.add(w); } };
+  for (const d of all) d.applied = () => count(d);
+  // The owner looks at what's under a paused line, puts it right, and goes on.
+  let resumed = 0;
+  const pausedAt = (d) => { const t = docOf(d)?.text.split('\n') ?? []; return t.findIndex((x, i) => x.includes(root) && d.sync.pausedLine?.('p', i)); };
+  const look = async (d) => {
+    const at = pausedAt(d); if (at < 0 || !d.sync.pausedLine('p', at).here) return false; const l = docOf(d).text.split('\n'), end = endOf(l, at), has = (x, set) => [...set].some((w) => x.includes(w)), pad = ' '.repeat(depth(l[at]));
+    // What's private goes out, what was meant for inside goes back, and a second copy an older app made goes.
+    const seen = new Set(), once = (x) => { const w = /[a-z]{8,}/.exec(x)?.[0]; if (!w || !theirsTwice.has(w)) return true; if (seen.has(w)) return false; seen.add(w); return true; };
+    const own = l.slice(at + 1, end + 1).filter((x) => !has(x, outside) && !x.includes(root)).filter(once), strays = l.slice(at + 1, end + 1).filter((x) => has(x, outside)).map((x) => x.trim()), rest = [...l.slice(0, at), ...l.slice(end + 1)].filter((x) => !x.includes(root));
+    const back = rest.filter((x) => has(x, inside)).filter(once).map((x) => `${pad}  ${x.trim()}`), n = l.slice(0, at).filter((x) => !has(x, inside) && !x.includes(root)).length, kept = rest.filter((x) => !has(x, inside)), all = [...strays, ...kept.slice(0, n)].filter(once);
+    docOf(d).text = [...all, l[at], ...own, ...back, ...kept.slice(n).filter(once)].join('\n'); d.sync.follow();
+    const now = docOf(d).text.split('\n').findIndex((x) => x.includes(root)), r = d.sync.lineOf('p', now); trace('looked'); if (!r) return false; try { await d.sync.resumeLine(r); resumed++; } catch {} trace('resumed'); return true;
+  };
   const room = C.readLink(code), spied = async () => { const x = onRedis ? redis.data.get([...redis.data.keys()].find((k) => k.endsWith(`:rooms:${room.r}`))).v : await readFile(join(dir, 'rooms', `${room.r}.json`), 'utf8'); const t = JSON.stringify(await C.open(room.k, JSON.parse(x).data)); for (const w of [...outside, 'private']) assert.ok(!t.includes(w), `${say}: “${w}” is in the room: ${t}`); };
   let wild = true; for (const d of all) d.flaky = () => wild && !rnd(9);
   const edit = (d) => {
-    const doc = docOf(d); if (!doc) return; const mine = owners.includes(d), l = doc.text.split('\n'), at = l.findIndex((x) => x.includes(root)), end = at < 0 ? -1 : endOf(l, at), how = asPage ? 4 + rnd(8) : rnd(12);
+    const doc = docOf(d); if (!doc) return; const mine = pagers.includes(d), l = doc.text.split('\n'), at = l.findIndex((x) => x.includes(root)), end = at < 0 ? -1 : endOf(l, at), how = asPage ? 4 + rnd(8) : rnd(12);
     const put = () => { doc.text = l.join('\n'); if (d.sync.follow) d.sync.follow(); };
     const wordIn = (x) => /[a-z]{8,}/.exec(x)?.[0];
     if (mine && how < 3) { // outside the line
@@ -1044,7 +1067,7 @@ async function randomEdits(seed, { old = false, account = true, whole = false, g
       const w = wordIn(l[i]); if (w && outside.has(w) && (i + 1 >= l.length || depth(l[i + 1]) <= depth(l[i]))) { gone.add(w); l.splice(i, 1); } return put();
     }
     if (at < 0) return;
-    if (mine && how === 3 && !old) { // the line moves, with what's under it
+    if (mine && how === 3) { // the line moves, with what's under it
       const block = l.splice(at, end - at + 1); const tops = l.flatMap((x, i) => (x.trim() && !depth(x) ? [i] : [])), to = rnd(2) ? l.length : tops[rnd(tops.length)] ?? l.length, cut = depth(block[0]);
       l.splice(to, 0, ...block.map((x) => x.slice(Math.min(cut, depth(x))))); return put();
     }
@@ -1059,7 +1082,7 @@ async function randomEdits(seed, { old = false, account = true, whole = false, g
   };
   // TRACE=1 SEED=… RUNS=1 writes down every change to every copy.
   if (process.env.TRACE) console.log(`RUN ${say}`);
-  const logged = all.map(() => ''), trace = (what) => { if (process.env.TRACE) all.forEach((d, i) => { const t = docOf(d)?.text ?? ''; if (t !== logged[i]) console.log(`${what} · ${i}: ${t.split('\n').join(' | ')}`); logged[i] = t; }); };
+  const logged = all.map(() => ''); function trace(what) { if (process.env.TRACE) all.forEach((d, i) => { const t = docOf(d)?.text ?? ''; if (t !== logged[i]) console.log(`${what} · ${i}${pausedAt(d) >= 0 ? ' paused' : ''}: ${t.split('\n').join(' | ')}`); logged[i] = t; }); }
   const spy = process.env.TRACE && setInterval(() => trace('sync'), 0);
   const work = [];
   for (let k = 0; k < steps; k++) {
@@ -1070,9 +1093,16 @@ async function randomEdits(seed, { old = false, account = true, whole = false, g
     if (rnd(3)) work.push(d.sync.sync()); if (!rnd(2)) work.push(all[rnd(all.length)].sync.sync());
     if (!rnd(3)) await Promise.all(work.splice(0)); else await new Promise((ok) => setTimeout(ok, rnd(8)));
     if (!rnd(8)) await spied();
+    if (old.length || reader) { const o = owners[rnd(2) % owners.length]; if (!rnd(3) && pausedAt(o) >= 0) await look(o); }
   }
   wild = false; for (const d of all) { d.net = true; d.lose = 0; } await Promise.all(work); clearInterval(spy); trace('sync');
-  for (let k = 0; k < 7; k++) { for (const d of all) { await d.sync.sync(); trace(`end ${k}`); } ahead += 21e3; }
+  const settled = async () => { for (let k = 0; k < 7; k++) { for (const d of all) { await d.sync.sync(); trace(`end ${k}`); } ahead += 21e3; } };
+  await settled(); await spied();
+  if (rnd(2)) for (const d of owners.slice(2)) { d.use(C); older.delete(d); trace('updated'); } // or they stay as they are, and do nothing
+  for (let k = 0; k < 3 && owners.some((d) => pausedAt(d) >= 0); k++) { for (const d of owners.slice(0, 2)) if (await look(d)) break; await settled(); await spied(); }
+  const pauses = all.flatMap((d) => d.notes).filter((x) => /paused/.test(x)).length; seenPauses.push(pauses, resumed); madeTwice.push(theirsTwice.size);
+  if (!old.length && !reader) assert.equal(pauses, 0, `nothing to pause for: ${say}`);
+  assert.ok(!owners.some((d) => pausedAt(d) >= 0), `it goes on: ${say}`);
   const text = o1.docs.p.text, l = text.split('\n'), at = l.findIndex((x) => x.includes(root)), dump = () => `${say}\n${all.map((d, i) => `── ${i}\n${docOf(d)?.text}`).join('\n')}`;
   for (const d of owners) assert.equal(d.docs.p.text, text, `the owner's devices agree: ${dump()}`);
   for (const d of others) assert.equal(docOf(d).text, docOf(g1).text, `the other person's devices agree: ${dump()}`);
@@ -1082,20 +1112,24 @@ async function randomEdits(seed, { old = false, account = true, whole = false, g
   // A line someone deleted while two others each changed it can come back as both (as with a link to a whole page).
   for (const w of [...outside, ...inside, root]) {
     const n = text.split(w).length - 1; if (n === 2 && gone.has(w) && process.env.ALL) console.log(`TWICE ${say}`);
-    assert.ok(n === 1 || (gone.has(w) && n !== 1 && n <= 2), `“${w}” is there ${n} times${gone.has(w) ? ' (deleted)' : ''}: ${dump()}`);
-    if (!outside.has(w)) assert.equal(docOf(g1).text.split(w).length - 1, n, `“${w}” on both sides: ${dump()}`); else for (const d of others) assert.ok(!d.saved.includes(w) && !JSON.stringify(d.docs).includes(w), `“${w}” reached the other person: ${dump()}`);
+    assert.ok(n === 1 || ((gone.has(w) || theirsTwice.has(w)) && (n <= 2 || theirsTwice.has(w)) && (n || gone.has(w))), `“${w}” is there ${n} times${gone.has(w) ? ' (deleted)' : ''}: ${dump()}`);
+    // Someone with the whole page wrote it, or it was deleted and their change brought it back: it may be beside the line.
+    if (!outside.has(w) && r1 && (by.get(w) === r1 || gone.has(w))) assert.ok(docOf(g1).text.split(w).length - 1 <= n, `“${w}” is only with the other person: ${dump()}`);
+    else if (!outside.has(w)) assert.equal(docOf(g1).text.split(w).length - 1, n, `“${w}” on both sides: ${dump()}`); else for (const d of others) assert.ok(!d.saved.includes(w) && !JSON.stringify(d.docs).includes(w), `“${w}” reached the other person: ${dump()}`);
   }
   await spied(); for (const d of others) assert.ok(!/private/.test(JSON.stringify(d.docs) + d.saved), say);
   const was = all.map((d) => [d.saved && JSON.parse(d.saved).version, docOf(d).text]); for (const d of all) await d.sync.sync();
   assert.deepEqual(all.map((d) => [d.saved && JSON.parse(d.saved).version, docOf(d).text]), was, `and they're done: ${say}`);
 }
 const RUNS = +process.env.RUNS || 12, FROM = +process.env.SEED || 1000;
-for (const [what, o] of Object.entries({ ...(process.env.ASPAGE ? { 'BASELINE': { asPage: true }, 'OLDBASE': { asPage: true, old: true } } : {}),
-  'two devices each': {}, 'and a Mac on 2.9.4': { old: true }, 'without accounts': { account: false, guests: 1 }, 'on a page that’s shared too': { whole: true }, 'on a shared page without an account': { whole: true, account: false, guests: 1 },
+for (const [what, o] of Object.entries({ ...(process.env.ASPAGE ? { 'BASELINE': { asPage: true }, 'OLDBASE': { asPage: true, old: ['v2.9.4'] } } : {}),
+  'two devices each': {}, ...Object.fromEntries(OLD.map((v) => [`and a Mac on ${v.slice(1)}`, { old: [v] }])), 'and two older Macs': { old: ['v2.9.4', 'v2.10'] },
+  'without accounts': { account: false, guests: 1 }, 'on a page that’s shared too': { whole: true }, 'on a shared page without an account': { whole: true, account: false, guests: 1 },
+  'on a page someone else edits': { whole: true, reader: 'new' }, 'on a page someone edits in 2.10': { whole: true, reader: 'v2.10' }, 'on a shared page, and a Mac on 2.10': { whole: true, old: ['v2.10'] },
 })) test(`a line edited together, ${what}: nothing lost, doubled or shown (random edits)`, async (t) => {
-  if (o.old && !(await oldClient())) return t.skip('the tag v2.9.4 isn’t here');
-  const failed = []; for (let i = 0; i < RUNS; i++) await randomEdits(FROM + i * 7919, o).catch((e) => failed.push(e));
-  if (process.env.ALL) failed.forEach((e) => console.log("ALL " + e.message.split("\n")[0]));
+  for (const v of [...(o.old ?? []), ...(o.reader && o.reader !== 'new' ? [o.reader] : [])]) if (!(await oldClient(v))) return t.skip(`the tag ${v} isn’t here`);
+  const failed = []; seenPauses.length = madeTwice.length = 0; for (let i = 0; i < RUNS; i++) await randomEdits(FROM + i * 7919, o).catch((e) => failed.push(e));
+  if (process.env.ALL) { failed.forEach((e) => console.log('ALL ' + e.message.split('\n')[0].slice(0, 300))); console.log(`RESULT ${what}: ${RUNS - failed.length}/${RUNS}, paused in ${seenPauses.filter((n, i) => !(i % 2) && n).length}, resumed ${seenPauses.filter((_, i) => i % 2).reduce((a, b) => a + b, 0)}, doubled by the older app itself in ${madeTwice.filter(Boolean).length}`); }
   if (failed.length) assert.fail(`${failed.length} of ${RUNS} runs failed. The first: ${failed[0].stack}`);
 });
 // ─── Case by case ───
@@ -1190,6 +1224,37 @@ test('closed just as the account’s words reach the page: they aren’t taken f
   b.applied = () => { b.applied = null; queueMicrotask(() => b.sync.reload()); }; await b.sync.sync(); assert.equal(b.applied, null); assert.match(b.docs.p.text, /from g/);
   await change(g, id, () => L('Copy - 30', 'Left edge', '  Hero', '  Pricing', '  from g')); await settle(a, b, g);
   for (const t of [a.docs.p.text, b.docs.p.text, g.docs[id].text]) for (const w of ['from g', 'from b', 'Hero', 'Pricing']) assert.equal(t.split(w).length, 2, `${w}: ${t}`);
+});
+// ─── An app that doesn't know where the line ends ───
+const inRoom = async (url) => { const l = C.readLink(codeOf(url)); return JSON.stringify(await C.open(l.k, (await (await send('GET', `/api/rooms/${l.r}?v=0`)).json()).data)); };
+const resume = (d, n) => d.sync.resumeLine(d.sync.lineOf('p', n));
+for (const v of OLD) test(`an older app (${v}) on the account writes in the page: paused both ways until the owner has looked`, async (t) => {
+  if (!(await oldClient(v))) return t.skip('no such tag here');
+  const { a, b, g, id, url } = await together(`pause-${v}`), o = device({}, await oldClient(v)); await signIn(o); await o.sync.enterKey(a.sync.recoveryKey()); await settle(a, b, o, g);
+  // Its timer, its settings and its other pages are no reason to.
+  o.run = { docId: 'p', phase: 'work' }; o.sync.touchedRun(); o.docs.z = page('Other', 'Z'); await settle(o, a, b); assert.ok(a.docs.z); assert.equal(a.sync.pausedLine('p', 2), null);
+  o.docs.p.text = o.docs.p.text.replace('    Pricing', '    Pricing\n    private'); await settle(o, a, b);
+  for (const d of [a, b]) { assert.deepEqual(d.sync.pausedLine('p', 2), { why: 'old', here: true }); assert.equal(d.notes.filter((x) => /“Copy” together is paused/.test(x)).length, 1, 'said once'); }
+  await change(a, 'p', (x) => x.replace('Hero', 'Hero by a')); await change(g, id, (x) => `${x}\n  from g`); await settle(a, b, o, g);
+  assert.doesNotMatch(await inRoom(url), /private|by a/); assert.doesNotMatch(a.docs.p.text, /from g/); assert.match(b.docs.p.text, /Hero by a/, 'your own devices go on');
+  await change(b, 'p', (x) => x.replace('    private\n', '')); await resume(b, 2); await settle(b, a, o, g);
+  assert.equal(g.docs[id].text, L('Copy - 30', '  Hero by a', '  Pricing', '  from g')); assert.equal(under1(a), g.docs[id].text); assert.equal(a.sync.pausedLine('p', 2), null);
+  o.docs.p.text += '\nonce more'; await settle(o, a); assert.equal(a.sync.pausedLine('p', 2).why, 'old', 'and again the next time');
+});
+test('resuming is for what the owner saw: if the page changes first, it stays paused', async (t) => {
+  if (!(await oldClient('v2.10'))) return t.skip('no such tag here');
+  const { a, b, g, url } = await together('pause-race'), o = device({}, await oldClient('v2.10')); await signIn(o); await o.sync.enterKey(a.sync.recoveryKey()); await settle(a, b, o, g);
+  o.docs.p.text += '\nold'; await settle(o, a, b); o.docs.p.text = o.docs.p.text.replace('    Hero', '    Hero\n    private'); await o.sync.sync();
+  await assert.rejects(resume(a, 2)); assert.ok(a.sync.pausedLine('p', 2)); assert.doesNotMatch(await inRoom(url), /private/);
+  a.net = false; await assert.rejects(resume(a, 2)); a.net = true; assert.ok(a.sync.pausedLine('p', 2));
+});
+test('a page shared whole: someone there editing elsewhere pauses nothing, and in the line it does', async () => {
+  const { a, b, g, id, url } = await together('pause-page'), h = device(), pid = await h.sync.join(codeOf(await a.sync.share('p'))), all = [a, b, h, g]; await settle(...all);
+  await change(h, pid, (t) => `${t}\nfrom h`); await change(b, 'p', (t) => t.replace('Hero', 'Hero by b')); await settle(...all);
+  assert.equal(a.sync.pausedLine('p', 2), null); assert.match(g.docs[id].text, /Hero by b/);
+  await change(h, pid, (t) => t.replace('    Pricing', '    Pricing\n    h in it')); await settle(...all);
+  assert.deepEqual(a.sync.pausedLine('p', 2), { why: 'page', here: true }); assert.deepEqual(b.sync.pausedLine('p', 2), { why: 'page', here: false }); assert.doesNotMatch(await inRoom(url), /h in it/);
+  await assert.rejects(resume(b, 2)); await resume(a, 2); await settle(...all); assert.match(g.docs[id].text, /h in it/); assert.equal(b.sync.pausedLine('p', 2), null);
 });
 test('the shared line moved while another device writes in that spot: what it wrote stays outside', () => {
   const b = L('Home', '  paint', 'Launch', '  Copy', '    Hero', 'Last'), moved = L('Home', '  paint', 'Copy', '  Hero', 'Launch', 'Last'), wrote = L('Home', '  paint', '  private', 'Launch', '  Copy', '    Hero', 'Last');

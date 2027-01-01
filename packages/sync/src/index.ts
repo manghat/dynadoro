@@ -28,6 +28,8 @@ export interface SyncClient {
   shareView(id: string, line?: number | null): Promise<string>; stopView(link: string): Promise<void>; viewOf(id: string, line?: number | null): string | null;
   /** One line edited together: its link, the link's id, and where this page's are. */
   shareLine(id: string, line: number): Promise<string>; stopLine(link: string): Promise<void>; lineOf(id: string, line: number): string | null; together(id: string): number[];
+  /** Paused: an app that can't tell where the line ends changed it. `here`: this device can resume it, once its owner has looked. */
+  pausedLine(id: string, line: number): { why: "old" | "page"; here: boolean } | null; resumeLine(link: string): Promise<void>;
   linesOf(id: string): number[]; follow(here?: boolean): void;
   linked(id: string): { s: string; r: string; k: string; o?: string } | null; active(): boolean; account(): SyncAccount | null;
   recoveryKey(): string; server(): string; setServer(s: string): boolean; status(): { at: number; error: string }; reload(): void;

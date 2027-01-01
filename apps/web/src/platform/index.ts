@@ -252,6 +252,8 @@ export async function createPlatform(): Promise<Platform & { inside: Inside; sto
         }
         say("Live link copied. Anyone with it can edit this page.", { label: "Stop sharing", run: () => void this.stop(docId) }, 9000, docId, `Live link to ${d.name ? `“${d.name}”` : "your untitled page"} copied. Anyone with it can edit that page.`);
       },
+      paused: (docId, line) => (line == null ? null : sync.client.pausedLine(docId, line)),
+      resume: (docId, line) => sync.act(async (c) => { const r = c.lineOf(docId, line); if (r) await c.resumeLine(r); }).then(() => say("Edited together again."), () => say("Still paused. The page just changed, or the server couldn’t be reached. Look again, then resume.", undefined, 7000)),
       viewed: (docId, line) => !!sync.client.viewOf(docId, line),
       lines: (docId) => [...new Set([...sync.client.together(docId), ...sync.client.linesOf(docId)])].filter((n) => n >= 0).sort((a, b) => a - b),
       async shareView(docId, line) {

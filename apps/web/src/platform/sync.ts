@@ -129,7 +129,7 @@ export function createSyncControl(o: SyncParts): SyncControl {
   const look = (): SyncView => {
     const account = client.account(), st = client.status();
     let waiting = false; try { waiting = !!(JSON.parse(keeper.sync.state ?? "{}") as Json).verifier; } catch { /* not signed in */ }
-    return { available, account: account && { ...account }, locked: !!account && !account.key, busy: running, at: st.at, error: trouble || st.error, server: client.server(), links: core.state.docs.flatMap(({ id }) => [...(client.linked(id) ? [id] : []), ...(client.viewOf(id) ? [`${id} view`] : []), ...client.linesOf(id).map((n) => `${id} ${n}`), ...client.together(id).map((n) => `${id} ${n} together`)]), waiting };
+    return { available, account: account && { ...account }, locked: !!account && !account.key, busy: running, at: st.at, error: trouble || st.error, server: client.server(), links: core.state.docs.flatMap(({ id }) => [...(client.linked(id) ? [id] : []), ...(client.viewOf(id) ? [`${id} view`] : []), ...client.linesOf(id).map((n) => `${id} ${n}`), ...client.together(id).map((n) => `${id} ${n} ${client.pausedLine(id, n) ? "paused" : "together"}`)]), waiting };
   };
   const view = live<SyncView>(look());
   const show = () => { const v = look(); if (!Merge.same(v, view.get())) view.set(v); };

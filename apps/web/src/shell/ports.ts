@@ -105,6 +105,8 @@ export interface Platform {
     available: boolean;
     /** Editable links, to the page or to one line (`line`) and what's under it. */
     shared(docId: string, line?: number | null): boolean; share(docId: string, line?: number | null): Promise<void>; stop(docId: string, line?: number | null, link?: string | null): Promise<void>;
+    /** A line edited together that waits for its owner to look at it, and going on. */
+    paused(docId: string, line: number | null): { why: "old" | "page"; here: boolean } | null; resume(docId: string, line: number): Promise<void>;
     /** View-only links, to the page (`line` null) or to one line and what's under it. `lines`: the page's lines with a link of either kind. */
     viewed(docId: string, line: number | null): boolean; lines(docId: string): number[];
     shareView(docId: string, line: number | null): Promise<void>; stopView(docId: string, line: number | null, link?: string | null): Promise<void>;
