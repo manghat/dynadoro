@@ -35,7 +35,9 @@ Open [dynadoro.app/app](https://www.dynadoro.app/app/) in any browser. No accoun
 
 ## Install on a Mac
 
-Free and open source (MIT). Any Mac on macOS 13 or later, Apple silicon or Intel.
+Dynadoro is free and open source (MIT). To sync between your devices, [host the server yourself](server/README.md) for free, or use ours for $30 a year or $3 a month, plus any tax. The first 14 days are free, no card needed.
+
+Any Mac on macOS 13 or later, Apple silicon or Intel.
 
 ```bash
 curl -fsSL https://dynadoro.app/install.sh | bash      # one line

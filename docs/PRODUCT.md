@@ -175,7 +175,8 @@ The owner: "the dynalist and pomodoro having a baby, but the superpowers it now 
 - **The picture:** one square is a pomodoro, and a day is a column that holds five. The planner on the page runs the app's own rules.
 - **We say what it can tell you, not that you'll finish.** It replaces "Write your day like a note. It runs itself": a focus block waits for you by default.
 - **Order:** the week, the day, one square, guesses against what things took, every project together, devices, the text file, questions. How to install it is its own page, `/install`.
-- **Left out on purpose:** sync and its price, until paying works; the lists of keys, swipes and syntax; live links.
+- **The price is one of the questions** (added Jan 2027, once paying worked), not a section. Two choices, said plainly (owner): host sync yourself for free, or pay for ours. No promise that anything is free for ever.
+- **Left out on purpose:** the lists of keys, swipes and syntax; live links.
 - Static, nothing loaded from elsewhere, no trackers.
 
 ## Try it in the browser (built, Dec 2026)
