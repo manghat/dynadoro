@@ -43,7 +43,7 @@ test("random moves, renames, deletes and undos end up the same as in the Mac app
     }
     o.close();
   }
-});
+}, 60_000); // sixty pages of the real app: slow on a busy computer, and not about speed
 
 const open = (more = {}) => coreOf(assemble({ v: 4, current: "a", settings: {}, folders: ["Work", "Work/Site"], docs: [["t", "plan", ""], ["a", "project", ""], ["w", "project", "Work"], ["s", "project", "Work/Site"]].map(([id, kind, dir]) => ({ id, kind, name: id, text: "x - 2", progress: {}, dir })), ...more }, { now: () => NOW }));
 const fact = (c: Core, id: string) => c.side.facts()(c.side.node(id)!);
