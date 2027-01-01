@@ -1040,7 +1040,7 @@ async function randomEdits(seed, { old = false, account = true, whole = false, g
     const wordIn = (x) => /[a-z]{8,}/.exec(x)?.[0];
     if (mine && how < 3) { // outside the line
       const spots = l.flatMap((_, i) => (i <= at || i > end + 1 || at < 0 ? [i] : [])), i = spots[rnd(spots.length)];
-      if (i === at || !l[i]?.trim() || how) { const deep = i > 0 && i <= at ? Math.min(depth(l[i]), depth(l[i - 1]) + 2) : 0; l.splice(i > end ? l.length : i, 0, ' '.repeat(deep) + O(d)); return put(); }
+      if (i === at || !l[i]?.trim() || how) { const after = rnd(2) ? end + 1 : l.length, deep = i > end ? (after === end + 1 ? rnd(2) * depth(l[at]) : 0) : i > 0 && i <= at ? Math.min(depth(l[i]), depth(l[i - 1]) + 2) : 0; l.splice(i > end ? after : i, 0, ' '.repeat(deep) + O(d)); return put(); }
       const w = wordIn(l[i]); if (w && outside.has(w) && (i + 1 >= l.length || depth(l[i + 1]) <= depth(l[i]))) { gone.add(w); l.splice(i, 1); } return put();
     }
     if (at < 0) return;
@@ -1190,4 +1190,11 @@ test('closed just as the account’s words reach the page: they aren’t taken f
   b.applied = () => { b.applied = null; queueMicrotask(() => b.sync.reload()); }; await b.sync.sync(); assert.equal(b.applied, null); assert.match(b.docs.p.text, /from g/);
   await change(g, id, () => L('Copy - 30', 'Left edge', '  Hero', '  Pricing', '  from g')); await settle(a, b, g);
   for (const t of [a.docs.p.text, b.docs.p.text, g.docs[id].text]) for (const w of ['from g', 'from b', 'Hero', 'Pricing']) assert.equal(t.split(w).length, 2, `${w}: ${t}`);
+});
+test('the shared line moved while another device writes in that spot: what it wrote stays outside', () => {
+  const b = L('Home', '  paint', 'Launch', '  Copy', '    Hero', 'Last'), moved = L('Home', '  paint', 'Copy', '  Hero', 'Launch', 'Last'), wrote = L('Home', '  paint', '  private', 'Launch', '  Copy', '    Hero', 'Last');
+  for (const [m, t, at] of [[moved, wrote, { b: 3, m: 2, t: 4 }], [wrote, moved, { b: 3, m: 4, t: 2 }]]) {
+    const out = C.mergeAround(b, m, t, [at]), l = out.text.split('\n'); assert.equal(l[out.at[0]], 'Copy');
+    assert.equal(l.slice(out.at[0], endOf(l, out.at[0]) + 1).join('\n'), L('Copy', '  Hero')); assert.equal(out.text.split('private').length, 2, out.text);
+  }
 });

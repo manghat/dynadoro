@@ -182,7 +182,13 @@
       }
       return [...out, L.filter((x) => x !== null).join('\n')];
     };
-    const B = parted(base, 'b'), T = parted(theirs, 't'), both = parted(mine, 'm').map((m, k) => M.mergeText(B[k], m, T[k]));
+    // Nothing is under a mark. A line the merge put there belongs to what's above it, and would be shared by mistake.
+    const clear = (text) => {
+      const L = text.split('\n');
+      for (let i = 0; i < L.length; i++) if (MARK.test(L[i])) { const e = branchEnd(L, i); if (e > i) { L.splice(i, e - i + 1, ...L.slice(i + 1, e + 1), L[i]); i--; } }
+      return L.join('\n');
+    };
+    const B = parted(base, 'b'), T = parted(theirs, 't'), both = parted(mine, 'm').map((m, k) => clear(M.mergeText(B[k], m, T[k])));
     const out = [], to = [];
     const grow = (text, lead) => {
       for (const x of text.split('\n')) {
@@ -834,7 +840,8 @@
         const rs = linesOn(id), where = rs.map((r) => ({ b: spot(r, was), m: st.at[r], t: sent.at[r] })), ok = where.every((x) => x.b >= 0 && x.m >= 0 && x.t >= 0);
         const all = (ok && mergeAround(was, page.text, now, where)) || { text: M.mergeText(was, page.text, now) };
         host.applyPage(id, { ...page, text: all.text }); follow(false);
-        if (all.at) rs.forEach((r, k) => place(r, all.at[k]));
+        // Merged whole because a line couldn't be told apart: taken for gone until the account says where it is.
+        rs.forEach((r, k) => place(r, all.at ? all.at[k] : page.text === was ? sent.at[r] : -1));
       }
       for (const [r, e] of Object.entries(sent.entries)) {
         if (!st.lines[r]) continue; // ended while we waited
