@@ -28,7 +28,7 @@ function device(pages: Record<string, Page>, flushes = true) {
   const host: SyncHost = {
     pages: () => structuredClone(d.docs) as never, order: () => Object.keys(d.docs), extras: () => ({ settings: {}, wins: { day: "", n: 0 }, pomoStreak: 0, run: null }),
     apply: (v) => { d.docs = structuredClone(v.pages) as never; }, page: (id) => (d.docs[id] ? { ...d.docs[id] } : null), applyPage: (id, p) => { Object.assign(d.docs[id]!, p); },
-    addPage: (p) => { d.docs.got = p as never; return "got"; }, untouched: () => false, busy: () => false, backup() {}, changed() {}, note() {},
+    addPage: (p) => { d.docs.got = p as never; return "got"; }, branch: () => null, untouched: () => false, busy: () => false, backup() {}, changed() {}, note() {},
   };
   /** A new tab. After one that closed in peace everything is saved; after a killed one there's only what it had flushed. */
   const start = (killed = false) => {

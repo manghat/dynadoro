@@ -206,6 +206,7 @@ export function createShell(platform: Platform, Ledger: ComponentType<LedgerProp
     use(r: AnyRouter) { router = r; now.key = ""; r.subscribe("onBeforeNavigate", leave); r.subscribe("onResolved", arrive); },
     place, settle, openPage, closePlace, can, back: () => step(-1), forward: () => step(1),
     openTag: (tag: string) => { ui.set({ sheet: null, palette: false, find: null }); go("/tag/$", { params: { _splat: tag } }); },
+    openView: (code: string, replace?: boolean) => { ui.set({ sheet: null, palette: false, find: null }); go("/view/$code", { params: { code }, replace }); },
     openSearch, openSettings, go,
     say, hush, run, told, page, start, goToRun, goToAsk, newPage, deletePage, importFiles, lost, zoomCame, end, openFind, closeFind,
     set: (settings: Parameters<typeof core.dispatch>[0] extends infer C ? (C extends { do: "set"; settings: infer S } ? S : never) : never) => core.dispatch({ do: "set", settings }),

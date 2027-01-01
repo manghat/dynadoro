@@ -24,7 +24,9 @@ export function shareText(core: Core, d: Doc): string {
     return m[1]! + (BOX.test(body) ? body.replace(/\[[xX]\]/, "[ ]") : body.replace(DONE, ""));
   }).join("\n");
 }
-export async function packPage(core: Core, d: Doc): Promise<string> {
+/** `line`: only that line and what's under it. */
+export async function packPage(core: Core, page: Doc, line: number | null = null): Promise<string> {
+  const d = line == null ? page : { ...page, ...core.branchPage(page, line)! };
   const raw = new TextEncoder().encode(JSON.stringify([d.kind === "plan" ? "plan" : "project", d.name || "", shareText(core, d)]));
   if (raw.length > MAX) throw new Error("too long");
   return typeof CompressionStream === "function" ? "1" + b64(await through(raw, new CompressionStream("deflate-raw"))) : "0" + b64(raw);

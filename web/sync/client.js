@@ -5,6 +5,7 @@
 //   pages() → { id: page }, order() → [id], extras() → { settings, wins, pomoStreak, run },
 //   apply(vault, mine),            // make the app match `vault`; `mine` is what it held a moment ago
 //   page(id) → page | null, applyPage(id, page), addPage(page) → id,
+//   branch(id, line) → { kind, name, text } | null, // one line of a page and what's under it, and nothing else
 //   untouched(id) → bool,          // a sample page nobody edited
 //   busy() → bool,                 // mid-composition or mid-drag: apply later
 //   backup(),                      // before the first account sync
@@ -67,11 +68,12 @@
   const cleanServer = (s) => {
     try { const u = new URL(String(s).trim()); if (u.protocol !== 'https:' && !(u.protocol === 'http:' && /^(localhost|127\.0\.0\.1)$/.test(u.hostname))) return null; return (u.origin + u.pathname).replace(/\/+$/, ''); } catch (e) { return null; }
   };
-  const linkCode = (l) => 'L' + b64(enc.encode(JSON.stringify([l.s, l.r, l.k])));
-  function readLink(code) {
+  // A view-only link is "V" + the same three, and opens something else (docs/SYNC.md, "View-only links").
+  const linkCode = (l, kind = 'L') => kind + b64(enc.encode(JSON.stringify([l.s, l.r, l.k])));
+  function readLink(code, kind = 'L') {
     try {
       const [s, r, k] = JSON.parse(dec.decode(unb64(code.slice(1))));
-      if (code[0] !== 'L' || !cleanServer(s) || !/^[\w-]{10,40}$/.test(r) || !/^[\w-]{43}$/.test(k)) return null;
+      if (code[0] !== kind || !cleanServer(s) || !/^[\w-]{10,40}$/.test(r) || !/^[\w-]{43}$/.test(k)) return null;
       return { s: cleanServer(s), r, k };
     } catch (e) { return null; }
   }
@@ -84,9 +86,68 @@
   const copy = (v) => JSON.parse(JSON.stringify(v));
   const shared = (p) => ({ kind: p.kind, name: p.name, text: p.text });
 
+  // What a view-only link shows now: { version, page }, with no page if nothing has changed since `version`. It needs
+  // nothing kept, so it's apart from the client. Throws { status: 404 } once the link has ended.
+  async function look(f, code, version = 0) {
+    const l = readLink(code, 'V'); if (!l) throw new Error('not a link');
+    const res = await f(`${l.s}/api/views/${l.r}?v=${version}`, { method: 'GET', cache: 'no-store' });
+    if (!res.ok) throw Object.assign(new Error(`server said ${res.status}`), { status: res.status });
+    const got = await res.json();
+    return { version: got.version, page: got.data ? cleanPage(await open(l.k, got.data)) : null };
+  }
+
+  // ─── Following a shared line through edits (docs/SYNC.md, "Sharing one line") ───
+  const columns = (s) => { let c = 0; for (const x of s) { if (x === '\t') c += 2; else if (x === ' ') c++; else break; } return c; };
+  // The last line of the branch that starts at `i`, going by indentation.
+  function branchEnd(L, i) {
+    let end = i; const at = columns(L[i]);
+    for (let n = i + 1; n < L.length; n++) { if (!L[n].trim()) continue; if (columns(L[n]) <= at) break; end = n; }
+    return end;
+  }
+  // A branch's words, wherever it is and however deep. Two lines with one name are told apart by this.
+  const under = (L, n) => { const at = columns(L[n]); return L.slice(n, branchEnd(L, n) + 1).map((x) => (x.trim() ? columns(x) - at + x.trim() : '')).join('\n'); };
+  // Where line `i` of `before` is in `after`, or -1 when that isn't certain: the wrong line would be shown to people it
+  // wasn't meant for. `here`: the edit was made in this app just now, so what replaces a line in its place is that line.
+  function track(before, after, i, here) {
+    const a = before.split('\n'), b = after.split('\n'); if (before === after || i < 0 || i >= a.length) return i < a.length ? i : -1;
+    let p = 0; while (p < a.length && p < b.length && a[p] === b[p]) p++;
+    let s = 0; while (s < a.length - p && s < b.length - p && a[a.length - 1 - s] === b[b.length - 1 - s]) s++;
+    const to = a.length - s, shift = b.length - a.length, words = a[i].trim(); // a[p..to) is what changed
+    const where = (L) => L.flatMap((x, n) => (x.trim() === words ? [n] : []));
+    const was = words ? where(a) : [], now = words ? where(b) : [];
+    if (was.length > 1 || now.length > 1) {
+      // Several lines say the same. What's under them tells them apart.
+      const end = branchEnd(a, i), mine = under(a, i), same = now.filter((n) => under(b, n) === mine);
+      if (same.length === 1) return same[0];
+      if (now.length < was.length) return -1;
+      if (!same.length) return now.length === was.length && p > i && to <= end + 1 ? i : -1; // changed inside it, nowhere else
+      return p > end ? i : to <= i ? i + shift : -1;
+    }
+    // In its old place, or moved with everything under it. The same words over other lines may be a new line.
+    const still = i < p ? i : i >= to ? i + shift : a.length === b.length ? i : -1;
+    if (now.length) return now[0] === still || under(a, i) === under(b, now[0]) ? now[0] : -1;
+    if (i < p || i >= to) return still; // an empty line
+    const A = a.slice(p, to), B = b.slice(p, b.length - s);
+    if (A.length === 1 && B.length === 1) return here || M.score(words, B[0].trim()) > 0 ? p : -1;
+    const pair = M.align(A.map((x) => x.trim()), B.map((x) => x.trim())).find(([x]) => x === i - p), like = pair ? M.score(words, B[pair[1]].trim()) : 0;
+    return like >= 2 || (here && like > 0) ? p + pair[1] : -1;
+  }
+
+  // The account carries view-only links among the settings, one each, because versions up to 2.9.4 keep the settings
+  // they don't know but drop any other new part of the account. The app never sees them. An ended one is 0.
+  const VIEW = 'link.';
+  const plain = (s) => s && Object.fromEntries(Object.entries(s).filter(([k]) => !k.startsWith(VIEW)));
+  const viewsIn = (v) => Object.fromEntries(Object.entries((v && v.settings) || {}).filter(([k, x]) => k.startsWith(VIEW) && (x === 0 || (x && x.r === k.slice(VIEW.length)))).map(([k, x]) => [k.slice(VIEW.length), x]));
+  const withViews = (s, views) => ({ ...plain(s), ...Object.fromEntries(Object.entries(views).map(([r, x]) => [VIEW + r, x])) });
+
   function createSync({ host, storage, fetch: f, server }) {
-    const blank = () => ({ device: b64(random(9)), server: null, account: null, base: null, version: 0, links: {}, rooms: {}, sent: {}, said: {}, past: {}, left: {}, archive: {}, runAt: 0, ringer: null, verifier: null });
-    const load = () => { try { return { ...blank(), ...JSON.parse(storage.get() || '{}') }; } catch (e) { return blank(); } };
+    const blank = () => ({ device: b64(random(9)), server: null, account: null, base: null, version: 0, links: {}, rooms: {}, sent: {}, said: {}, past: {}, left: {}, archive: {}, views: {}, on: {}, at: {}, lost: {}, had: {}, put: {}, runAt: 0, ringer: null, verifier: null });
+    const load = () => {
+      try {
+        const s = JSON.parse(storage.get() || '{}');
+        return { ...blank(), ...s, ...(s.views ? {} : { views: copy(viewsIn(s.base)) }) }; // written by 2.9.4, which had them among the settings
+      } catch (e) { return blank(); }
+    };
     let st = load(), status = { at: 0, error: '' };
     const keep = () => storage.set(JSON.stringify(st));
     // A write can land while its answer is lost. Each one starts with 16 random characters, its name, noted with its
@@ -123,10 +184,10 @@
 
     const snapshot = () => {
       const x = host.extras();
-      return { pages: host.pages(), order: host.order(), settings: x.settings, wins: x.wins, pomoStreak: x.pomoStreak, run: { v: x.run, at: st.runAt, by: st.ringer }, links: st.links };
+      return { pages: host.pages(), order: host.order(), settings: withViews(x.settings, st.views), wins: x.wins, pomoStreak: x.pomoStreak, run: { v: x.run, at: st.runAt, by: st.ringer }, links: st.links };
     };
-    // The app changed underneath the person: everything except the links, which live here.
-    const withoutLinks = (v) => ({ ...v, links: null });
+    // The app changed underneath the person: everything except the links (both kinds), which live here.
+    const withoutLinks = (v) => ({ ...v, links: null, settings: plain(v.settings) });
 
     // Joining an account for the first time on this device: its settings win over this device's, untouched sample
     // pages stay behind, and a page that's already there under another id isn't added twice. A timer that's going here
@@ -134,7 +195,8 @@
     function firstJoin(mine, theirs) {
       const on = (r) => !!(r && r.v && r.v.phase !== 'done'), stays = on(mine.run) && !(on(theirs.run) && theirs.run.at >= mine.run.at);
       const have = new Map(Object.entries(theirs.pages || {}).map(([id, p]) => [M.stable(shared(p)), id])), twin = (id) => have.get(M.stable(shared(mine.pages[id])));
-      const drop = Object.keys(mine.pages).filter((id) => !(theirs.pages || {})[id] && (twin(id) || (host.untouched(id) && !(stays && mine.run.v.docId === id))));
+      const drop = Object.keys(mine.pages).filter((id) => !(theirs.pages || {})[id] && (twin(id) || (host.untouched(id) && !onPage(id).length && !(stays && mine.run.v.docId === id))));
+      for (const r of drop.flatMap(onPage)) st.views[r].d = twin(st.views[r].d); // the same page, under its other id
       const pages = { ...mine.pages }; drop.forEach((id) => delete pages[id]);
       const local = { ...mine, pages, order: mine.order.filter((id) => pages[id]) };
       if (stays && drop.includes(mine.run.v.docId)) local.run = { ...mine.run, v: { ...mine.run.v, docId: twin(mine.run.v.docId) } };
@@ -238,7 +300,8 @@
         const known = base ? Object.keys(base.pages || {}) : [];
         if (known.length > 1 && !known.some((id) => mine.pages[id])) base = null;
         if (!base && theirs) ({ local, base } = firstJoin(local, theirs));
-        const merged = M.mergeVault(base, local, theirs);
+        const merged = M.mergeVault(base, local, theirs), placed = joinViews(st.base, theirs);
+        if (merged.settings) merged.settings = withViews(merged.settings, st.views);
         // `local` has the words to keep for these pages; they aren't merged again.
         for (const id of linked) if (merged.pages[id] && local.pages[id]) merged.pages[id] = { ...merged.pages[id], text: local.pages[id].text, name: local.pages[id].name };
         const rooms = notes(merged, theirs, linked); if (rooms) merged.rooms = rooms;
@@ -249,9 +312,10 @@
         const show = { ...merged, pages: { ...merged.pages } };
         for (const id of linked) if (show.pages[id] && mine.pages[id]) show.pages[id] = { ...show.pages[id], text: mine.pages[id].text, name: mine.pages[id].name };
         if (!sameVault(withoutLinks(show), withoutLinks(mine))) {
-          host.apply(show, mine);
+          follow(false); host.apply({ ...show, settings: plain(show.settings) }, mine);
           st.runAt = merged.run ? merged.run.at : st.runAt; st.ringer = merged.run ? merged.run.by : st.ringer;
         }
+        follow(false); relocate(placed);
         const settled = () => { for (const id of leaving) delete st.left[id]; };
         if (theirs && sameVault(merged, theirs)) { settled(); st.base = theirs; st.version = got.version; st.past[a.id] = past; forget(a.id); told(merged, linked); keep(); return; }
         // Theirs is in the app now, so it's what the next round starts from, even if this write is refused. Otherwise
@@ -293,7 +357,7 @@
         const page = host.page(id); if (!page || !theirs) return;
         const known = agreed(link.r, got.data, theirs, past), mine = shared(page), merged = M.mergePage(known || room.base || undefined, mine, theirs);
         merged.kind = mine.kind;
-        if (!M.same(merged, mine)) host.applyPage(id, merged);
+        if (!M.same(merged, mine)) { follow(false); host.applyPage(id, merged); follow(false); }
         const said = { mine: !!known || room.mine, copy: room.copy }; if (got.data) forget(link.r); st.past[link.r] = past; // what linkWords goes by
         if (M.same(merged, theirs)) { st.rooms[id] = { base: theirs, version: got.version, ...said }; keep(); return; }
         st.rooms[id] = { base: theirs, version: got.version, ...said }; keep(); // as in syncAccount: theirs is in the page now
@@ -329,7 +393,7 @@
           const error = await lane.turn; lane.turn = null;
           errors.set(key, error);
           if (owed.delete(key) && !error) go('account', accountTurn);
-          status = { at: Date.now(), error: [...errors].filter(([k]) => (k === 'account' ? st.account : st.links[k])).map(([, e]) => e).find(Boolean) || '' };
+          status = { at: Date.now(), error: [...errors].filter(([k]) => (k === 'account' ? st.account : k === 'views' ? liveViews().length : st.links[k])).map(([, e]) => e).find(Boolean) || '' };
           host.changed();
           // Given up on after a long wait: the next check or edit tries again. At once, and a stuck server would keep this
           // busy for good, with whoever waits for sync() behind it.
@@ -339,14 +403,14 @@
       turns().finally(() => { lanes.delete(key); if (!lanes.size) { const done = rest; idle = rest = null; done(); } });
     }
     const goLinks = (ids) => ids.forEach((id) => go(id, () => syncRoom(id)));
-    const late = () => [...lanes].filter(([k, l]) => k !== 'account' && l.turn && Date.now() - l.since < GRACE);
+    const late = () => [...lanes].filter(([k, l]) => k !== 'account' && k !== 'views' && l.turn && Date.now() - l.since < GRACE);
     async function lateLinks() {
       const left = Math.max(0, ...late().map(([, l]) => l.since + GRACE - Date.now()));
       if (left) { let t; await Promise.race([Promise.all(late().map(([, l]) => l.turn)), new Promise((ok) => { t = setTimeout(ok, left); })]); clearTimeout(t); }
     }
     async function accountTurn() {
       await lateLinks();
-      owed.clear(); if (!lanes.get('account').again) lanes.forEach((l, k) => { if (k !== 'account' && l.turn) owed.add(k); });
+      owed.clear(); if (!lanes.get('account').again) lanes.forEach((l, k) => { if (k !== 'account' && k !== 'views' && l.turn) owed.add(k); });
       const a = st.account, before = Object.keys(st.links);
       try { await syncAccount(); }
       catch (e) {
@@ -356,6 +420,7 @@
         else throw e;
       }
       goLinks(Object.keys(st.links).filter((id) => !before.includes(id)));
+      if (liveViews().length) go('views', viewsTurn); // after the account, so what's published isn't older than what it has
     }
     // Resolves once nothing is on its way any more.
     function sync() {
@@ -394,6 +459,132 @@
       leave(id); keep(); host.changed(); sync();
     }
 
+    // ─── View-only links (docs/SYNC.md) ───
+    // `views`: { id: { d: page, s: server, r: id, k: reading key, w: writing secret, t, i: a shared line's words and
+    // place } | 0 once ended }, the part that syncs. This device's own: `on`, each page's text when its shared lines were
+    // last followed; `at`, where they are here (-1: gone); `lost`, when that ends its link, and `had`, what it was; `put`, what this device last published.
+    // Gone by an edit made here: time to undo it, or to paste it somewhere. By one from elsewhere: this device may only be behind.
+    const LOST = 60e3, LOST_THERE = 600e3, DAY = 864e5, LOCAL = ['at', 'lost', 'had', 'put'];
+    const liveViews = () => Object.keys(st.views).filter((r) => st.views[r]);
+    const onPage = (id) => liveViews().filter((r) => st.views[r].d === id);
+    const isLine = (r) => st.views[r].t !== undefined;
+    const only = (L, words) => { const all = L.flatMap((x, n) => (x.trim() === words ? [n] : [])); return all.length === 1 ? all[0] : -1; };
+    function put(r, L, i, here, was) {
+      const v = st.views[r];
+      if (was !== undefined && !st.lost[r]) st.had[r] = was;
+      if (i < 0 || !L[i].trim()) { const back = L.flatMap((x, n) => (x.trim() && under(L, n) === st.had[r] ? [n] : [])); if (back.length === 1) i = back[0]; }
+      st.at[r] = i;
+      if (i >= 0 && L[i].trim()) { v.t = L[i].trim(); v.i = i; delete st.lost[r]; delete st.had[r]; }
+      else st.lost[r] = st.lost[r] || Date.now() + (here ? LOST : LOST_THERE);
+    }
+    // Call after every edit: the smaller the step, the surer it is where a line went.
+    function follow(here) {
+      let any = false;
+      for (const id of new Set([...Object.keys(st.on), ...liveViews().filter(isLine).map((r) => st.views[r].d)])) {
+        const lines = onPage(id).filter(isLine), page = lines.length ? host.page(id) : null, was = st.on[id];
+        if (!lines.length) { delete st.on[id]; any = true; continue; }
+        if (!page || (was === page.text && lines.every((r) => st.at[r] !== undefined))) continue;
+        const L = page.text.split('\n');
+        for (const r of lines) {
+          if (st.at[r] === undefined || was === undefined) locate(r, L);
+          else { const i = st.at[r]; put(r, L, i < 0 ? -1 : track(was, page.text, i, here), here, i < 0 ? undefined : under(was.split('\n'), i)); }
+        }
+        st.on[id] = page.text; any = true;
+      }
+      if (any) keep();
+    }
+    // Where another device says the line is.
+    function locate(r, L) { const v = st.views[r]; put(r, L, L[v.i] !== undefined && L[v.i].trim() === v.t ? v.i : only(L, v.t)); }
+    // Another device's word on a line it renamed or moved. If its words aren't here yet, what's known here stands.
+    function relocate(rs) {
+      for (const r of rs) {
+        const v = st.views[r], page = v && isLine(r) && host.page(v.d); if (!page) continue;
+        const L = page.text.split('\n'); if ((L[v.i] !== undefined && L[v.i].trim() === v.t) || only(L, v.t) >= 0) locate(r, L);
+      }
+    }
+    // The account's links and this device's. A side without one never means it ended (an older version may have written);
+    // that's always said, with a 0. Answers the ones whose line another device placed.
+    function joinViews(base, theirs) {
+      const b = viewsIn(base), t = viewsIn(theirs), changed = [];
+      for (const [r, x] of Object.entries(t)) {
+        const m = st.views[r];
+        if (m === 0 || M.same(m, x)) continue;
+        if (x === 0) forgetView(r);
+        else if (m === undefined || M.same(m, b[r])) { st.views[r] = copy(x); changed.push(r); }
+      }
+      return changed;
+    }
+    function forgetView(r) { st.views[r] = 0; for (const k of LOCAL) delete st[k][r]; }
+    async function endView(r) {
+      const v = st.views[r]; if (!v) return;
+      try { await call(v.s, 'DELETE', `/api/views/${r}`, null, v.w); } catch (e) { if (e.status !== 404) throw e; }
+      if (st.views[r]) forgetView(r);
+      follow(false); keep(); host.changed();
+    }
+    // What a link shows: the page, or the line and what's under it. This is all that's ever encrypted for it.
+    const shownBy = (id, line) => { const p = line == null ? host.page(id) : host.branch(id, line); return p ? shared(p) : null; };
+    const digest = async (p) => b64(new Uint8Array(await C.subtle.digest('SHA-256', enc.encode(M.stable(shared(p))))));
+    async function publish(r) {
+      const v = st.views[r]; if (!v) return;
+      if (!host.page(v.d)) return endView(r); // deleting a page ends its links
+      if (isLine(r) && st.lost[r]) {
+        if (Date.now() < st.lost[r]) return;
+        await endView(r); host.note('The line you shared is gone, so its view-only link has ended.'); return;
+      }
+      const page = shownBy(v.d, isLine(r) ? st.at[r] : null); if (!page) return;
+      const h = await digest(page), done = (version) => { if (st.views[r]) { st.put[r] = { v: version, h, at: Date.now() }; keep(); } };
+      let last = st.put[r];
+      if (last && last.h === h && Date.now() - last.at < DAY) return;
+      try {
+        for (let tries = 0; tries < 4; tries++) {
+          let version = last ? last.v : 0;
+          // Never published from here, someone else wrote, or the daily look that keeps the link alive.
+          if (!last || last.h === h) {
+            const got = await call(v.s, 'GET', `/api/views/${r}?v=${version}`);
+            if (!got.data || (last && last.h === h) || (await digest(await open(v.k, got.data))) === h) return done(got.version);
+            version = got.version;
+          }
+          const data = await seal(v.k, page); if (!st.views[r]) return;
+          const sent = await call(v.s, 'PUT', `/api/views/${r}`, { data, version }, v.w);
+          if (sent.status !== 409) return done(sent.version);
+          last = null;
+        }
+      } catch (e) {
+        if (e.status === 413) { done(last ? last.v : 0); throw e; } // too long to send: not again until it changes
+        if (e.status !== 404) throw e;
+        if (!st.views[r]) return;
+        forgetView(r); follow(false); keep(); host.note('A view-only link of yours has ended.'); host.changed();
+      }
+    }
+    async function viewsTurn() {
+      follow(false); if (host.busy()) return;
+      let error = null;
+      for (const r of liveViews()) try { await publish(r); } catch (e) { error = e; }
+      if (error) throw error;
+    }
+    // `line`: a line of the page, or null for all of it.
+    const viewOf = (id, line = null) => onPage(id).find((r) => (line == null ? !isLine(r) : isLine(r) && st.at[r] === line)) || null;
+    async function shareView(id, line = null) {
+      follow(true);
+      let r = viewOf(id, line);
+      if (!r) {
+        const page = shownBy(id, line); if (!page) throw new Error('nothing to share');
+        const s = cleanServer(serverURL()), k = b64(random(32)), text = host.page(id).text;
+        const made = await call(s, 'POST', '/api/views', { data: await seal(k, page) });
+        r = made.id; st.views[r] = { d: id, s, r, k, w: made.owner };
+        if (line != null) {
+          // It may have moved while we waited.
+          const L = text.split('\n'), v = st.views[r]; Object.assign(v, { t: L[line].trim(), i: line }); st.at[r] = line;
+          delete st.views[r]; follow(true); st.views[r] = v; // the page's other lines first: `on` is for all of them
+          const now = host.page(id); if (now) { st.on[id] = now.text; put(r, now.text.split('\n'), track(text, now.text, line, true), true, under(L, line)); }
+        }
+        st.put[r] = { v: made.version, h: await digest(page), at: Date.now() };
+        keep(); host.changed(); sync();
+      }
+      return `${st.views[r].s}/app/#p=${linkCode(st.views[r], 'V')}`;
+    }
+    async function stopView(r) { await endView(r); sync(); }
+
     // ─── Accounts ───
     // The page opens this address; the server sends back a one-time code that only this device can redeem.
     async function signInUrl(flow) {
@@ -428,7 +619,9 @@
     function signOutHere() {
       const a = st.account; if (!a) return;
       if (a.key) st.archive[a.id] = { key: a.key, base: st.base };
-      st.account = null; st.base = null; st.version = 0; keep(); host.changed();
+      // The account's view-only links go on from its other devices.
+      for (const r of Object.keys(viewsIn(st.base))) { delete st.views[r]; for (const k of LOCAL) delete st[k][r]; }
+      follow(false); st.account = null; st.base = null; st.version = 0; keep(); host.changed();
     }
     async function signOut() {
       const a = st.account; if (!a) return;
@@ -448,7 +641,11 @@
       touchedRun() { if (!lanes.size) st = load(); st.runAt = Date.now(); st.ringer = st.device; keep(); },
       quiet: () => !!(st.account && st.account.key && st.ringer && st.ringer !== st.device),
       linked: (id) => st.links[id] || null,
-      active: () => !!((st.account && st.account.key) || Object.keys(st.links).length),
+      shareView, stopView, viewOf,
+      // Lines of this page shared by themselves: where each is, -1 for one that's gone.
+      linesOf: (id) => onPage(id).filter(isLine).map((r) => (st.at[r] === undefined ? st.views[r].i : st.at[r])),
+      follow(here = true) { if (!liveViews().length) return; if (!lanes.size) st = load(); follow(here); },
+      active: () => !!((st.account && st.account.key) || Object.keys(st.links).length || liveViews().length),
       account: () => st.account,
       recoveryKey: () => (st.account && st.account.key ? toRecovery(st.account.key) : ''),
       server: serverURL,
@@ -458,7 +655,7 @@
     };
   }
 
-  const api = { createSync, seal, open, toRecovery, fromRecovery, linkCode, readLink, cleanServer };
+  const api = { createSync, look, track, seal, open, toRecovery, fromRecovery, linkCode, readLink, cleanServer };
   if (typeof module === 'object' && module.exports) module.exports = api;
   else root.DynaSync = api;
 })(typeof self !== 'undefined' ? self : globalThis);

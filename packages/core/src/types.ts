@@ -154,6 +154,8 @@ export interface Core {
   marks(doc: Doc): string[];
   /** What "Plan for" offers for a line. */
   lists(docId: string, line: number): { list: number; name: string; on: boolean }[];
+  /** One line and what's under it as a page of its own, with nothing else from the page: what sharing a line sends. */
+  branchPage(doc: Pick<Doc, "kind" | "text">, line: number): { kind: Kind; name: string; text: string } | null;
   zoomTitle(doc: Doc): { title: string; summary: string; crumbs: { title: string; key: LineKey | null }[] } | null;
   summary(doc: Doc): PageSummary;
   run(): RunView | null;

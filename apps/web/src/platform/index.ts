@@ -17,6 +17,7 @@ import { pickOffer } from "./offer";
 import { latePusher, type LatePusher } from "./push-late";
 import { createSound, type Sound } from "./sound";
 import { createSyncControl, type SyncControl } from "./sync";
+import { Sync } from "@dynadoro/sync";
 import { soon } from "./ui/soon";
 import { createUpdates, type Updates } from "./update";
 
@@ -144,7 +145,8 @@ export async function createPlatform(): Promise<Platform & { inside: Inside; sto
       return false;
     }
   }
-  async function openLink(kind: "p" | "auth", code: string): Promise<{ docId?: string; settings?: SettingsSection }> {
+  async function openLink(kind: "p" | "auth", code: string): Promise<{ docId?: string; settings?: SettingsSection; view?: string }> {
+    if (kind === "p" && code[0] === "V") return { view: code }; // someone else's page, only to look at
     if (used.has(code)) return {};
     used.add(code);
     if (kind === "auth") { await finishSignIn(code); return { settings: "sync" }; }
@@ -204,7 +206,7 @@ export async function createPlatform(): Promise<Platform & { inside: Inside; sto
   const compute = (): PlatformStatus => {
     const v = sync.view.get(), h = keeper.health.get();
     const state = !v.account ? (v.links.length && v.error === "offline" ? "offline" : "off") : v.locked ? "locked" : v.error === "offline" ? "offline" : v.error ? "error" : v.busy ? "busy" : "ok";
-    return { storage: h === "failing" ? "full" : h, online: navigator.onLine, sync: { state, ...(v.account ? { email: v.account.email } : {}), ...(v.at ? { at: v.at } : {}), ...(v.error ? { error: v.error } : {}) }, offer: offer(), ...pretend };
+    return { storage: h === "failing" ? "full" : h, online: navigator.onLine, sync: { state, ...(v.account ? { email: v.account.email } : {}), ...(v.at ? { at: v.at } : {}), ...(v.error ? { error: v.error } : {}) }, offer: offer(), shared: v.links, ...pretend };
   };
   // The same object while nothing changed, so React can read it.
   let status = compute(), shown = JSON.stringify(status);
@@ -228,13 +230,13 @@ export async function createPlatform(): Promise<Platform & { inside: Inside; sto
     preview: (what) => sound?.preview(what),
     exportPages: async (docId) => exportPages(core, docId),
     importFiles: async (files) => ({ docIds: await importFiles(core, files) }),
-    async sendCopy(docId) {
+    async sendCopy(docId, line = null) {
       const d = core.doc(docId); if (!d) return;
       if (!d.text.trim()) return say("There’s nothing on this page to send yet.");
-      const link = packPage(core, d).then((c) => `${SHARE_AT}#p=${c}`);
-      try { await link; } catch { return say("This page is too long for a link. Export it instead."); }
+      const link = packPage(core, d, line).then((c) => `${SHARE_AT}#p=${c}`);
+      try { await link; } catch { return say(line == null ? "This page is too long for a link. Export it instead." : "This is too long for a link."); }
       try { await copyText(link); } catch { return say("Your browser didn’t allow copying. Try again."); }
-      say((await link).length > 4000 ? "Link copied. It’s a long one, so some chat apps may cut it short." : "Link copied. The whole page is in it.");
+      say((await link).length > 4000 ? "Link copied. It’s a long one, so some chat apps may cut it short." : line == null ? "Link copied. The whole page is in it." : "Link copied. This line and what’s under it are in it, nothing else.");
     },
     live: {
       get available() { return sync.view.get().available; },
@@ -246,8 +248,21 @@ export async function createPlatform(): Promise<Platform & { inside: Inside; sto
         try { await copyText(link); } catch { return say(await link.then(() => "Your browser didn’t allow copying. Try again.", () => "Couldn’t reach the sync server."), undefined, 6000); }
         say("Live link copied. Anyone with it can edit this page.", { label: "Stop sharing", run: () => void this.stop(docId) }, 9000, docId, `Live link to ${d.name ? `“${d.name}”` : "your untitled page"} copied. Anyone with it can edit that page.`);
       },
+      viewed: (docId, line) => !!sync.client.viewOf(docId, line),
+      lines: (docId) => sync.client.linesOf(docId).filter((n) => n >= 0),
+      async shareView(docId, line) {
+        const d = core.doc(docId); if (!d) return;
+        if (!d.text.trim()) return say("There’s nothing on this page to share yet.");
+        const link = sync.act((c) => c.shareView(docId, line)), what = line == null ? "this page" : "this line and what’s under it";
+        const why = (e: { status?: number }) => (e.status === 404 ? "This server can’t make view-only links yet." : e.status === 413 ? "That’s too long to share." : "Couldn’t reach the sync server.");
+        try { await copyText(link); } catch { return say(await link.then(() => "Your browser didn’t allow copying. Try again.", why), undefined, 6000); }
+        const r = sync.client.viewOf(docId, line), stop = { label: "End link", run: () => void this.stopView(docId, line, r) };
+        say(`View-only link copied. Anyone with it can see ${what}.`, stop, 9000, docId, `View-only link to ${line == null ? (d.name ? `“${d.name}”` : "your untitled page") : `“${core.branchPage(d, line)?.name ?? "that line"}”`} copied.`);
+      },
+      stopView: (docId, line, link) => sync.act(async (c) => { const r = link ?? c.viewOf(docId, line); if (r) await c.stopView(r); }).then(() => say("That view-only link has ended."), () => say("Couldn’t reach the server, so the link still works.")),
       stop: (docId) => sync.act((c) => c.stop(docId)).then(() => say("No longer shared."), () => say("Couldn’t reach the server, so it’s still shared.")),
     },
+    look: (code, version) => Sync.look((u, i) => fetch(u, { ...i, signal: AbortSignal.timeout(25_000) }), code, version),
     openLink, SyncSettings: syncRows.Rows, DeviceSettings: deviceRows.Rows, inside,
     stop() { off.abort(); clock?.stop(); push.stop(); sync.stop(); updates.stop(); device.stop(); sound?.stop(); keeper.close(); tabs.close(); },
   };

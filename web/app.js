@@ -1782,6 +1782,7 @@ Marketing and planning - 3
     });
     if (!touched) return;
     settleDocs();
+    if (PRIMARY) Sync.follow(false); // another app's edit: a shared line it replaced isn't taken for the same line
     save(); syncNative(); renderAll();
   }
 
@@ -1917,7 +1918,20 @@ Marketing and planning - 3
       return lead + (MD_BOX_RE.test(body) ? body.replace(/\[[xX]\]/, '[ ]') : body.replace(DONE_RE, ''));
     }).join('\n');
   }
-  async function packPage(d) {
+  // One line and what's under it as a page of its own (docs/SYNC.md, "Sharing one line"). The only place that cuts it
+  // out: nothing else about the page may be in here.
+  function branchPage(d, line) {
+    const l = parseLines(d.text, d.kind)[line]; if (!l || l.type === 'blank' || l.type === 'code') return null;
+    const text = d.text.split('\n').slice(line, l.end + 1).map((raw) => (raw.trim() ? dedent(raw, l.ind) : '')).join('\n');
+    return { kind: d.kind, name: l.title.slice(0, 60), text };
+  }
+  // The line you've opened (zoomed into), or null on the page itself. Share is about what's open.
+  function openedLine(d) {
+    const n = d && d.zoom ? parseLines(d.text, d.kind).findIndex((l) => l.type !== 'blank' && l.key === d.zoom) : -1;
+    return n < 0 || !branchPage(d, n) ? null : n;
+  }
+  async function packPage(page, line = null) {
+    const d = line == null ? page : branchPage(page, line);
     const raw = new TextEncoder().encode(JSON.stringify([d.kind === 'plan' ? 'plan' : 'project', d.name || '', shareText(d)]));
     if (raw.length > SHARE_MAX) throw new Error('too long');
     return typeof CompressionStream === 'function' ? '1' + b64url(await drain(new Blob([raw]).stream().pipeThrough(new CompressionStream('deflate-raw')))) : '0' + b64url(raw);
@@ -1933,8 +1947,9 @@ Marketing and planning - 3
   }
   async function copyLink(d) {
     if (!d) return;
+    const line = openedLine(d);
     if (!d.text.trim()) return sayNote('There’s nothing on this page to send yet.');
-    const link = packPage(d).then((c) => `${SHARE_AT}#p=${c}`);
+    const link = packPage(d, line).then((c) => `${SHARE_AT}#p=${c}`);
     try {
       if (isNative) native({ type: 'copy', text: await link });
       else {
@@ -1943,13 +1958,14 @@ Marketing and planning - 3
         catch (e) { copyText(await link); }
       }
       const n = (await link).length;
-      sayNote(n > 4000 ? 'Link copied. It’s a long one, so some chat apps may cut it short.' : 'Link copied. The whole page is in it.');
-    } catch (e) { sayNote('This page is too long for a link. Export it instead.'); }
+      sayNote(n > 4000 ? 'Link copied. It’s a long one, so some chat apps may cut it short.' : line == null ? 'Link copied. The whole page is in it.' : 'Link copied. This line and what’s under it are in it, nothing else.');
+    } catch (e) { sayNote(line == null ? 'This page is too long for a link. Export it instead.' : 'This is too long for a link.'); }
   }
   // A link was opened: its page joins yours and opens. The same page twice is still one page.
   async function openShared(code) {
     if (IS_POP) return;
     if (code[0] === 'L') return joinLive(code);
+    if (code[0] === 'V') return openViewOnly(code);
     if (code[0] === 'A') return finishSignIn(code.slice(1));
     let p; try { p = await unpackPage(code); } catch (e) { return sayNote('That link doesn’t open. It may have been cut short.', null, null, 7000); }
     let d = S.docs.find((x) => x.kind === p.kind && x.name === p.name && x.text === p.text);
@@ -1961,7 +1977,7 @@ Marketing and planning - 3
   }
   function routeShared() {
     const m = location.hash.match(/^#(p|auth)=(.+)$/); if (!m || isNative) return;
-    history.replaceState(null, '', location.pathname + location.search); // a reload doesn't open it again
+    if (m[2][0] !== 'V') history.replaceState(null, '', location.pathname + location.search); // a reload doesn't open it again (a view-only page it does)
     if (m[1] === 'auth') finishSignIn(m[2]); else openShared(m[2]);
   }
   // A passing note at the foot of the window, with at most one button.
@@ -4948,7 +4964,7 @@ Marketing and planning - 3
       nextTask, winsAnswer, syncRunFromDoc, advance, projectRunMins, restartPlan, segInfo, runEyebrow, runCardHTML, timeline, notesHTML, doneRun, askAct, wonPrimary,
       startTarget, timerCommand: (c) => timerCommand(c), focusLine: (f) => { homeEd.focusLine(f); homeEd.userAt = Date.now() + 1; }, presence: (i) => presence(i), holdsAt, cmd: (c) => cmd(c),
       arrive: (id, text) => syncHost.applyPage(id, { ...syncHost.page(id), text }) }; // as an edit from another device does
-    Object.assign(window.TempoTest, { dropBlock, dropDepths, stepNumber, packPage, unpackPage, shareText });
+    Object.assign(window.TempoTest, { dropBlock, dropDepths, stepNumber, packPage, unpackPage, shareText, branchPage });
   }
 
   const homeEd = IS_POP ? null : makeLedger($('#ledger'), curDoc, { find: true });
@@ -6429,6 +6445,9 @@ Marketing and planning - 3
     shareMenu: () => (shareOpen() ? closeShareMenu() : openShareMenu()),
     copyLink: () => { closeShareMenu(); copyLink(curDoc()); },
     liveLink: () => { closeShareMenu(); liveLink(curDoc()); },
+    viewLink: () => { closeShareMenu(); viewLink(curDoc()); },
+    stopView: () => { closeShareMenu(); const d = curDoc(); stopView(Sync.viewOf(d.id, openedLine(d))); },
+    sharedLine: (b) => { closeShareMenu(); const d = curDoc(), l = parseLines(d.text, d.kind)[+b.dataset.line]; if (l && l.type !== 'blank') setZoom(d, l.key); },
     stopShare: () => { closeShareMenu(); stopShare(curDoc().id); },
     stop: (b) => arm(b, 'End it?', () => cmd('stop')),
     toggle: () => window.Tempo.command('toggle'),
@@ -6578,7 +6597,7 @@ Marketing and planning - 3
   function renderAll() {
     applyType();
     if (IS_POP) renderPop();
-    else { applySide(); renderSide(); renderHome(); renderMini(); renderTitle(); watchRun(); renderSettingsMode(); renderViewMenu(); navNote(); }
+    else { applySide(); renderSide(); renderHome(); renderMini(); renderTitle(); watchRun(); renderSettingsMode(); renderViewMenu(); renderShareBtn(); navNote(); }
     markFocus();
     renderTick();
   }
@@ -6678,6 +6697,7 @@ Marketing and planning - 3
       showSynced();
     },
     addPage(p) { const d = blankDoc(p.kind, p.name, p.text); S.docs.push(d); commit(); return d.id; },
+    branch: (id, line) => { const d = docById(id); return d ? branchPage(d, line) : null; },
     // A sample nobody touched stays behind when this device joins an account.
     untouched: (id) => { const d = docById(id); return !!d && !Object.keys(d.progress || {}).length && ((d.name === 'Today' && d.text === SAMPLE_PLAN) || (d.name === 'Launch' && d.text === SAMPLE_PROJECT)); },
     // Mid-composition or mid-drag, or with the pages folder unreadable, nothing is changed underneath you.
@@ -6727,6 +6747,7 @@ Marketing and planning - 3
     const sig = runFingerprint();
     if (lastRun !== null && sig !== lastRun && (fromPanel || Date.now() - lastInput < 2500)) Sync.touchedRun();
     lastRun = sig;
+    Sync.follow(); // where the lines you've shared went
     if (!Sync.active()) return;
     // Send at a pause in the typing, sooner when someone's likely watching; without a pause, every few seconds.
     const together = writingTogether() || heard(6e4), now = Date.now();
@@ -6734,15 +6755,20 @@ Marketing and planning - 3
     clearTimeout(syncT); syncT = setTimeout(runSync, Math.max(0, Math.min(together ? 300 : 900, unsentAt + (together ? 1500 : 4000) - now)));
   }
 
-  // One Share button, two plain choices: the same page for both of you, or a copy that goes its own way.
+  // One Share button: the same page for both of you, one to look at, or a copy that goes its own way. With a line open
+  // it's about that line and what's under it, and says so.
   const shareOpen = () => { const m = $('#shareMenu'); return !!m && !m.hidden; };
   function renderShareMenu() {
     const m = $('#shareMenu'), d = curDoc(); if (!m || !d) return;
-    const on = !!Sync.linked(d.id);
-    const item = (act, name, sub) => `<button type="button" class="vm-item vm-link" role="menuitem" data-act="${act}"><span class="vm-text"><span class="vm-name">${name}</span><span class="vm-sub">${sub}</span></span></button>`;
-    const html = (on ? item('liveLink', 'Copy live link', 'This page is shared. Changes go both ways') + item('stopShare', 'Stop sharing', 'The link stops updating')
-      : syncAvailable ? item('liveLink', 'Edit together', 'A live link. Changes go both ways') : '')
-      + item('copyLink', 'Send a copy', 'They get their own. Later edits stay apart');
+    const line = openedLine(d), on = line == null && !!Sync.linked(d.id), viewed = !!Sync.viewOf(d.id, line), L = parseLines(d.text, d.kind);
+    const item = (act, name, sub, more = '') => `<button type="button" class="vm-item vm-link" role="menuitem" data-act="${act}"${more}><span class="vm-text"><span class="vm-name">${name}</span><span class="vm-sub">${sub}</span></span></button>`;
+    const html = `<p class="vm-what">${line == null ? 'Sharing the whole page' : `Sharing <b>${esc(branchPage(d, line).name)}</b> and what’s under it, not the rest of the page`}</p>`
+      + (on ? item('liveLink', 'Copy live link', 'This page is shared. Changes go both ways') + item('stopShare', 'Stop sharing', 'The live link stops updating')
+      : syncAvailable && line == null ? item('liveLink', 'Edit together', 'A live link. Changes go both ways') : '')
+      + (viewed || syncAvailable ? item('viewLink', viewed ? 'Copy view-only link' : 'View only', 'They see your changes, and can’t edit') : '')
+      + (viewed ? item('stopView', 'End view-only link', 'It stops opening') : '')
+      + item('copyLink', 'Send a copy', 'They get their own. Later edits stay apart')
+      + (line == null ? Sync.linesOf(d.id).filter((n) => L[n]).map((n) => item('sharedLine', `“${esc(L[n].title)}” is shared too`, 'View only. Open it to copy or end its link', ` data-line="${n}"`)).join('') : '');
     if (m._html !== html) { m._html = html; m.innerHTML = html; }
   }
   function openShareMenu() {
@@ -6771,6 +6797,95 @@ Marketing and planning - 3
       sayNote('Live link copied. Anyone with it can edit this page.', 'Stop sharing', () => stopShare(d.id), 9000);
     } catch (e) { sayNote('Couldn’t reach the sync server.', null, null, 6000); }
   }
+  // A view-only link to the page, or to the line you've opened.
+  const stopView = (r) => (r ? Sync.stopView(r).then(() => sayNote('That view-only link has ended.'), () => sayNote('Couldn’t reach the server, so the link still works.')) : null);
+  async function viewLink(d) {
+    if (!d) return;
+    if (!d.text.trim()) return sayNote('There’s nothing on this page to share yet.');
+    const line = openedLine(d);
+    try {
+      const link = Sync.shareView(d.id, line);
+      if (isNative) native({ type: 'copy', text: await link });
+      else {
+        try { await navigator.clipboard.write([new ClipboardItem({ 'text/plain': link.then((t) => new Blob([t], { type: 'text/plain' })) })]); }
+        catch (e) { copyText(await link); }
+      }
+      const r = DynaSync.readLink((await link).split('#p=')[1], 'V').r;
+      sayNote(`View-only link copied. Anyone with it can see ${line == null ? 'this page' : 'this line and what’s under it'}.`, 'End link', () => stopView(r), 9000);
+    } catch (e) { sayNote(e.status === 404 ? 'This server can’t make view-only links yet.' : e.status === 413 ? 'That’s too long to share.' : 'Couldn’t reach the sync server.', null, null, 6000); }
+  }
+  // Someone else's page, or one line of it, over your own. It isn't one of yours: nothing is kept, and nothing on it can
+  // be pressed. What's asked and how often: docs/SYNC.md, "View-only links".
+  let viewing = null; // { code, page, state, stop }
+  function openViewOnly(code) {
+    if (viewing) { if (viewing.code === code) return; viewing.stop(); }
+    const me = viewing = { code, page: null, state: 'opening', stop }, box = document.createElement('section'), from = document.activeElement;
+    box.id = 'sharedView'; box.setAttribute('role', 'dialog'); box.setAttribute('aria-modal', 'true'); box.setAttribute('aria-label', 'View only'); box.tabIndex = -1;
+    document.body.append(box); $('#app').inert = true; box.focus({ preventScroll: true });
+    let version = 0, heardAt = 0, busy = false, over = false, t = 0;
+    const draw = () => { const html = viewOnlyHTML(me); if (box._html !== html) { const top = box.scrollTop; box._html = html; box.innerHTML = html; tidyAnswers(box); box.scrollTop = top; } };
+    async function look() {
+      if (busy || over || document.hidden) return; // coming back to it looks at once
+      busy = true; clearTimeout(t);
+      try {
+        const got = await DynaSync.look((u, o) => fetch(u, AbortSignal.timeout ? { ...o, signal: AbortSignal.timeout(25e3) } : o), code, version);
+        if (got.page) { if (version) heardAt = Date.now(); me.page = got.page; }
+        version = got.version; me.state = 'live';
+      } catch (e) {
+        if (e.status === 404) { over = true; me.state = 'ended'; } else if (e.wrongKey || /^not a /.test(e.message)) { over = true; me.state = 'bad'; } else me.state = 'offline';
+      } finally { busy = false; }
+      if (viewing !== me) return;
+      draw(); if (!over) t = setTimeout(look, Date.now() - heardAt < 2e4 ? 2e3 : 4e3);
+    }
+    // The page underneath has shortcuts of its own; they wait until this is closed.
+    const keys = (e) => { e.stopPropagation(); if (e.key === 'Escape') { e.preventDefault(); close(); } };
+    function stop() {
+      over = true; clearTimeout(t); box.remove(); $('#app').inert = false; viewing = null;
+      removeEventListener('keydown', keys, true); document.removeEventListener('visibilitychange', look); removeEventListener('online', look);
+    }
+    function close() {
+      stop(); if (from && from.isConnected && from !== document.body) from.focus({ preventScroll: true });
+      if (/^#p=V/.test(location.hash)) history.replaceState(null, '', location.pathname + location.search);
+    }
+    box.addEventListener('click', (e) => {
+      if (!e.target.closest('[data-url]')) e.stopPropagation(); // tags and links on it aren't about your pages
+      const act = (e.target.closest('[data-view]') || { dataset: {} }).dataset.view, p = me.page;
+      if (act === 'close') close();
+      if (act !== 'keep' || !p) return;
+      close(); const d = blankDoc(p.kind, p.name || 'Shared', p.text);
+      S.docs.push(d); S.current = d.id; settingsOn = false; tagView = null; find = null; commit(); scrollTo(0, 0);
+      sayNote('It’s in your pages now. It’s your own copy.');
+    });
+    addEventListener('keydown', keys, true); document.addEventListener('visibilitychange', look); addEventListener('online', look);
+    draw(); look();
+  }
+  // The questions a shared page can answer. The rest need what's been logged, or a clock, and neither is shared.
+  const SHARED_Q = { plan: /^(focus|work|breaks?|rest|total|plan(ned)?|length|duration)$/, project: /^(total|plan(ned)?|estimate)$/ };
+  function viewOnlyHTML({ page, state }) {
+    const btn = (act, label, cls = 'secondary') => `<button type="button" class="${cls} small" data-view="${act}">${label}</button>`;
+    if (!page) {
+      const [h, p] = { opening: ['Opening…', ''], ended: ['That view-only link has ended', 'Ask whoever sent it for a new one.'], bad: ['That link doesn’t open', 'It may have been cut short.'], offline: ['Can’t reach it just now', 'It opens by itself once there’s a connection.'] }[state];
+      return `<div class="sv-in"><h1>${h}</h1><p class="sv-sub">${p}</p>${btn('close', 'Go to your pages')}</div>`;
+    }
+    const says = { live: 'You see changes as they’re made', offline: 'Can’t reach it just now, so this is how it was', ended: 'This link has ended. This is how it was' }[state];
+    const d = { ...blankDoc(page.kind, page.name, page.text), id: 'shared' }, L = parseLines(d.text, d.kind), rows = ledgerRows(d).map((r, i) => (L[i] && L[i].type === 'q' && !SHARED_Q[d.kind].test(L[i].q) ? null : r)), est = budgetMarks(d, L), marks = lineMarks(d);
+    return `<div class="sv-in"><div class="sv-bar"><b>View only</b><span role="status">${says}</span>${btn('keep', 'Keep a copy')}${btn('close', 'Close')}</div>
+      <h1>${esc(docName(d))}</h1>
+      ${d.text.split('\n').map((raw, i) => { const t = raw.replace(LEAD_RE, ''), l = L[i], r = rows[i]; return `<div class="sv-line ${marks[i] || ''}" style="--n:${Math.max(0, l.ind)}"><span class="sv-text">${(l.type === 'code' ? codeHTML(t, l) : hlLine(t, d.kind, est[i])) || '<br>'}</span>${r && r.html ? `<span class="sv-ans">${r.html}</span>` : ''}</div>`; }).join('')}</div>`;
+  }
+  // Answers without what's only yours to press, or only true on the sender's side: start times, and pomodoros logged,
+  // which aren't shared. Web links work.
+  function tidyAnswers(box) {
+    box.querySelectorAll('.sv-ans').forEach((a) => {
+      a.querySelectorAll('button, .a-dots, .a-bar, .a-t, .a-early, .a-step, .a-wait, .a-hint').forEach((x) => x.remove());
+      a.querySelectorAll('.a-d').forEach((x) => { x.textContent = x.textContent.replace(/^0\//, ''); });
+    });
+    box.querySelectorAll('.sv-text .hl-link').forEach((x) => {
+      const md = x.closest('.hl-mdl'), u = (md ? md.querySelector('.hl-url') : x).textContent.trim(), a = document.createElement('a');
+      a.className = 'hl-link'; a.rel = 'noopener noreferrer'; a.target = '_blank';
+      a.href = a.dataset.url = /^https?:\/\//i.test(u) ? u : `https://${u}`; a.append(...x.childNodes); x.replaceWith(a);
+    });
+  }
   async function joinLive(code) {
     let id;
     try { id = await Sync.join(code); } catch (e) { return sayNote(e.status === 404 ? 'That live link has ended.' : 'That live link doesn’t open.', null, null, 7000); }
@@ -6787,13 +6902,17 @@ Marketing and planning - 3
     openSettings(); renderSync(); $('#set-sync').scrollIntoView();
   }
 
+  function renderShareBtn() {
+    const share = $('#shareBtn'), d = curDoc(); if (!share || !d) return;
+    const line = openedLine(d), on = line == null && !!Sync.linked(d.id), viewed = !!Sync.viewOf(d.id, line) || (line == null && Sync.linesOf(d.id).length > 0);
+    share.classList.toggle('on', on || viewed); share.title = on ? 'Shared: changes go both ways' : viewed ? 'Shared, view only' : line == null ? 'Share this page' : 'Share this line';
+    if (shareOpen()) renderShareMenu();
+  }
   let showKey = false;
   const syncedAgo = (t) => { const s = Math.round((Date.now() - t) / 1000); return s < 10 ? 'just now' : s < 90 ? `${s}s ago` : `${Math.round(s / 60)}m ago`; };
   function renderSync() {
     if (IS_POP) return;
-    const share = $('#shareBtn'), d = curDoc(), on = !!(d && Sync.linked(d.id));
-    if (share) { share.classList.toggle('on', on); share.title = on ? 'Shared: changes go both ways' : 'Share this page'; }
-    if (shareOpen()) renderShareMenu();
+    renderShareBtn();
     const a = Sync.account(), st = Sync.status(), kept = $('.trial-note');
     // Signed in but still locked must not look like signed out: say what's missing, and go there on a click.
     const locked = !!(a && !a.key);

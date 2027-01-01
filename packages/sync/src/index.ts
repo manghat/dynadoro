@@ -16,19 +16,24 @@ export interface MergeApi {
 export interface SyncHost {
   pages(): Record<string, Json>; order(): string[]; extras(): { settings: Json; wins: Json; pomoStreak: number; run: unknown };
   apply(vault: Json, mine: Json): void; page(id: string): Json | null; applyPage(id: string, page: Json): void; addPage(page: Json): string;
-  untouched(id: string): boolean; busy(): boolean; backup(): void; changed(): void; note(text: string): void;
+  branch(id: string, line: number): Json | null; untouched(id: string): boolean; busy(): boolean; backup(): void; changed(): void; note(text: string): void;
 }
 export interface SyncAccount { server: string; id: string; token: string; email: string; key: string | null; isNew: boolean }
 export interface SyncClient {
   sync(): Promise<void>; share(id: string): Promise<string>; join(code: string): Promise<string>; stop(id: string): Promise<void>;
   signInUrl(flow: "web" | "app"): Promise<string>; redeem(code: string): Promise<void>; enterKey(text: string): Promise<boolean>;
   signOut(): Promise<void>; deleteAccount(): Promise<void>; savedKey(): void; touchedRun(): void; quiet(): boolean;
+  /** View-only links. `line`: one line of the page, or null for all of it. */
+  shareView(id: string, line?: number | null): Promise<string>; stopView(link: string): Promise<void>; viewOf(id: string, line?: number | null): string | null;
+  linesOf(id: string): number[]; follow(here?: boolean): void;
   linked(id: string): { s: string; r: string; k: string; o?: string } | null; active(): boolean; account(): SyncAccount | null;
   recoveryKey(): string; server(): string; setServer(s: string): boolean; status(): { at: number; error: string }; reload(): void;
 }
 export interface SyncApi {
   createSync(o: { host: SyncHost; storage: { get(): string | null; set(s: string): void }; fetch: typeof fetch; server: string }): SyncClient;
-  readLink(code: string): { s: string; r: string; k: string } | null; open(key: string, data: string): Promise<unknown>; seal(key: string, value: unknown): Promise<string>;
+  /** What a view-only link shows; `page` is null when nothing has changed since `version`. */
+  look(f: typeof fetch, code: string, version?: number): Promise<{ version: number; page: { kind: "plan" | "project"; name: string; text: string } | null }>;
+  readLink(code: string, kind?: "L" | "V"): { s: string; r: string; k: string } | null; open(key: string, data: string): Promise<unknown>; seal(key: string, value: unknown): Promise<string>;
   toRecovery(key: string): string; fromRecovery(text: string): string | null;
 }
 // The files export through `module.exports` where there is one (bundlers, tests) and a global where there isn't.

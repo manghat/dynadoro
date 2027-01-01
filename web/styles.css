@@ -1702,3 +1702,17 @@ body.lg-dialing, body.lg-dialing * { cursor: ns-resize !important; -webkit-user-
 #syncKey, #syncServer { min-width: 0; font: inherit; color: var(--text); background: transparent; border: 1px solid var(--line); border-radius: 8px; padding: 5px 8px; }
 #syncServer { width: 18em; max-width: 100%; }
 #set-sync[hidden], [data-sec="set-sync"][hidden] { display: none; }
+.vm-what { margin: 0; padding: 8px 10px 6px; font: 450 11.5px/1.4 var(--sans); color: var(--muted); overflow-wrap: anywhere; }
+.vm-what b { font-weight: 600; color: var(--text-2); }
+
+/* Someone else's page, through a view-only link: over your own, and nothing on it can be pressed */
+#sharedView { position: fixed; inset: 0; z-index: 50; overflow-y: auto; background: var(--bg); outline: none; }
+.sv-in { max-width: 844px; margin: 0 auto; padding: 56px 24px 80px; }
+.sv-in h1 { margin: 0 0 14px; font: 700 28px/1.2 var(--sans); letter-spacing: -.028em; overflow-wrap: anywhere; }
+.sv-sub { margin: -6px 0 18px; color: var(--muted); }
+.sv-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-bottom: 20px; padding: 6px 6px 6px 14px; border: 1px solid var(--line); border-radius: 13px; font: 450 13px/1.4 var(--sans); }
+.sv-bar span { flex: 1; min-width: 12em; color: var(--muted); }
+.sv-line { display: flex; align-items: baseline; gap: 16px; min-height: 36px; padding: 5px 0 5px calc(var(--n, 0) * .8em); font-family: var(--mono); font-size: 15px; line-height: 1.7; box-sizing: border-box; }
+.sv-line.ln-done .sv-text { opacity: .5; }
+.sv-text { flex: 1; min-width: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.sv-ans { display: flex; gap: 10px; flex: none; max-width: 55%; font: 500 13.5px/1.7 var(--sans); }

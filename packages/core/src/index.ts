@@ -98,7 +98,7 @@ export function coreOf(c: Assembled): Core {
       for (const l of L) if (l.type === "group") l.est = est[l.line];
       return L;
     },
-    tokens: c.tokens, rows: c.rows, view: c.view, marks: c.lineMarks, lists: c.lists, zoomTitle: c.zoomTitle, summary: c.summary,
+    tokens: c.tokens, rows: c.rows, view: c.view, marks: c.lineMarks, lists: c.lists, branchPage: c.branchPage, zoomTitle: c.zoomTitle, summary: c.summary,
     run: c.runView, ask: c.ask,
     clock: () => (c.isActive(c.run) ? { text: fmtClock(c.remainingMs()), remainingMs: c.remainingMs(), frac: c.fracDone() } : null),
     timeline: c.timeline,

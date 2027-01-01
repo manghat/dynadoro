@@ -7,6 +7,8 @@ export type Place =
   | { k: "tag"; tag: string }
   | { k: "search"; q: string }
   | { k: "settings"; section?: SettingsSection }
+  /** Someone else's page, through a view-only link. */
+  | { k: "view"; code: string }
   | { k: "other" };
 
 const text = (v: unknown) => (v == null || v === "" ? undefined : String(v));
@@ -16,6 +18,7 @@ export function placeOf(pathname: string, search: Record<string, unknown>): Plac
   const [, a, ...rest] = pathname.split("/"), b = rest.map(plain).join("/");
   if (a === "p" && b) return { k: "page", id: b, at: text(search.at), tag: text(search.tag) };
   if (a === "tag" && b) return { k: "tag", tag: b };
+  if (a === "view" && b) return { k: "view", code: b };
   if (a === "search") return { k: "search", q: text(search.q) ?? "" };
   if (a === "settings") return { k: "settings", section: text(b) as SettingsSection | undefined };
   return { k: "other" };
@@ -27,6 +30,7 @@ export function placeName(core: Core, p: Place): string {
   if (p.k === "settings") return "Settings";
   if (p.k === "tag") return `#${p.tag}`;
   if (p.k === "search") return "search";
+  if (p.k === "view") return "the page you were sent";
   if (p.k !== "page") return "";
   const d = core.doc(p.id); if (!d) return "";
   const l = p.at ? core.lines(d).find((x) => x.type !== "blank" && x.key === p.at) : null;

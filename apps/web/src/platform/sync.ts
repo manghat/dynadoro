@@ -30,7 +30,7 @@ const copy = <T,>(v: T): T => (v === undefined ? v : (JSON.parse(JSON.stringify(
 export interface SyncView {
   /** The server that sent this page can sync. */
   available: boolean; account: SyncAccount | null; locked: boolean; busy: boolean;
-  at: number; error: string; server: string; links: string[];
+  at: number; error: string; server: string; /** What's shared, one entry for each link. */ links: string[];
   /** A sign-in was started here and hasn't come back. */
   waiting: boolean;
 }
@@ -104,6 +104,7 @@ export function createSyncControl(o: SyncParts): SyncControl {
       core.replace((s) => { s.docs.push(d); }, "sync");
       return d.id;
     },
+    branch: (id, line) => { const d = core.doc(id); return d && core.branchPage(d, line); },
     // A page whose timer runs isn't untouched, even with every word as it was.
     untouched: (id) => { const d = core.doc(id); return !!d && core.state.run?.docId !== id && !Object.keys(d.progress || {}).length && o.isSample(d); },
     // Mid-composition or mid-drag, nothing is changed underneath you. Nor once another tab has taken over.
@@ -120,7 +121,7 @@ export function createSyncControl(o: SyncParts): SyncControl {
   const look = (): SyncView => {
     const account = client.account(), st = client.status();
     let waiting = false; try { waiting = !!(JSON.parse(keeper.sync.state ?? "{}") as Json).verifier; } catch { /* not signed in */ }
-    return { available, account: account && { ...account }, locked: !!account && !account.key, busy: running, at: st.at, error: trouble || st.error, server: client.server(), links: core.state.docs.map((d) => d.id).filter((id) => client.linked(id)), waiting };
+    return { available, account: account && { ...account }, locked: !!account && !account.key, busy: running, at: st.at, error: trouble || st.error, server: client.server(), links: core.state.docs.flatMap(({ id }) => [...(client.linked(id) ? [id] : []), ...(client.viewOf(id) ? [`${id} view`] : []), ...client.linesOf(id).map((n) => `${id} ${n}`)]), waiting };
   };
   const view = live<SyncView>(look());
   const show = () => { const v = look(); if (!Merge.same(v, view.get())) view.set(v); };
@@ -156,7 +157,7 @@ export function createSyncControl(o: SyncParts): SyncControl {
 
   // A person moved the timer here: this device rings from now on, and its timer is the newest.
   keeper.onRun(() => { if (tabs.leading()) client.touchedRun(); else void tabs.lead().then(() => client.touchedRun(), () => {}); });
-  const unsubscribe = core.subscribe((why) => { if (why !== "sync") soon(); });
+  const unsubscribe = core.subscribe((why) => { if (why === "sync") return; if (tabs.leading()) client.follow(); soon(); });
 
   const off = new AbortController(), on = (t: string, f: () => void, target: EventTarget = window) => target.addEventListener(t, f, { capture: true, signal: off.signal });
   return {
