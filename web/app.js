@@ -71,7 +71,7 @@ Marketing and planning - 3
   };
   const uid = () => Math.random().toString(36).slice(2, 10);
   // `dir` is the folder it's in ("Clients/Northwind", '' at the top level; see "Folders").
-  // `file` is the page's Markdown file, as a path in the pages folder (Mac app), `meta` any front matter lines Dynadoro doesn't know.
+  // `file` is the page's Markdown file, as a path in the pages folder (Mac app), `meta` its other front matter lines, as written (see pageDue).
   const blankDoc = (kind, name = '', text = '') => ({ id: uid(), kind, name, text, progress: {}, took: {}, folded: {}, zoom: null, created: Date.now(), dir: '', file: null, meta: [] });
 
   function fresh() {
@@ -1627,6 +1627,26 @@ Marketing and planning - 3
       } else fields[key] = yScalar(val);
     });
     return { fields, extra };
+  }
+
+  // A project's own due date: a `due: 2027-02-01` line among the page's other details (`meta`), not a field of its own.
+  // Copies of the app from before dates write those lines back as they were, but drop a page field they don't know.
+  const dueLine = (ln) => { const m = ln.match(KEY_LINE); return !!m && yKey(m[1]) === 'due'; };
+  function pageDue(d) {
+    for (const ln of d.meta || []) {
+      const m = dueLine(ln) && (yScalar(ln.match(KEY_LINE)[2]) || '').match(/^(\d{4}-\d\d-\d\d)(?:[T ]|$)/);
+      if (m && realDay(m[1])) return m[1];
+    }
+    return null;
+  }
+  // The page's details with this due date in them (null: none). Every other line stays as it was.
+  function withDue(meta, day) {
+    const out = []; let put = !day, gone = false;
+    (meta || []).forEach((ln) => {
+      if (dueLine(ln)) { gone = true; if (!put) { out.push(`due: ${day}`); put = true; } }
+      else if (!(gone && /^(?:\s+[^\s#]|-\s)/.test(ln))) { gone = false; out.push(ln); } // what belonged to the old one goes with it
+    });
+    return put ? out : [...out, `due: ${day}`];
   }
 
   const PAGE_EXT = /\.(md|markdown|txt)$/i;

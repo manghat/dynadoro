@@ -18,7 +18,7 @@ const code = [
   "const cap = (s) => s ? s[0].toUpperCase() + s.slice(1) : s;",
   section('Parser', 'Outline'), section('Outline', 'Syntax colour'), section('Markdown', 'Pages on disk'),
   grab(/const COPY = \{[\s\S]*?\n {2}\};/),
-  'return { SAMPLE_PLAN, SAMPLE_PROJECT, COPY, toMarkdown, fromMarkdown, samePage, pageKey, stemFor, fitsStem, foreignToText, textToBody, bodyToText, codeFences };',
+  'return { SAMPLE_PLAN, SAMPLE_PROJECT, COPY, toMarkdown, fromMarkdown, pageDue, withDue, samePage, pageKey, stemFor, fitsStem, foreignToText, textToBody, bodyToText, codeFences };',
 ].join('\n');
 const M = new Function(code)();
 
@@ -190,6 +190,15 @@ eq('renaming the file renames the page', M.fromMarkdown(bmd, 'Renamed.md').name,
 eq('a broken progress value is ignored', JSON.stringify(M.fromMarkdown(bmd.replace('build: 1', 'build: lots'), 'Edit.md').progress), '{}');
 eq('front matter without an end is body', M.fromMarkdown('---\nid: x\nno end', 'X.md').id, null);
 eq('a stray front matter key survives', M.toMarkdown(M.fromMarkdown(bmd.replace('kind: project', 'kind: project\nmood: "good"'), 'Edit.md'), 'Edit.md').includes('mood: "good"'), true);
+// A project's own due date is one of those lines.
+const J = JSON.stringify, due = (...meta) => M.pageDue({ meta });
+const dated = M.toMarkdown({ ...base, meta: M.withDue(['mood: good'], '2027-02-01') }, 'Edit.md');
+eq('a due date is written in the front matter', dated.includes('\nmood: good\ndue: 2027-02-01\n---\n'), true);
+eq('and read back', M.pageDue(M.fromMarkdown(dated, 'Edit.md')), '2027-02-01');
+eq('typed by hand, quoted, with a time or a comment', J([due('due: "2027-02-01"'), due('due: 2027-02-01T09:00'), due('due: 2027-02-01 # launch')]), J(['2027-02-01', '2027-02-01', '2027-02-01']));
+eq('not a day that exists, or not its own line', J([due('due: 2027-02-30'), due('due: soon'), due('due:'), due('x:', '  due: 2027-02-01'), due()]), J([null, null, null, null, null]));
+eq('changing it leaves the rest alone', J(M.withDue(['a: 1', 'due: soon', '# mine', 'b:', '  - 2'], '2027-02-01')), J(['a: 1', 'due: 2027-02-01', '# mine', 'b:', '  - 2']));
+eq('so does taking it off', J(M.withDue(['a: 1', 'due:', '  - 2027-01-01', 'b: 2'], null)), J(['a: 1', 'b: 2']));
 eq('the empty page', M.toMarkdown(page('plan', 'E', ''), 'E.md').endsWith('---\n\n'), true);
 
 // Example file for the docs.

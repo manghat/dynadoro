@@ -1,5 +1,6 @@
 // Dates at the end of a line: read, kept out of its name, and left alone by everything that changes its size.
 import { describe, expect, it } from "vitest";
+import { fromMarkdown, pageDue, toMarkdown, withDue } from "../src/markdown";
 import { cutDates, onSize, readDates, taskMatch, writeDates, writeUnits } from "../src/text";
 
 describe("dates", () => {
@@ -19,5 +20,14 @@ describe("dates", () => {
     expect(taskMatch("Copy !2027-01-15")).toBeNull();
     expect(onSize("Copy - 2 !2027-01-15", (s) => s.replace(/2$/, "3"))).toBe("Copy - 3 !2027-01-15");
     expect(writeUnits("Copy - 2 !by 2027-01-15", "project", "plan")).toBe("Copy - 2p !by 2027-01-15");
+  });
+  it("give a project its own due date, in the details of its file", () => {
+    const d = { id: "x", kind: "project" as const, name: "Launch", text: "Copy - 2", progress: {}, took: {}, folded: {}, zoom: null, created: 0, dir: "", file: null, meta: withDue(["mood: good"], "2027-02-01") };
+    const md = toMarkdown(d);
+    expect(md).toContain("\nmood: good\ndue: 2027-02-01\n---\n");
+    expect(pageDue(fromMarkdown(md, "Launch.md"))).toBe("2027-02-01");
+    for (const ln of ["due: 2027-02-30", "due: soon", "  due: 2027-02-01"]) expect(pageDue({ meta: [ln] })).toBeNull();
+    expect(withDue(["a: 1", "due: soon", "b:", "  - 2"], "2027-02-01")).toEqual(["a: 1", "due: 2027-02-01", "b:", "  - 2"]);
+    expect(withDue(["a: 1", "due:", "  - 2027-01-01", "b: 2"], null)).toEqual(["a: 1", "b: 2"]);
   });
 });

@@ -19,7 +19,7 @@ In a plain browser both work (two tabs sync via the `storage` event); sound and 
   docs: [{ id, kind: 'plan'|'project', name, text, progress: { [taskKey]: pomodorosDone },
            folded: { [lineKey]: true }, zoom: lineKey | null, created, updated,
            file,      // its Markdown file in the pages folder (Mac app), or null
-           meta }],   // front matter lines Dynadoro doesn't know, written back unchanged
+           meta }],   // other front matter lines, written back unchanged. `due: 2027-02-01` is the project's due date (pageDue)
   onDisk,                // true once every page has been written as a file and read back (see "Pages on disk")
   folder,                // the pages folder if chosen in Settings, else null (the default: see Pages on disk)
   folders,               // every folder in order, empty ones too ("Clients", "Clients/Northwind"); null until there has been one (see Folders)

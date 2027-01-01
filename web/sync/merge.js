@@ -87,7 +87,16 @@
   // The estimate at the end of a line (also one still being typed: "Write -") is a part of its own.
   const ESTIMATE = /^([\s\S]*?)(\s*[-–—:|=@]\s*[\d.]+\s*[a-z🍅]*\s*|\s+[-–—|=@]\s*)$/i;
   const cut = (s) => { const m = ESTIMATE.exec(s); return m ? [m[1], m[2]] : [s, '']; };
+  // So are the dates after it, also while one is being typed ("Write - 20 !20"). Looser than what counts as a date in the
+  // app: whatever this takes off is put back as it was.
+  const DATES = /(?:\s+!(?:[\d:-]*|by?(?: [\d-]*)?|ev?e?r?y?(?: [a-z\d ]*)?))+\s*$/i;
+  const undated = (s) => { const m = s.includes('!') && DATES.exec(s); return m ? [s.slice(0, m.index), m[0]] : [s, '']; };
   function mergeBody(base, mine, theirs) {
+    const b = undated(base), m = undated(mine), t = undated(theirs);
+    const body = mergeSized(b[0], m[0], t[0]), dates = body === null ? null : mergeWords(b[1], m[1], t[1]);
+    return dates === null ? null : body + dates;
+  }
+  function mergeSized(base, mine, theirs) {
     const b = cut(base), m = cut(mine), t = cut(theirs), name = mergeWords(b[0], m[0], t[0]);
     if (name === null) return null;
     if (m[1] === t[1] || t[1] === b[1]) return name + m[1];

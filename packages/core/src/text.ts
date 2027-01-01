@@ -109,7 +109,7 @@ export const SUB_RE = /^\/\/>(?: |$)/;
 const EVERY = 'day|weekday|week|month|\\d{1,2} (?:days|weeks|months)|mon|tue|wed|thu|fri|sat|sun|\\d{1,2}(?:st|nd|rd|th)';
 export const DATE_TOK = `!(?:(by )?(\\d{4}-\\d\\d-\\d\\d)|(\\d\\d:\\d\\d)|every (${EVERY}))`;
 const DATE_END_RE = new RegExp(`\\s+${DATE_TOK}\\s*$`, 'i');
-const realDay = (d: string) => { const t = new Date(`${d}T00:00:00Z`); return !isNaN(+t) && t.toISOString().slice(0, 10) === d; };
+export const realDay = (d: string) => { const t = new Date(`${d}T00:00:00Z`); return !isNaN(+t) && t.toISOString().slice(0, 10) === d; };
 const realTime = (t: string) => +t.slice(0, 2) < 24 && +t.slice(3) < 60;
 // A line as [what it says, its dates as typed]: 'Copy - 2 !2027-01-15' → ['Copy - 2', ' !2027-01-15'].
 export function cutDates(s: string): [string, string] {
