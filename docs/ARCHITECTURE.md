@@ -19,12 +19,13 @@ In a plain browser both work (two tabs sync via the `storage` event); sound and 
   docs: [{ id, kind: 'plan'|'project', name, text, progress: { [taskKey]: pomodorosDone },
            folded: { [lineKey]: true }, zoom: lineKey | null, created, updated,
            file,      // its Markdown file in the pages folder (Mac app), or null
-           meta }],   // front matter lines Dynadoro doesn't know, written back unchanged
+           meta }],   // other front matter lines, written back unchanged. `due: 2027-02-01` is the project's due date (pageDue)
   onDisk,                // true once every page has been written as a file and read back (see "Pages on disk")
   folder,                // the pages folder if chosen in Settings, else null (the default: see Pages on disk)
   folders,               // every folder in order, empty ones too ("Clients", "Clients/Northwind"); null until there has been one (see Folders)
   unmade: [path],        // folders not on disk yet
   side: { shut, w },     // this window's sidebar: folded folders and its width. Never syncs (pins do: settings.pins)
+  tryDay: { did: [item], away },  // someone new's "Things to try" (below). Missing: never shown. Never syncs
   unsynced: [docId],     // pages sent to native whose write isn't confirmed yet
   settings: { pomo, short, long, longEvery, autoBreak, sound, ambience, volume, warn, barStyle, barTitle, guide, …, sideHidden, focusMode,
               earlyFinish: 'won'|'roll' },   // what checking off the running step early does
@@ -231,6 +232,16 @@ Swift → web: `Tempo.presence(idleSeconds)` (Intentional starts), `Tempo.comman
 - **Grab a number**: `startDial` … `endDial` in `makeLedger`; `stepNumber` holds the steps.
 - **A page as a link**: `packPage` / `unpackPage`. JSON `[kind, name, text]`, deflated, base64url, in `#p=`; the first character says how it's packed (1 deflated, 0 plain). Unpacking stops at `SHARE_MAX` bytes. `dynadoro://open?p=…` reaches `application(_:open:)`, which lets through only base64url characters and holds links until the page is ready. The site must be deployed for links to open.
 - Bridge messages: `copy { text }`, `haptic`.
+
+## Things to try (`// ─── Things to try ───`)
+A short list above Settings for someone new, and nobody else. `S.tryDay` is made in one place (`tryStart`): a first launch with no saved state, no page files, a readable pages folder and no account. Without it there is no list and no way back to one, so an updated Mac never shows it. `tryNever` takes it away for good when it turns out there are pages elsewhere: joining an account that has some (`joined` in `web/sync/client.js`), an account still waiting for its recovery key, or a page Dynadoro wrote somewhere else turning up in the folder or an import.
+It is kept out of `settings` on purpose: those go to the account, and every device that joined would pass for someone new. Versions up to 2.11 keep the field and ignore it.
+Ticks come from the result, not the route: `onDocText` (after 1.2s of quiet), `afterStart`, `winTally`, `endDial`, `popShown`. Finished, the list goes at the next launch. Put away, it's in the `?` guide. The words are `TRY_DAY`; the web app has the same in `apps/web/src/shell/try-list.tsx`, so change both.
+
+## Dates (`// ─── Dates and Ahead ───`, `web/dates/`)
+`core.js` is the thinking (days, room, deadlines, Lay it out, reading words) and `ui.js` the screens (picker, Lay it out, Came due, Ahead). Both are plain scripts with a host passed in, and the web app uses the same files: `packages/core/src/dates.ts` wraps the first, `apps/web/src/shell/dates-ui.ts` the second, loaded after the page. Never copy them. Their class names share a page with the web app's, so new ones start with `dd-`.
+The engine re-reads pages only when something changed: `daysOld` here (set by `save()` and `renderAll()`), `version` in the core. Code that edits a page without either shows old dates.
+Settings, all synced: `dayRoom`, `daysOff` (0 is Sunday), `roomOn` (`{ 'YYYY-MM-DD': p }`), `aheadView`, and `planForDates` once the Tomorrow list has been dealt with (`dropTomorrow`, after `bootDisk`, and only when every page file could be read). Dates on lines are in the text and a project's is a `due:` line in `meta`, because 2.11 and older pass both on untouched but drop page fields they don't know.
 
 ## Updates (`// MARK: - Updates` in `main.swift`)
 The feed is GitHub's `releases/latest` for `manghat/dynadoro` (the releases `release.sh` makes; the repo was `manghat/tempo` until 2.7, and GitHub redirects the old name). Native owns the whole flow; the web view just shows it (`renderUpdate()` in Settings → Updates, `.side-update` in the sidebar) and sends `update` messages.

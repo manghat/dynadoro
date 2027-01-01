@@ -18,6 +18,8 @@ export interface SyncHost {
   pages(): Record<string, Json>; order(): string[]; extras(): { settings: Json; wins: Json; pomoStreak: number; run: unknown };
   apply(vault: Json, mine: Json): void; page(id: string): Json | null; applyPage(id: string, page: Json): void; addPage(page: Json): string;
   branch(id: string, line: number): Json | null; untouched(id: string): boolean; busy(): boolean; backup(): void; changed(): void; note(text: string): void;
+  /** This device just joined an account that has pages already. */
+  joined?(): void;
 }
 /** What hosted sync costs there, from the server. */
 export interface SyncPrices { year: string; month: string; trial?: number }

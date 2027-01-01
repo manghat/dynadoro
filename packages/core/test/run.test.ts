@@ -39,7 +39,7 @@ function same(what: string) {
   expect(plain(c.timeline()), `timeline: ${what}`).toEqual(plain(o.T.timeline()));
   for (const d of c.S.docs) {
     const was = S.docs.find((x: Doc) => x.id === d.id), theirs = o.T.ledgerRows(was);
-    const mine = c.rows(d);
+    c.version++; const mine = c.rows(d); // some edits here go in without a command, so nothing has said the dates may be old
     d.text.split("\n").forEach((_, i) => {
       const w = shipped(theirs[i], d.id); if (w) w.html = w.html.replace(/<button class="a-when" data-goto="([^:"]*):(\d+)"[^>]*>(.*?)<\/button>/, "<goto $1 $2>$3</goto>");
       expect(draw(mine[i], d.kind === "plan", d.id), `line ${i} of ${d.id}: ${what}\n${d.text}`).toEqual(w);

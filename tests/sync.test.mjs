@@ -46,6 +46,17 @@ test('merge: a line in another place on one side and changed on the other is one
     for (const w of ['root', 'alpha', 'bravo', 'delta']) assert.equal(out.split(w).length, 2, `${w}: ${out}`);
   }
 });
+test('merge: a line moved on one side and given a date on the other is one line, with the date', () => {
+  const b = L('root', 'alpha - 20', 'bravo', 'delta');
+  for (const [m, t, line] of [
+    ['alpha - 20', 'alpha - 20 !2027-01-15', 'alpha - 20 !2027-01-15'],
+    ['alpha - 20', 'alpha - 20 !20', 'alpha - 20 !20'],
+    ['alpha - 20 !by 2027-01-15', 'alpha - 30', 'alpha - 30 !by 2027-01-15'],
+  ]) {
+    const moved = L('root', 'bravo', 'delta', m), here = L('root', t, 'bravo', 'delta'), want = L('root', 'bravo', 'delta', line);
+    assert.equal(M.mergeText(b, moved, here), want); assert.equal(M.mergeText(b, here, moved), want);
+  }
+});
 test('merge: a deleted line stays deleted unless the other side changed it', () => {
   assert.equal(M.mergeText(L('a', 'b', 'c'), L('a', 'c'), L('a', 'b', 'c', 'd')), L('a', 'c', 'd'));
   assert.equal(M.mergeText(L('a', 'write - 1', 'c'), L('a', 'c'), L('a', 'write - 2', 'c')), L('a', 'write - 2', 'c'));
@@ -445,11 +456,22 @@ test('a session is remembered for a minute: signing out ends it here at once, el
 });
 
 // ─── Overlapping edits ───
+test('overlap: a due date set here joins with words typed there', () => {
+  const p = (text, meta) => ({ kind: 'project', name: 'Launch', text, progress: {}, meta });
+  const out = M.mergePage(p('Copy - 2', []), p('Copy - 2', ['due: 2027-02-01']), p('Copy - 3', []));
+  assert.deepEqual([out.text, out.meta], ['Copy - 3', ['due: 2027-02-01']]);
+});
 test('overlap: changes to different parts of one line join', () => {
   const m = M.mergeText;
   assert.equal(m('Write', 'Write the', 'Write - 20'), 'Write the - 20');
   assert.equal(m('Write report - 20', 'Write big report - 20', 'Write report - 30'), 'Write big report - 30');
   assert.equal(m('one two three', 'ONE two three', 'one two THREE'), 'ONE two THREE');
+  assert.equal(m('Write - 20', 'Write - 20 !2027-01-15', 'Write - 30'), 'Write - 30 !2027-01-15', 'a date and a new size');
+  assert.equal(m('Write - 20', 'Write - 20 !20', 'Write - 30'), 'Write - 30 !20', 'a date still being typed');
+  assert.equal(m('Write - 20', 'Write - 20 !every fri', 'Write big - 20'), 'Write big - 20 !every fri');
+  assert.equal(m('Write', 'Write !by 2027-01-15', 'Write - 20'), 'Write - 20 !by 2027-01-15');
+  assert.equal(m('Write - 20 !2027-01-15', 'Write - 20', '✓ Write - 20 !2027-01-15'), '✓ Write - 20', 'a date taken off');
+  assert.equal(m('Write - 20 !2027-01-15', 'Write - 20 !2027-01-16', 'Write - 20 !2027-01-17'), L('Write - 20 !2027-01-16', 'Write - 20 !2027-01-17'), 'two new dates: both kept');
   assert.equal(m(L('a', 'b'), L('a', '  b'), L('a', 'b more')), L('a', '  b more'));
   assert.equal(m('Write', 'Write the', 'Write big'), L('Write the', 'Write big'), 'the same words changed twice: both kept');
 });

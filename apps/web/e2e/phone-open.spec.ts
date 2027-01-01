@@ -53,7 +53,8 @@ test("from a link, and on from there", async ({ page }) => {
 });
 test("Back puts a long page where it was", async ({ page }) => {
   await load(page, Array.from({ length: 30 }, (_, i) => `Part ${i}\n  Piece ${i}\n    bit ${i} - 1`).join("\n"));
-  const b = button(page, "Open Piece 20"); await page.evaluate(() => scrollTo(0, 1900)); await b.scrollIntoViewIfNeeded(); await page.waitForTimeout(200);
+  const b = button(page, "Open Piece 20"); // Again until it holds: the page may still be getting its length.
+  await expect(async () => { await page.evaluate(() => scrollTo(0, 1900)); await expect(b).toBeVisible({ timeout: 500 }); }).toPass(); await b.scrollIntoViewIfNeeded(); await page.waitForTimeout(200);
   const y = await page.evaluate(() => scrollY); expect(y).toBeGreaterThan(500);
   await b.tap(); await expect(heading(page, "Piece 20")).toBeVisible(); await page.goBack(); await expect(title(page)).toHaveValue("Deep");
   await expect.poll(async () => Math.abs((await page.evaluate(() => scrollY)) - y)).toBeLessThan(3);

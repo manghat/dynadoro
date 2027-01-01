@@ -8,6 +8,21 @@ import type { Command, CommandResult, Core, Cue, Doc, LineKey, Settings } from "
 /** A caret or selection to come back to. The shell keeps it and hands it back; only the editor reads it. */
 export type CaretMark = unknown;
 
+/** The editor's side of a date being typed in a line: where it is, and what to do with the words. */
+export interface InlineDate {
+  rect(): DOMRect | null; type(q: string): void;
+  /** Takes the words off and writes these dates on the line (null takes one off). */
+  set(dates: Record<string, string | null>): void;
+  /** Esc: leave the words, and don't ask about them again. */
+  off(): void;
+}
+/** The picker and Lay it out (shell/dates.ts). Ids are the dates engine's. */
+export interface LedgerDates {
+  typing(id: string, q: string, side: InlineDate): void; stop(): void;
+  open(ids: string[], at: { anchor: DOMRect; q?: string }): void;
+  lay(docId: string, line?: number): void;
+}
+
 export interface LedgerHandle {
   /** Focus with the caret where it was, or at the end of the page. */
   focus(where?: "last" | "end"): void;
@@ -28,6 +43,8 @@ export interface LedgerHandle {
   focusAsk?(): boolean;
   /** Caret in a line's subline (docs/PRODUCT.md "Sublines"), which is made if it has none. */
   subline?(line: number): void;
+  /** Draw the answers again: the days on offer changed. */
+  again?(): void;
 }
 export interface LedgerProps {
   ref?: Ref<LedgerHandle>;
@@ -50,6 +67,10 @@ export interface LedgerProps {
   onPlanFor(line: number, at: DOMRect): void;
   /** Up from the first row. Only given when there's a heading above to go to (the zoomed line's). */
   onUp?(): void;
+  /** Down from the last row. True when there was something under the page to go to. */
+  onDown?(): boolean;
+  /** Without it, dates are shown but there is no picker. */
+  dates?: LedgerDates;
   /** A command the editor ran itself: the shell says its note, asks again when it needs confirming. */
   onResult?(result: CommandResult, cmd: Command): void;
   /** What's in view or under the caret changed (scroll, typing): cheap, called at most once a frame. */
@@ -74,7 +95,7 @@ export interface ShellHost {
   celebrate(what: { kind: "step" | "branch" | "project" | "plan"; docId: string; key?: LineKey; title?: string; nth?: number }): void;
   cue(cue: Cue): void;
 }
-export type SettingsSection = "timer" | "sound" | "look" | "writing" | "pages" | "sync" | "device";
+export type SettingsSection = "timer" | "sound" | "look" | "writing" | "days" | "pages" | "sync" | "device";
 
 /** The one quiet offer to make now. The platform decides which and when (platform/offer.ts); the shell only waits until nothing is open over it. */
 export interface Offer { id: "install" | "notify" | "sync" | "update"; text: string; label: string; run(): void; dismiss(): void }

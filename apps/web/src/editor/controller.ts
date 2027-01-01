@@ -10,7 +10,8 @@ import { baseKeys } from "./basekeys";
 import { clipboard, keys } from "./commands";
 import { drawnCaret } from "./caret";
 import { lineColours, movingField, redraw, keepBreak, setSlots, slotField, slotId, type Slot } from "./decorate";
-import { external, hiddenAt, hiddenField, hiding, setHidden, structural, shownSpan, textStart } from "./hidden";
+import { DateTyping, typeBang, wordsEnd } from "./dates";
+import { dateEnds, external, hiddenAt, hiddenField, hiding, setHidden, structural, shownSpan, textEnd, textStart } from "./hidden";
 import { tokenAt, type Token } from "./gestures";
 import { columns, diffText, leadOf } from "./text";
 
@@ -45,9 +46,12 @@ export class Controller {
   suggest: { from: number; to: number; items: Suggestion[]; i: number } | null = null;
   private base = ""; private quietly = 0; private sig = ""; private off: () => void; private subs = new Set<() => void>();
   private slotEls = new Map<string, HTMLElement>(); private slots: Slot[] = []; private tray = -1; private flashes = new Map<number, number>();
-  private states = new Map<string, EditorState>(); private memo: { doc: unknown; version: number; stamp: number; page: Page } | null = null;
+  private states = new Map<string, EditorState>(); private memo: { doc: unknown; version: number; stamp: number; held: Doc | null; plan: unknown; page: Page } | null = null;
   private settleT = 0; private typedAt = 0; /** The zoomed line, or null. Always current; `shot.root` is what was last drawn. */ root: number | null = null; private attrs = new Compartment(); private placed = false; private landing: { line?: number } | null = null; private viewRaf = 0;
   private marksMemo: { page: Page; key: string; v: ReturnType<Controller["marks"]> } | null = null; private phone = false; private ticker = 0; private minute = Math.floor(Date.now() / 60000);
+
+  /** A date being typed after a `!` (dates.ts). */
+  readonly typing = new DateTyping(this); get bang() { return this.typing.bang; }
 
   constructor(readonly core: Core, readonly host: HTMLElement, docId: string, public props: Props) {
     this.docId = docId; this.base = this.doc.text;
@@ -57,7 +61,7 @@ export class Controller {
     this.off = core.subscribe((why) => this.fromCore(why));
     this.ticker = window.setInterval(() => this.tick(), 250);
   }
-  destroy() { this.off(); clearInterval(this.ticker); clearTimeout(this.settleT); cancelAnimationFrame(this.viewRaf); this.view.destroy(); }
+  destroy() { this.typing.stop(true); this.off(); clearInterval(this.ticker); clearTimeout(this.settleT); cancelAnimationFrame(this.viewRaf); this.view.destroy(); }
   get touch() { return !!this.props.touch; }
 
   // ─── For React: the layers re-render when the snapshot changes ───
@@ -79,12 +83,12 @@ export class Controller {
     return EditorState.create({
       doc: d.text, selection: { anchor: 0 },
       extensions: [
-        hiding(() => this.touch), slots, keepBreak(slots), movingField, lineColours(this), drawnCaret(this), history({ newGroupDelay: 1500, minDepth: 500 }), this.attrs.of(this.content()),
+        dateEnds.of((s, l) => wordsEnd(this, s, l)), hiding(() => this.touch), typeBang(this), slots, keepBreak(slots), movingField, lineColours(this), drawnCaret(this), history({ newGroupDelay: 1500, minDepth: 500 }), this.attrs.of(this.content()),
         Prec.high(keymap.of(keys(this))), keymap.of([...historyKeymap, ...baseKeys]), EditorView.lineWrapping, clipboard(this), placeholder(() => this.hint()),
         EditorView.scrollMargins.of(() => { const b = this.bars(); return { top: b.top + 12, bottom: b.bottom + 24 }; }),
         EditorView.domEventHandlers({
           pointerdown: () => { this.placed = true; }, beforeinput: () => { this.placed = true; }, keydown: (e) => { if (!e.metaKey && !e.ctrlKey) this.placed = true; },
-          blur: () => { this.suggest = null; setTimeout(() => { if (!this.gone && !this.view.hasFocus) this.project(false); }, 0); },
+          blur: () => { this.suggest = null; if (!this.touch || !this.view.composing) this.typing.stop(); setTimeout(() => { if (!this.gone && !this.view.hasFocus) this.project(false); }, 0); },
           compositionend: () => { setTimeout(() => { this.catchUp(); this.agree(); }, 0); },
         }),
         EditorState.tabSize.of(2),
@@ -101,7 +105,7 @@ export class Controller {
   /** Another page in the same place. Its caret and undo history are kept for when you come back. */
   show(docId: string) {
     if (docId === this.docId) return;
-    this.states.delete(this.docId); this.states.set(this.docId, this.view.state);
+    this.typing.stop(true); this.states.delete(this.docId); this.states.set(this.docId, this.view.state);
     if (this.states.size > 12) this.states.delete(this.states.keys().next().value!);
     this.docId = docId; this.tray = -1; this.flashes.clear(); this.slots = []; this.memo = null; this.landing = null; this.placed = false;
     const kept = this.states.get(docId);
@@ -119,14 +123,23 @@ export class Controller {
   private take(trs: readonly Transaction[], view: EditorView) {
     const mine = trs.some((t) => t.docChanged && !t.annotation(external));
     if (mine) { this.typedAt = Date.now(); this.push(trs[trs.length - 1].state.doc.toString()); }
+    const typed = trs.some((t) => t.docChanged && (t.isUserEvent("input.type") || t.isUserEvent("delete")));
+    if (trs.some((t) => t.docChanged || t.selection)) this.typing.look(trs[trs.length - 1].state, mine && typed);
     view.update(trs);
+    if (trs.some((t) => t.docChanged)) this.stayOut();
     if (mine) {
       this.sig = this.viewSig();
       this.agree();
       this.catchUp();
     }
     this.offer(trs);
+    if (trs.some((t) => t.docChanged || t.selection)) this.typing.show();
     this.placeSlots();
+  }
+  /** A change can leave the caret past a line's words, in its dates: it goes back to where they end. */
+  private stayOut() {
+    const { state } = this.view, s = state.selection.main, l = state.doc.lineAt(s.head); if (!s.empty || this.view.composing) return;
+    const e = textEnd(state, l); if (s.head > e) this.view.dispatch({ selection: { anchor: e } });
   }
   // Suggestions come up as you type; moving the caret puts them away.
   private offer(trs: readonly Transaction[]) {
@@ -258,11 +271,12 @@ export class Controller {
   refresh() { this.view.dispatch({ effects: redraw.of(null) }); }
 
   page(state: EditorState): Page {
-    const stamp = Math.floor(Date.now() / 60000), m = this.memo;
-    if (m && m.doc === state.doc && m.version === this.core.version && m.stamp === stamp) return m.page;
-    const text = state.doc.toString(), d = this.doc, doc = d.text === text ? d : { ...d, text };
+    const stamp = Math.floor(Date.now() / 60000), m = this.memo, held = this.bang?.held ?? null, plan = this.core.dates.plan;
+    if (m && m.doc === state.doc && m.version === this.core.version && m.stamp === stamp && m.held === held && m.plan === plan) return m.page;
+    // While a date is being typed the page counts without those words.
+    const text = state.doc.toString(), d = this.doc, doc = held ?? (d.text === text ? d : { ...d, text });
     const page = { doc, lines: this.core.lines(doc), rows: this.core.rows(doc), marks: this.core.marks(doc) };
-    this.memo = { doc: state.doc, version: this.core.version, stamp, page };
+    this.memo = { doc: state.doc, version: this.core.version, stamp, held, plan, page };
     return page;
   }
   /** What a tag filter or a search does to each line: stepped back, only there for context, matches in it. */

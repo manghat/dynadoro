@@ -21,8 +21,12 @@
   // line on one device and rewording it on another gives one line with both.
   const PARTS = /^([ \t]*)((?:✓|✔)[ \t]*|\[[xX]\][ \t]*|[-*+][ \t]+\[[ xX]\][ \t]*)?([\s\S]*)$/;
   const parts = (s) => { const m = PARTS.exec(s); return { indent: m[1], mark: m[2] || '', body: m[3] }; };
-  // The line's name without its estimate: "Write - 20" and "Write - 30" are the same line, changed.
-  const identity = (s) => parts(s).body.replace(/\s*[-–—:|=@]\s*[\d.]+\s*[a-z🍅]*\s*$/i, '').trim().toLowerCase();
+  // The dates at the end of a line are a part of their own, also while one is being typed ("Write - 20 !20"). Looser than
+  // what counts as a date in the app: whatever this takes off is put back as it was.
+  const DATES = /(?:\s+!(?:[\d:-]*|by?(?: [\d-]*)?|ev?e?r?y?(?: [a-z\d ]*)?))+\s*$/i;
+  const undated = (s) => { const m = s.includes('!') && DATES.exec(s); return m ? [s.slice(0, m.index), m[0]] : [s, '']; };
+  // The line's name without its estimate and dates: "Write - 20" and "Write - 30 !2027-01-15" are the same line, changed.
+  const identity = (s) => undated(parts(s).body)[0].replace(/\s*[-–—:|=@]\s*[\d.]+\s*[a-z🍅]*\s*$/i, '').trim().toLowerCase();
 
   // How alike two lines are: 0 (not the same line) to 3 (identical).
   function score(a, b) {
@@ -88,6 +92,11 @@
   const ESTIMATE = /^([\s\S]*?)(\s*[-–—:|=@]\s*[\d.]+\s*[a-z🍅]*\s*|\s+[-–—|=@]\s*)$/i;
   const cut = (s) => { const m = ESTIMATE.exec(s); return m ? [m[1], m[2]] : [s, '']; };
   function mergeBody(base, mine, theirs) {
+    const b = undated(base), m = undated(mine), t = undated(theirs);
+    const body = mergeSized(b[0], m[0], t[0]), dates = body === null ? null : mergeWords(b[1], m[1], t[1]);
+    return dates === null ? null : body + dates;
+  }
+  function mergeSized(base, mine, theirs) {
     const b = cut(base), m = cut(mine), t = cut(theirs), name = mergeWords(b[0], m[0], t[0]);
     if (name === null) return null;
     if (m[1] === t[1] || t[1] === b[1]) return name + m[1];

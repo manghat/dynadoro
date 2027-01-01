@@ -26,6 +26,7 @@ export function command(s: Shell, id: KeyId): void {
     case "back": s.back(); return;
     case "forward": s.forward(); return;
     case "side": return toggleSide(s);
+    case "ahead": return s.place().k === "ahead" ? s.closePlace() : s.openAhead();
     case "focusMode": { s.run({ do: "focusMode" }); const on = core.state.settings.focusMode; if (on && run && run.phase !== "done") s.goToRun(false); return; }
     case "hideDone": s.run({ do: "hideDone" }); return;
     case "settings": return s.place().k === "settings" ? s.closePlace() : s.openSettings();
@@ -57,7 +58,7 @@ export function useKeys() {
         const p = s.place();
         if (u.find) { e.preventDefault(); s.closeFind(!typing || t.closest("[data-find]") != null); }
         else if (typing) t.blur();
-        else if (p.k === "settings" || p.k === "tag" || p.k === "search") { e.preventDefault(); s.closePlace(); }
+        else if (p.k === "settings" || p.k === "tag" || p.k === "search" || p.k === "ahead") { e.preventDefault(); s.closePlace(); }
         else if (p.k === "page" && p.tag) s.openPage(p.id, { at: p.at ?? null, keep: true });
         else if (s.core.state.settings.focusMode && s.core.run()) command(s, "focusMode");
         else if (p.k === "page" && p.at) { const d = s.core.doc(p.id)!, c = s.core.zoomTitle(d)?.crumbs; s.openPage(p.id, { at: c?.at(-1)?.key ?? null }); }

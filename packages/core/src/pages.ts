@@ -7,7 +7,7 @@ import type { Links } from "./links";
 import { itemOf, type Outline } from "./outline";
 import type { Parse } from "./parse";
 import type { Rollup } from "./rollup";
-import { UNIT, dedent, isQuestion } from "./text";
+import { UNIT, dedent, isQuestion, onSize } from "./text";
 import { DEFAULT_SETTINGS, blankDoc } from "./state";
 import { norm } from "./links";
 
@@ -123,8 +123,8 @@ export function makePages(c: Base & Parse & Rollup & Outline & Clock & Links) {
     const lines = doc.text.split('\n');
     // A line in minutes gets ten more minutes (as a plan's "+10 min"); a line in pomodoros keeps the unit it was written in.
     const mins = task.count == null, next = mins ? Math.max(task.mins, doc.progress[key] || 0) + 10 : Math.max(task.count!, doc.progress[key] || 0) + 1;
-    lines[task.line] = mins ? lines[task.line]!.replace(new RegExp(`(\\d+(?:\\.\\d+)?)\\s*(?:${UNIT})?\\.?(\\s*)$`, 'iu'), `${Math.round(next)}m$2`)
-      : lines[task.line]!.replace(new RegExp(`(\\d+(?:\\.\\d+)?)(\\s*(?:${UNIT})?\\.?\\s*)$`, 'iu'), `${next}$2`);
+    lines[task.line] = onSize(lines[task.line]!, (s) => (mins ? s.replace(new RegExp(`(\\d+(?:\\.\\d+)?)\\s*(?:${UNIT})?\\.?(\\s*)$`, 'iu'), `${Math.round(next)}m$2`)
+      : s.replace(new RegExp(`(\\d+(?:\\.\\d+)?)(\\s*(?:${UNIT})?\\.?\\s*)$`, 'iu'), `${next}$2`)));
     const text = lines.join('\n');
     onDocText(doc, text);
     return true;

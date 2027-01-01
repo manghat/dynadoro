@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+  <!-- PROTOTYPE, throwaway. dates/ is an unchanged copy of prototypes/dates (1 Jan 2027), with our lists in place of its own. -->
+  <base href="../../web/">
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Things to try: dates and Ahead</title>
+  <link rel="stylesheet" href="styles.css"><link rel="stylesheet" href="../prototypes/try-list/dates/proto.css"><link rel="stylesheet" href="../prototypes/try-list/try.css">
+  <style>#try, .d-bar { display: none !important; } .try { position: fixed; z-index: 30; left: 12px; bottom: 12px; width: 194px; padding-left: 8px; box-sizing: border-box; }</style>
+</head>
+<body class="v-main">
+  <div class="d-app"><nav class="d-side" id="side" aria-label="Pages"></nav><main class="d-main" id="main"></main></div>
+  <aside class="d-try" id="try"></aside><div class="d-bar" id="bar"></div><div class="d-lay" id="lay" hidden></div>
+  <div class="d-pick" id="pick" role="dialog" aria-label="Pick a date" hidden></div><div class="d-note" id="note" role="status"></div>
+  <aside class="try" id="ours"></aside>
+  <script src="../prototypes/try-list/dates/core.js"></script><script src="../prototypes/try-list/dates/ui.js"></script>
+  <script src="../prototypes/try-list/lists.js"></script><script src="../prototypes/try-list/try.js"></script>
+  <script>
+  {
+    const ahead = url.get('as') === 'ahead'; let typed = 0;
+    const T = window.__try = makeTry({ el: document.getElementById('ours'), busy: () => Date.now() - typed < 1200 || !!pick || !!drag, say,
+      skip: (i) => i.only && i.only !== V.ahead,
+      go(k, list) {
+        if (list === 'ahead') { go(k === 'lay' ? 'course' : 'ahead'); return setTimeout(() => tryGlow(k === 'lay' ? $('.d-place') || $('[data-lay]') : k === 'flag' ? $('[data-flag]') : $('.bk[data-id]')), 80); }
+        go(k === 'many' ? 'hire' : 'web'); setTimeout(() => tryGlow(k === 'turn' ? $('[data-chip]') : $$('.d-row')[k === 'many' ? 1 : 2]), 80);
+      } });
+    did.add = (k) => { T.tick(k); return did; }; // its own ticks, heard here
+    document.addEventListener('keydown', (e) => { typed = Date.now(); if (e.key === '!' && !T.open) T.visit('dates'); }, true);
+    let at = '';
+    setInterval(() => { const now = V.page + V.ahead; if (now === at) return; at = now; if (V.page === 'ahead') { if (T.open === 'ahead') T.draw(); else T.visit('ahead'); } }, 200);
+    if (ahead) { go('ahead'); } else T.offer('dates');
+    tryBar(ahead ? 'Ahead' : 'Dates', ahead ? 'The first visit to Ahead. The flag only shows on the Runway, so the list changes with the view. Dates and Ahead are the prototype you already have.'
+      : 'Someone who has just got dates. Open the line, or type <b>!</b> on any step: that brings the list too. The list for <b>Ahead</b> waits until this one is finished or put away.');
+  }
+  </script>
+</body>
+</html>

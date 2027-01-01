@@ -6,6 +6,7 @@ import { Sheet } from "@dynadoro/ui/components/sheet";
 import { cn } from "@dynadoro/ui/lib/utils";
 import { Ellipsis, FoldVertical, Plus, Settings as Gear } from "lucide-react";
 import { Fragment, useEffect, useState } from "react";
+import { AheadRow } from "./ahead-row";
 import { AskCard } from "./ask";
 import { PageItems, ShareItems } from "./items";
 import { pageName } from "./places";
@@ -59,6 +60,7 @@ function PagesSheet({ open, onClose }: { open: boolean; onClose(): void }) {
     <Sheet open={open} onClose={() => { onClose(); setQ(""); }} title="Pages" hideTitle={!!q}
       foot={<div className="flex items-center gap-2"><SearchField q={q} onChange={setQ} onKeyDown={keys.onKeyDown} className="flex-1 bg-tint/5" /><IconButton label="Settings" onClick={() => s.openSettings()} className="size-12"><Gear size={21} strokeWidth={1.7} /></IconButton></div>}>
       {q.trim() ? <div className="min-h-[50dvh] px-2.5 pb-4"><Results q={q} onGo={() => { onClose(); setQ(""); }} /></div> : <>
+        <div className="pb-2"><AheadRow on={here.k === "ahead"} big /></div>
         {!!pins.length && <section aria-label="Pinned" className="pb-3"><h3 className={cn(head, "px-2.5 pb-1")}>Pinned</h3>{pins.map((id) => row(core.side.node(id)!, 0, true))}</section>}
         <section aria-label="Folders and pages" className="pb-3">
           <div className="flex items-center pl-2.5"><h3 className={cn(head, "flex-1")}>All pages</h3>{!!core.state.folders?.length && <IconButton label="Fold or unfold every folder" onClick={side.foldAll}><FoldVertical size={18} /></IconButton>}<IconButton label="New page or folder" aria-haspopup="menu" onClick={(e) => side.newMenu(e.currentTarget.getBoundingClientRect())}><Plus size={20} /></IconButton></div>

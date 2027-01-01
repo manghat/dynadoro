@@ -1,7 +1,7 @@
 // The page on screen is the page's whole text with some lines not shown: folded, outside the zoom, done and hidden, not
 // matching a search. They are only covered by decorations, and `guard` rewrites any edit that would touch them, so what
 // you can't see can't be lost by typing (docs/OUTLINE.md, "Interactions").
-import { Annotation, EditorSelection, EditorState, RangeSet, StateEffect, StateField, Transaction, type Text, type TransactionSpec } from "@codemirror/state";
+import { Annotation, EditorSelection, EditorState, Facet, RangeSet, StateEffect, StateField, Transaction, type Text, type TransactionSpec } from "@codemirror/state";
 import { Decoration, EditorView, type DecorationSet } from "@codemirror/view";
 import { columns, leadOf, subMarks } from "./text";
 
@@ -74,6 +74,11 @@ export function subMark(state: EditorState, l: { number: number }): number {
 /** Where a line's own text starts: after its indentation, and a subline's mark. */
 export const textStart = (state: EditorState, l: { from: number; number: number; text: string }) => l.from + leadOf(l.text).length + subMark(state, l);
 
+/** Where a line's words end: before its dates (dates.ts). The caret doesn't go past it. */
+type At = { from: number; to: number; number: number; text: string };
+export const dateEnds = Facet.define<(s: EditorState, l: At) => number, (s: EditorState, l: At) => number>({ combine: (v) => v[0] ?? ((_s, l) => l.to) });
+export const textEnd = (state: EditorState, l: At) => Math.max(textStart(state, l), state.facet(dateEnds)(state, l));
+
 const passes = (tr: Transaction) => tr.annotation(external) || tr.annotation(structural) || tr.isUserEvent("undo") || tr.isUserEvent("redo");
 
 /** Keeps edits off hidden lines, and a zoomed branch's lines inside the branch. */
@@ -123,7 +128,8 @@ const guardEdits = EditorState.transactionFilter.of((tr) => {
   return pads.length ? [spec, { changes: pads, sequential: true }] : spec;
 });
 
-/** A caret never sits in hidden lines or in a line's indentation: it goes to where the text starts. */
+/** A caret never sits in hidden lines, in a line's indentation or in its dates: it goes to where the text starts or ends.
+ *  A selection takes in all of a line's dates or none. */
 const guardCaret = (touch: () => boolean) => EditorState.transactionFilter.of((tr) => {
   if (!tr.selection || tr.docChanged) return tr;
   const state = tr.startState, h = state.field(hiddenField), span = shownSpan(state); if (span.from > span.to) return tr;
@@ -131,16 +137,17 @@ const guardCaret = (touch: () => boolean) => EditorState.transactionFilter.of((t
   const place = (p: number, old: number) => {
     let q = Math.max(span.from, Math.min(span.to, p));
     const r = hiddenAt(h, q); if (r) q = p < old ? r.from - 1 : Math.min(span.to, r.to + 1);
-    const l = state.doc.lineAt(q), t = textStart(state, l);
+    const l = state.doc.lineAt(q), t = textStart(state, l), e = textEnd(state, l);
+    if (q > e) return now.empty || (p !== now.to ? q < l.to : p < old) ? e : l.to;
     if (q >= t) return q;
     // Going left from where the text starts leaves the line; anything else lands on the text.
-    if (p < old && old <= t && old >= l.from) { const up = neighbour(state, l.from, -1); return up ? up.to : t; }
+    if (p < old && old <= t && old >= l.from) { const up = neighbour(state, l.from, -1); return up ? textEnd(state, up) : t; }
     return t;
   };
   // Native selection handles belong to the phone: moving an end under someone's finger would drop it.
   if (!now.empty && touch()) return tr;
   const head = place(now.head, was.head), anchor = now.empty ? head : place(now.anchor, now.anchor === was.anchor ? now.anchor : was.anchor);
   if (head === now.head && anchor === now.anchor) return tr;
-  return [tr, { selection: now.empty ? EditorSelection.cursor(head) : EditorSelection.range(anchor, head), sequential: true }];
+  return [tr, { selection: now.empty ? EditorSelection.cursor(head, undefined, undefined, now.goalColumn) : EditorSelection.range(anchor, head), sequential: true }];
 });
 export const hiding = (touch: () => boolean) => [hiddenField, guardEdits, guardCaret(touch)];

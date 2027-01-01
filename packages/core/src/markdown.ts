@@ -1,6 +1,6 @@
 // A page as a Markdown file and back (docs/ARCHITECTURE.md "Pages on disk"). Ported from "Markdown" in web/app.js.
 import type { Doc, Kind, Took } from "./types";
-import { BULLET_RE, DONE_RE, FENCE_ONE_RE, FENCE_RE, MD_BOX_RE, SUB_RE, codeFences, isComment, isQuestion, leadOf, taskMatch } from "./text";
+import { BULLET_RE, DONE_RE, FENCE_ONE_RE, FENCE_RE, MD_BOX_RE, SUB_RE, codeFences, isComment, isQuestion, leadOf, realDay, taskMatch } from "./text";
 
 // A page as a Markdown file (docs/ARCHITECTURE.md "Pages on disk"): YAML front matter for what isn't text,
 // then the text written as a list. Reading strips exactly what writing added, so the round trip is exact.
@@ -149,6 +149,26 @@ function readFront(lines: string[]): { fields: Front; extra: string[] } {
   });
   return { fields, extra };
 }
+// A project's own due date: a `due: 2027-02-01` line among the page's other details (`meta`), not a field of its own.
+// Copies of the app from before dates write those lines back as they were, but drop a page field they don't know.
+const dueLine = (ln: string) => { const m = ln.match(KEY_LINE); return !!m && yKey(m[1]!) === 'due'; };
+export function pageDue(d: Pick<Doc, "meta">): string | null {
+  for (const ln of d.meta || []) {
+    const m = dueLine(ln) && (yScalar(ln.match(KEY_LINE)![2]) || '').match(/^(\d{4}-\d\d-\d\d)(?:[T ]|$)/);
+    if (m && realDay(m[1]!)) return m[1]!;
+  }
+  return null;
+}
+// The page's details with this due date in them (null: none). Every other line stays as it was.
+export function withDue(meta: string[], day: string | null): string[] {
+  const out: string[] = []; let put = !day, gone = false;
+  (meta || []).forEach((ln) => {
+    if (dueLine(ln)) { gone = true; if (!put) { out.push(`due: ${day}`); put = true; } }
+    else if (!(gone && /^(?:\s+[^\s#]|-\s)/.test(ln))) { gone = false; out.push(ln); } // what belonged to the old one goes with it
+  });
+  return put ? out : [...out, `due: ${day}`];
+}
+
 const PAGE_EXT = /\.(md|markdown|txt)$/i;
 // A page's file name (without .md): its name, safe for the file system.
 export function stemFor(doc: Pick<Doc, "name" | "kind">): string {

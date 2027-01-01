@@ -163,6 +163,6 @@ export function makeSide(c: Base & Parse & Rollup & Plan & Pages & Clock & { doc
       return { mins: 0, left, projects: n.path ? ds.length : 0, done: !!t.size && !left, frac: t.size ? t.done / t.size : 0, live: isLive, aside };
     };
   }
-  return { node, childrenOf, isShut, setShut, revealDir, pins, asides, setAside, addFolder, makeDirs, place, renameFolder, removeItems: remove, sideUndo: undo, facts, folderAt };
+  return { node, childrenOf, isShut, setShut, revealDir, pins, asides, isAside, setAside, addFolder, makeDirs, place, renameFolder, removeItems: remove, sideUndo: undo, facts, folderAt };
 }
 export type Side = ReturnType<typeof makeSide>;

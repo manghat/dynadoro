@@ -26,6 +26,8 @@ export interface Settings {
   focusMode: boolean; focusStart: "last" | "on" | "off"; hideDone: boolean; sideHidden: boolean; guide: boolean;
   startNext: "ask" | "away" | "auto"; earlyFinish: "won" | "roll";
   planFor: PlanList[]; tags: StarterTag[]; tagStarters: boolean;
+  /** What a day holds, in pomodoros; the weekdays off (0 is Sunday); days that hold more or less ({"2027-01-15": 3}); how Ahead opens. */
+  dayRoom: number; daysOff: number[]; roomOn: Record<string, number>; aheadView: "days" | "week" | "runway";
   [more: string]: unknown;
 }
 export interface PomoSeg { mins: number; isBreak: boolean; long?: boolean; lead?: boolean }
@@ -74,6 +76,10 @@ export type RowPart =
   | { k: "ask"; key: LineKey; open: boolean; /** "done?", or "time's up" while the timer asks */ label: string; title?: string; actions: ActionPart[] }
   /** Where a project step is planned ("today 9:00"): goes to that plan's line. */
   | { k: "goto"; docId: string; line: number; text: string; title?: string }
+  /** While steps are being laid out: the day on offer for this one. */
+  | { k: "laid"; text: string }
+  /** What a deadline says ("fits", "2p over"). `lay`: the UI offers "Lay it out" for this line. */
+  | { k: "verdict"; text: string; tone: "" | "ok" | "warn"; lay?: { docId: string; line: number } }
   | ActionPart;
 export interface ActionPart { k: "action"; cmd: Command; label: string; icon?: "play" | "pause" | "skip" | "restart" | "check"; primary?: boolean; rest?: boolean; title?: string }
 export interface Row { parts: RowPart[]; cls: string; band?: "" | "now" | "now b" | "held" | "held b" | "ask" }
@@ -112,7 +118,9 @@ export type Command =
   | { do: "sideUndo" }
   | { do: "pins"; docs: string[] } | { do: "aside"; path: string; on: boolean }
   | { do: "shut"; paths: string[]; on: boolean } // fold folders, on this device only
-  | { do: "set"; settings: Partial<Settings> };
+  | { do: "set"; settings: Partial<Settings> }
+  // dates (docs/PRODUCT.md "Dates"): new words or details for several pages at once; and repeating lines whose day has come
+  | { do: "pages"; edits: { docId: string; text: string; meta?: string[] }[] } | { do: "comeRound"; pages: { docId: string; text: string; keys: LineKey[] }[] };
 export interface CommandResult { ok: boolean; /** say this to the person */ note?: string; docId?: string; line?: number; folder?: string; rows?: string[]; /** ask again to confirm (e.g. switching a running timer) */ confirm?: boolean }
 
 // ─── The run, for a card, a pill, a title or a notification ───
@@ -154,6 +162,8 @@ export interface CoreHost {
   quiet?(): boolean;
   uid?(): string;
   locale?: string; timeZone?: string;
+  /** 1/2 is the 1st of February. Left out: yes. */
+  dayFirst?(): boolean;
   cue?(cue: Cue, manual: boolean): void;
   /** A step was finished early or a branch/project/plan ended: the UI celebrates. */
   celebrate?(what: { kind: "step" | "branch" | "project" | "plan"; docId: string; key?: LineKey; title?: string; nth?: number }): void;
@@ -199,6 +209,14 @@ export interface Core {
   resolve(link: string, from: Doc): { docId: string; line: number | null } | { url: string } | null;
   backlinks(doc: Doc): { docId: string; line: number }[];
   find(q: string, docId?: string): Hit[];
+  /** What each day holds, what's due and whether it fits. Call `index()` before reading from it. */
+  readonly dates: import("./dates").Engine;
+  /** A page as it counts while a date is being typed in it (without those words); null when there's none. */
+  draftDates(doc: Doc | null): void;
+  /** The first list, Today; null until it has a page. */
+  todayPlan(): Doc | null;
+  /** Today's page without what's checked off and the steps whose own day brings them back; null when there's nothing to clear. */
+  freshText(doc: Doc): string | null;
 
   toMarkdown(doc: Doc): string;
   fromMarkdown(md: string, fileName: string): Partial<Doc>;
