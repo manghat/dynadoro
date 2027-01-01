@@ -273,7 +273,9 @@
     }
     // Onto a plan: it gives up its day, and one ⌘Z brings both back.
     function toPlan(id, i) {
-      const x = E.X(id); if (!x || (E.plan && E.plan.map.has(id))) return draw(); const { doc, line, key } = x;
+      const x = E.X(id); if (!x || (E.plan && E.plan.map.has(id))) return draw(); const { doc, line, key, when } = x;
+      // A line already on a plan moves, so its day goes first (and comes back if it can't move).
+      if (doc.kind === 'plan') { change(() => { const day = (d) => write([{ id, set: { when: d } }]); if (when != null) day(null); if (!host.toPlan(doc.id, line, i) && when != null) day(when); }); return draw(); }
       change(() => { if (!host.toPlan(doc.id, line, i)) return; E.index(); const y = E.at(doc.id, line); if (y && y.key === key && y.when != null) write([{ id: y.id, set: { when: null } }]); }); draw();
     }
     const setDue = (id, d) => { change(() => write([{ id, set: { by: d } }])); draw(); const f = $(`[data-flag="${id}"]`); if (f) f.focus({ preventScroll: true }); };
