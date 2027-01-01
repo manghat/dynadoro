@@ -7945,30 +7945,32 @@ Marketing and planning - 3
     share.classList.toggle('on', on || viewed); share.title = on ? 'Shared: changes go both ways' : viewed ? 'Shared, view only' : line == null ? 'Share this page' : 'Share this line';
     if (shareOpen()) renderShareMenu();
   }
-  let showKey = false;
+  let showKey = false, syncPrices = null; // what the server that sent this page charges for sync, if it does
   const syncedAgo = (t) => { const s = Math.round((Date.now() - t) / 1000); return s < 10 ? 'just now' : s < 90 ? `${s}s ago` : `${Math.round(s / 60)}m ago`; };
   function renderSync() {
     if (IS_POP) return;
     renderShareBtn();
     const a = Sync.account(), st = Sync.status(), kept = $('.trial-note');
     // Signed in but still locked must not look like signed out: say what's missing, and go there on a click.
-    const locked = !!(a && !a.key);
-    if (kept) { kept.textContent = locked ? 'Not syncing yet: enter your recovery key' : a ? 'Your pages sync, encrypted' : 'Your pages stay in this browser'; kept.classList.toggle('locked', locked); }
+    const locked = !!(a && !a.key), plan = a && DynaSync.planWords(a.plan), over = !!(a && a.plan && a.plan.state === 'ended');
+    if (kept) { kept.textContent = locked ? 'Not syncing yet: enter your recovery key' : over ? 'Sync has stopped' : a ? 'Your pages sync, encrypted' : 'Your pages stay in this browser'; kept.classList.toggle('locked', locked); }
     $('#set-sync').hidden = !syncAvailable && !a; $('[data-sec="set-sync"]').hidden = $('#set-sync').hidden;
     if (!settingsOn) return;
     const btn = (act, label, cls = 'secondary') => `<button type="button" class="${cls} small" data-sync="${act}">${label}</button>`;
     const row = (title, sub, right = '') => `<div class="set-row"><span class="set-txt set-grow"><span>${title}</span>${sub ? `<span class="set-sub">${sub}</span>` : ''}</span>${right ? `<span class="set-btns">${right}</span>` : ''}</div>`;
-    const state = st.error ? (st.error === 'offline' ? 'Offline. Changes send when you’re back.' : esc(st.error)) : st.at ? `Synced ${syncedAgo(st.at)}.` : 'Ready.';
+    const state = over ? 'Signed in.' : st.error ? (st.error === 'offline' ? 'Offline. Changes send when you’re back.' : esc(st.error)) : st.at ? `Synced ${syncedAgo(st.at)}.` : 'Ready.';
     let h;
-    if (!a) h = row('Sync across your devices', 'Optional. Your pages are encrypted before they leave this device.', btn('in', 'Sign in with Google', 'primary'));
+    if (!a) h = row('Sync across your devices', `Optional. Your pages are encrypted before they leave this device. ${DynaSync.trialWords(syncPrices || (isNative && Sync.server() === HOSTED ? { year: '$24', month: '$3', trial: 14 } : null))}`, btn('in', 'Sign in with Google', 'primary'));
     else if (!a.key) h = row('Enter your recovery key', `Signed in as ${esc(a.email)}. The key is shown in Settings on your other device.`, btn('out', 'Sign out'))
       + `<div class="set-row"><input type="text" id="syncKey" class="set-grow" spellcheck="false" autocomplete="off" aria-label="Recovery key" placeholder="XXXX-XXXX-…">${btn('unlock', 'Unlock', 'primary')}</div>`;
     else {
       h = row(esc(a.email), state, btn('out', 'Sign out'));
+      const pr = (a.plan && a.plan.prices) || {};
+      if (plan) h += row(plan.title, plan.sub, (plan.buy && pr.year ? btn('year', `${esc(pr.year)} a year`, 'primary') + btn('month', `${esc(pr.month)} a month`) : '') + (plan.manage ? btn('manage', 'Manage') : ''));
       h += showKey || a.isNew
         ? row('Recovery key', `<code class="sync-key">${Sync.recoveryKey()}</code><br>Save this somewhere safe. A new device needs it, and we can’t get it back for you.`, btn('copyKey', 'Copy') + btn('hideKey', 'I’ve saved it'))
         : row('Recovery key', 'For signing in on another device.', btn('showKey', 'Show'));
-      h += row('Delete account', 'Removes the synced copy. Pages on your devices stay.', btn('delete', 'Delete…', 'secondary danger'));
+      h += row('Delete account', `Removes the synced copy${plan && plan.manage ? ' and cancels your subscription' : ''}. Pages on your devices stay.`, btn('delete', 'Delete…', 'secondary danger'));
     }
     setHTML('#syncRows', h);
     const inp = $('#syncServer'); if (inp && document.activeElement !== inp) inp.value = Sync.server();
@@ -7994,10 +7996,11 @@ Marketing and planning - 3
         else if (act === 'unlock') await unlock();
         else if (act === 'out') await Sync.signOut();
         else if (act === 'showKey') showKey = true;
+        else if (act === 'year' || act === 'month' || act === 'manage') { const url = act === 'manage' ? await Sync.manage() : await Sync.checkout(act); if (isNative) openURL(url); else location.href = url; }
         else if (act === 'hideKey') { showKey = false; Sync.savedKey(); }
         else if (act === 'copyKey') { if (isNative) native({ type: 'copy', text: Sync.recoveryKey() }); else copyText(Sync.recoveryKey()); sayNote('Recovery key copied.'); }
-        else if (act === 'delete') arm(b, 'Delete for good?', () => Sync.deleteAccount().catch(() => sayNote('Couldn’t reach the server.')));
-      } catch (err) { sayNote('Couldn’t reach the sync server.'); }
+        else if (act === 'delete') arm(b, 'Delete for good?', () => Sync.deleteAccount().catch((e) => sayNote(e.status ? `Nothing was deleted: ${e.message}.` : 'Couldn’t reach the server.')));
+      } catch (err) { sayNote(err.status && err.status !== 401 ? `That didn’t work: ${err.message}.` : 'Couldn’t reach the sync server.'); }
       renderSync();
     });
     $('#syncServer').addEventListener('change', (e) => {
@@ -8020,7 +8023,7 @@ Marketing and planning - 3
     addEventListener('online', runSync); addEventListener('focus', () => { cameAt = Date.now(); runSync(); });
     runSync();
     // In a browser, the server that sent the page says whether it can sync; a plain static host can't.
-    if (!isNative && /^https?:$/.test(location.protocol)) fetch(`${Sync.server()}/api/config`).then((r) => r.json()).then((c) => { syncAvailable = !!c.dynadoro; renderSync(); }).catch(() => renderSync());
+    if (!isNative && /^https?:$/.test(location.protocol)) fetch(`${Sync.server()}/api/config`).then((r) => r.json()).then((c) => { syncAvailable = !!c.dynadoro; syncPrices = c.billing || null; renderSync(); }).catch(() => renderSync());
     renderSync();
     // The browser version opens without a connection (sw.js).
     if (!isNative && 'serviceWorker' in navigator && !/[?&]test/.test(location.search)) navigator.serviceWorker.register('sw.js').catch(() => {});

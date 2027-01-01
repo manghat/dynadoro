@@ -21,10 +21,15 @@ export interface SyncHost {
   /** This device just joined an account that has pages already. */
   joined?(): void;
 }
-export interface SyncAccount { server: string; id: string; token: string; email: string; key: string | null; isNew: boolean }
+/** What hosted sync costs there, from the server. */
+export interface SyncPrices { year: string; month: string; trial?: number }
+/** Null from a server that doesn't charge. */
+export interface SyncPlan { state: "trial" | "paid" | "ended"; until?: number; renews?: boolean; due?: boolean; customer?: boolean; prices?: SyncPrices }
+export interface SyncAccount { server: string; id: string; token: string; email: string; key: string | null; isNew: boolean; plan?: SyncPlan | null }
 export interface SyncClient {
   sync(): Promise<void>; share(id: string): Promise<string>; join(code: string): Promise<string>; stop(id: string): Promise<void>;
   signInUrl(flow: "web" | "app"): Promise<string>; redeem(code: string): Promise<void>; enterKey(text: string): Promise<boolean>;
+  checkPlan(): Promise<SyncPlan | null>; /** → the address of the page that takes the payment. */ checkout(every: "year" | "month"): Promise<string>; manage(): Promise<string>;
   signOut(): Promise<void>; deleteAccount(): Promise<void>; savedKey(): void; touchedRun(): void; quiet(): boolean;
   /** View-only links. `line`: one line of the page, or null for all of it. */
   shareView(id: string, line?: number | null): Promise<string>; stopView(link: string): Promise<void>; viewOf(id: string, line?: number | null): string | null;
@@ -37,6 +42,8 @@ export interface SyncClient {
   recoveryKey(): string; server(): string; setServer(s: string): boolean; status(): { at: number; error: string }; reload(): void;
 }
 export interface SyncApi {
+  planWords(plan: SyncPlan | null | undefined, now?: number): { title: string; sub: string; buy: boolean; manage: boolean } | null;
+  trialWords(prices: SyncPrices | null): string;
   createSync(o: { host: SyncHost; storage: { get(): string | null; set(s: string): void }; fetch: typeof fetch; server: string }): SyncClient;
   /** What a view-only link shows; `page` is null when nothing has changed since `version`. */
   look(f: typeof fetch, code: string, version?: number): Promise<{ version: number; page: { kind: "plan" | "project"; name: string; text: string } | null }>;

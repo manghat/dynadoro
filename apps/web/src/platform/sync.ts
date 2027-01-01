@@ -1,7 +1,7 @@
 // Account sync and live links: what `syncHost` and the code around it do in web/app.js, on the core. The engine and
 // the merge rules are the shipped ones (packages/sync). Off until you sign in or make a link.
 import type { AppState, Core, Doc } from "@dynadoro/core";
-import { createWire, Merge, Sync, type SyncAccount, type SyncClient, type SyncHost } from "@dynadoro/sync";
+import { createWire, Merge, Sync, type SyncAccount, type SyncClient, type SyncHost, type SyncPrices } from "@dynadoro/sync";
 import type { Keeper } from "@/state/keeper";
 import { live, type Live } from "@/state/live";
 import type { Store } from "@/state/store";
@@ -30,7 +30,7 @@ const copy = <T,>(v: T): T => (v === undefined ? v : (JSON.parse(JSON.stringify(
 
 export interface SyncView {
   /** The server that sent this page can sync. */
-  available: boolean; account: SyncAccount | null; locked: boolean; busy: boolean;
+  available: boolean; /** What it charges for sync, if it does. */ prices: SyncPrices | null; account: SyncAccount | null; locked: boolean; busy: boolean;
   at: number; error: string; server: string; /** What's shared, one entry for each link. */ links: string[];
   /** A sign-in was started here and hasn't come back. */
   waiting: boolean;
@@ -68,7 +68,7 @@ export function createSyncControl(o: SyncParts): SyncControl {
   const { core, keeper, tabs } = o, origin = o.origin ?? location.origin;
   let composing = false, held = false, timer: ReturnType<typeof setTimeout> | undefined, every: ReturnType<typeof setInterval> | undefined;
   let turns = 0, asking = false, answered = false, askedAt = 0; // asking the server whether it can sync
-  let chain: Promise<unknown> = Promise.resolve(), running = false, trouble = "", available = false, heardAt = 0, usedAt = Date.now(), unsentAt = 0;
+  let chain: Promise<unknown> = Promise.resolve(), running = false, trouble = "", available = false, prices: SyncPrices | null = null, heardAt = 0, usedAt = Date.now(), unsentAt = 0;
 
   const host: SyncHost = {
     pages: () => Object.fromEntries(core.state.docs.map((d) => [d.id, syncPage(d)])),
@@ -131,7 +131,7 @@ export function createSyncControl(o: SyncParts): SyncControl {
   const look = (): SyncView => {
     const account = client.account(), st = client.status();
     let waiting = false; try { waiting = !!(JSON.parse(keeper.sync.state ?? "{}") as Json).verifier; } catch { /* not signed in */ }
-    return { available, account: account && { ...account }, locked: !!account && !account.key, busy: running, at: st.at, error: trouble || st.error, server: client.server(), links: core.state.docs.flatMap(({ id }) => [...(client.linked(id) ? [id] : []), ...(client.viewOf(id) ? [`${id} view`] : []), ...client.linesOf(id).map((n) => `${id} ${n}`), ...client.together(id).map((n) => `${id} ${n} ${client.pausedLine(id, n) ? "paused" : "together"}`)]), waiting };
+    return { available, prices, account: account && { ...account }, locked: !!account && !account.key, busy: running, at: st.at, error: trouble || st.error, server: client.server(), links: core.state.docs.flatMap(({ id }) => [...(client.linked(id) ? [id] : []), ...(client.viewOf(id) ? [`${id} view`] : []), ...client.linesOf(id).map((n) => `${id} ${n}`), ...client.together(id).map((n) => `${id} ${n} ${client.pausedLine(id, n) ? "paused" : "together"}`)]), waiting };
   };
   const view = live<SyncView>(look());
   const show = () => { const v = look(); if (!Merge.same(v, view.get())) view.set(v); };
@@ -199,14 +199,15 @@ export function createSyncControl(o: SyncParts): SyncControl {
    *  again on coming online, on focus, and every minute while someone's looking. */
   async function check() {
     const turn = ++turns; asking = true; answered = false; askedAt = Date.now();
-    let yes = false, said = false;
+    let yes = false, said = false, cost: SyncPrices | null = null;
     try {
       const r = await (o.fetch ?? fetch)(`${client.server()}/api/config`, { cache: "no-store", signal: AbortSignal.timeout(TIMEOUT) });
       said = r.status < 500 && r.status !== 429;
-      yes = r.ok && !!((await r.json()) as Json).dynadoro;
+      const c = (await r.json()) as Json;
+      yes = r.ok && !!c.dynadoro; cost = (c.billing as SyncPrices | undefined) ?? null;
     } catch { /* offline, or a page that isn't the server's */ }
     if (turn !== turns) return;
-    asking = false; answered = said; available = yes; show();
+    asking = false; answered = said; available = yes; prices = cost; show();
   }
   function askAgain(gap: number) { if (!available && !asking && Date.now() - askedAt >= gap) void check(); }
 }

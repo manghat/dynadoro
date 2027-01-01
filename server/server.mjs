@@ -7,6 +7,7 @@ import { mkdir, readFile, rename, rm, writeFile, readdir } from 'node:fs/promise
 import { extname, join, normalize, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createPush } from './push.mjs';
+import { createBilling, PRICES } from './billing.mjs';
 
 const DAY = 864e5, ROOM_IDLE = 30 * DAY, SESSION_IDLE = 90 * DAY, SESSION_KNOWN = 60e3;
 const ROOM_MAX = 4e5, VAULT_MAX = 4e6; // under Vercel's 4.5 MB request limit
@@ -98,6 +99,8 @@ export async function createApp(options = {}) {
   const blob = (b, max) => { if (typeof b.data !== 'string' || !/^[\w-]{20,}$/.test(b.data)) throw fail(400, 'no data'); if (b.data.length > max) throw fail(413, 'too big'); return b.data; };
   const bearer = (req) => (/^Bearer ([\w-]+)$/.exec(req.headers.authorization || '') || [])[1] || '';
 
+  const billing = createBilling({ store, env, publicURL, appURL, fail, count });
+  const most = +env.ACCOUNTS_MAX || 0; // new accounts stop here (0: no limit); everyone who has one carries on
   const push = createPush({ store, env, contact: publicURL, queue: options.queue, limit, count, body });
   await push.start();
 
@@ -148,11 +151,15 @@ export async function createApp(options = {}) {
     return { code: 200, out: { version: version + 1 } };
   });
 
+  // Reading what's synced never needs a plan; sending changes does.
+  async function paidFor(account) { if (!(await billing.mayWrite(account))) throw fail(402, 'sync has stopped'); }
+  const note = (title, text) => `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>${title} · Dynadoro</title><body style="font:16px system-ui;margin:15vh auto;max-width:24em;padding:0 1em;text-align:center"><h1 style="font-size:1.3em">${title}</h1><p>${text}</p><p><a href="${appURL}">Open Dynadoro in the browser</a></p>`;
+
   async function api(req, url) {
     const path = url.pathname, m = req.method;
     countHere(`all ${address(req)}`, 900, 60e3);
 
-    if (path === '/api/config' && m === 'GET') return { out: { dynadoro: 1, google: !!google } };
+    if (path === '/api/config' && m === 'GET') return { out: { dynadoro: 1, google: !!google, ...(billing.on ? { billing: { ...PRICES, trial: billing.trialDays } } : {}) } };
 
     if (path === '/api/push') return push.api(req, m); // rings for a closed app (push.mjs)
 
@@ -198,6 +205,7 @@ export async function createApp(options = {}) {
       if (m === 'PUT' && store.swap) {
         const b = await body(req, VAULT_MAX);
         if (!(b.version | 0)) await session(req, who);
+        await paidFor(who.s.account);
         try { return await swap('vaults', who.s.account, blob(b, VAULT_MAX), b.version | 0); }
         catch (e) { if (e.status === 404) await session(req, who); throw e; }
       }
@@ -207,10 +215,15 @@ export async function createApp(options = {}) {
         if (!v) return { out: { version: 0 } };
         return { out: +url.searchParams.get('v') === v.version ? { version: v.version } : { version: v.version, data: v.data } };
       }
-      if (m === 'PUT') { const b = await body(req, VAULT_MAX); return swap('vaults', account.id, blob(b, VAULT_MAX), b.version | 0); }
+      if (m === 'PUT') { const b = await body(req, VAULT_MAX); await paidFor(account.id); return swap('vaults', account.id, blob(b, VAULT_MAX), b.version | 0); }
+    }
+    if (path === '/api/account' && m === 'GET') {
+      const { account } = await session(req);
+      return { out: { email: account.email, plan: await billing.plan(account, url.searchParams.has('fresh')) } };
     }
     if (path === '/api/account' && m === 'DELETE') {
       const { account } = await session(req);
+      await billing.leave(account); // cancels the subscription; if that can't be done, nothing is deleted
       await store.del('vaults', account.id);
       await store.del('identities', account.identity);
       await store.del('accounts', account.id);
@@ -222,6 +235,12 @@ export async function createApp(options = {}) {
       await store.del('sessions', key); known.delete(key);
       return { out: {} };
     }
+
+    // ─── Paying (billing.mjs) ───
+    if (path === '/api/billing/checkout' && m === 'POST') { const { account } = await session(req); return { out: await billing.checkout(account, (await body(req, 1000)).every) }; }
+    if (path === '/api/billing/manage' && m === 'POST') { const { account } = await session(req); return { out: await billing.manage(account) }; }
+    if (path === '/api/billing/hook' && m === 'POST') { await billing.hook(await body(req, 1e6)); return { code: 202, out: {} }; }
+    if (path === '/api/billing/done' && m === 'GET') return { html: note('Thank you', 'Go back to Dynadoro. Sync carries on by itself, usually within a minute.') };
 
     // Sign-in: the app sends a challenge (the hash of a secret it keeps), Google says who you are, and the app
     // swaps the one-time code plus the secret for a session. A stolen code is useless without the secret.
@@ -249,13 +268,15 @@ export async function createApp(options = {}) {
       if (!res.ok || !claims || claims.aud !== google.id || !/^(https:\/\/)?accounts\.google\.com$/.test(claims.iss) || claims.exp * 1000 < Date.now() || !claims.sub) throw fail(502, 'Google didn’t confirm that sign-in');
       const identity = sha(`google:${claims.sub}`);
       const account = await store.lock(`identities/${identity}`, async () => {
-        const known = await store.get('identities', identity);
-        const a = (known && (await store.get('accounts', known.account))) || { id: id(), identity, created: Date.now() };
+        const known = await store.get('identities', identity), had = known && (await store.get('accounts', known.account));
+        if (!had && most && (await store.list('accounts')).length >= most) return null;
+        const a = had || { id: id(), identity, created: Date.now() };
         a.email = claims.email || a.email || '';
         await store.put('accounts', a.id, a);
         await store.put('identities', identity, { account: a.id });
         return a;
       });
+      if (!account) return { html: note('Sync is full for now', 'We’re letting people in a few at a time. Everything else in Dynadoro works without it, and your pages are on your device as before.') };
       const once = id(24);
       await store.put('codes', sha(once), { account: account.id, challenge: state.challenge, until: Date.now() + 5 * 60e3 }, 5 * 60e3);
       if (state.flow === 'web') return { code: 302, headers: { location: `${appURL}#auth=${once}` } };
