@@ -45,6 +45,17 @@ test('merge: a line in another place on one side and changed on the other is one
     for (const w of ['root', 'alpha', 'bravo', 'delta']) assert.equal(out.split(w).length, 2, `${w}: ${out}`);
   }
 });
+test('merge: a line moved on one side and given a date on the other is one line, with the date', () => {
+  const b = L('root', 'alpha - 20', 'bravo', 'delta');
+  for (const [m, t, line] of [
+    ['alpha - 20', 'alpha - 20 !2027-01-15', 'alpha - 20 !2027-01-15'],
+    ['alpha - 20', 'alpha - 20 !20', 'alpha - 20 !20'],
+    ['alpha - 20 !by 2027-01-15', 'alpha - 30', 'alpha - 30 !by 2027-01-15'],
+  ]) {
+    const moved = L('root', 'bravo', 'delta', m), here = L('root', t, 'bravo', 'delta'), want = L('root', 'bravo', 'delta', line);
+    assert.equal(M.mergeText(b, moved, here), want); assert.equal(M.mergeText(b, here, moved), want);
+  }
+});
 test('merge: a deleted line stays deleted unless the other side changed it', () => {
   assert.equal(M.mergeText(L('a', 'b', 'c'), L('a', 'c'), L('a', 'b', 'c', 'd')), L('a', 'c', 'd'));
   assert.equal(M.mergeText(L('a', 'write - 1', 'c'), L('a', 'c'), L('a', 'write - 2', 'c')), L('a', 'write - 2', 'c'));
