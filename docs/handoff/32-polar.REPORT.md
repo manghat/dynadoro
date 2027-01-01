@@ -1,6 +1,6 @@
 # 32 · Polar: report
 
-Paid sync works against Polar's real sandbox: both prices, renewal, a declined renewal, cancelling and deleting the account. Three faults turned up that the pretend Polar had hidden; they're fixed. Committed on `ux/paid-sync`; not pushed, merged, deployed or installed. Nothing was created in the live account.
+Paid sync works against Polar's real sandbox: both prices, renewal, a declined renewal, cancelling and deleting the account. Three faults turned up that the pretend Polar had hidden; they're fixed. Committed on `ux/paid-sync`; not pushed, merged, deployed or installed. The live account is approved and set up; nothing is deployed, so nobody can buy yet.
 
 ## Set up
 - **Polar CLI 3.8.1** in `~/.polar/bin`, signed in to the sandbox only. `polar agent setup` wasn't run: it would add Polar's plugin (skills and an MCP server) to Claude Code for every project, and nothing here needed it.
@@ -26,28 +26,33 @@ This branch's server on localhost, a pretend Google, and the app's own sync clie
 | Declined renewal (card 4000 0000 0000 0341) | Past due; three days' grace; no second sale |
 | Cancelling in the portal | "Ends on 1 January 2028" |
 | Deleting the account | Subscription cancelled and customer gone at Polar at once |
+| The buttons, in blood-browser (2 Jan) | Web app: trial, $24 a year, paid $28.56 with German tax on top, back in the app as paid, Manage opens the portal. The Mac app's interface: the same with $3 a month, $3.57 |
 | Fields read | All there and as expected: `active_subscriptions`, `product_id`, `current_period_end`, `cancel_at_period_end`, `external_id`, `customer_portal_url` |
 
 Also passing: 19 billing tests, 78 sync tests, 107 in `packages/sync`, type checks.
 
 ## Not tested
-- The buttons in the web app and the Mac app against the real Polar. blood-browser refused localhost in this session, so a script stood in for the app. The checkout and portal pages were used in blood-browser.
+- The installed Mac app opening the checkout in the default browser. Its interface was tested in a browser, where the same buttons go to the same pages.
 - Coming back after a declined renewal by adding a good card (covered by the pretend Polar only), and Polar giving up after three weeks.
 - A webhook from Polar straight to a public address. The CLI forwarded them, and it sent every kind, not only `customer.state_changed`.
-- A buyer in the US, Canada or India, where tax is added. All purchases were from Germany.
+- A paid purchase from outside Germany. Totals for the UK, India and New York were checked without paying.
 
 ## Decided by the owner
 **Tax goes on top of the price, everywhere** (1 Jan 2027), which is what the app says: "plus any tax". Polar's default does that only in the US, Canada and India, so each price is set to `tax_behavior: exclusive`. Checked in the sandbox with checkouts that weren't paid: $24 comes to $28.56 in Germany, $28.80 in the UK, $28.32 in India and $26.13 in New York. The purchases above were made before this, with tax inside the price.
 
-## Left for the owner, in the live account
-Done by Wed 6 Jan; cutoff Fri 8 Jan.
+## The live account
+- **Approved by Polar** on 1 Jan 2027 (status `active`).
+- **Products:** yearly $24 `cd37d48e-ba73-42dd-84b6-1e040abcfff5`, monthly $3 `df3a2c34-26f6-45ce-94b0-872c80be532d`. Tax on top, no trial.
+- **Token** in `~/.config/dynadoro-polar/live-token`, outside the repo, readable by the owner only, with the same five scopes. Made again on 1 Jan, as the first one ran out after 90 days. A token can't be extended: to replace one, make a new one, deploy it, then delete the old.
+- **Webhook** to `https://www.dynadoro.app/api/billing/hook`: `customer.state_changed`, Raw, 2026-10.
 
-1. **Finance → Account:** identity (document and selfie), a payout account (the bank account must be in the same country as the business or home, in its currency), a product description, the website, and a support email confirmed by code.
-2. **Two products,** as in the sandbox: $24 yearly and $3 monthly, no trial, tax behavior exclusive. Needed before the review.
-3. **An access token** with the five scopes. Also needed before the review. Give it no expiry, or note the date: when it runs out, nobody can pay or delete an account.
-4. **A webhook** to `https://www.dynadoro.app/api/billing/hook`, format Raw, version 2026-10, only `customer.state_changed`.
-5. **Submit for review.** Polar says the first answer is automatic, in minutes. If it's a no and the appeal is too, a person replies in one to two business days, so submit early.
-6. **Vercel, Production:** `POLAR_TOKEN`, `POLAR_YEAR`, `POLAR_MONTH`. Leave `POLAR_URL` unset. They take effect at the next deploy, and sync charges from then on.
-7. After that deploy, buy once with a real card, then refund it in Polar.
+## Left
+Cutoff Fri 8 Jan, launch Tue 12 Jan. Each needs the owner's go-ahead.
 
-A session can do 2 and 4 with the CLI if asked; it needs `polar auth login --production` first.
+1. **Vercel, Production:** `POLAR_TOKEN`, `POLAR_YEAR`, `POLAR_MONTH` (the live IDs above). Leave `POLAR_URL` unset. They take effect at the next deploy.
+2. **Merge into `main` and deploy.** Sync charges from then on, after each account's 14 days.
+3. **One real purchase,** refunded in Polar.
+4. **`FREE_ACCOUNTS`,** if the owner's own account is to sync for free. After the purchase, as a free account can't buy.
+5. **A Mac release** with the plan in Settings. Copies up to 2.12 only say that sync has stopped.
+6. **Delete the first live token** in Polar, Settings, Access Tokens (the one with an expiry date).
+7. **Before April 2027:** move to Polar's next API version (`server/README.md`).
