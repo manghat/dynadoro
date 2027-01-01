@@ -3892,20 +3892,20 @@ Marketing and planning - 3
     }
     // Puts text in the subline the selection is in, one more subline per piece. On the whole page, not the view: what's
     // folded under the item stays after its sublines.
-    function putInSub(pieces) {
+    function putInSub(pieces, trim) {
       const d = doc(), raws = d.text.split('\n'), { fa: f, ca, cb } = selFull(), r = raws[f], lead = r.match(LEAD_RE)[0];
-      const out = pieces.map((t, i) => (i ? `${lead}//> ` : r.slice(0, ca)) + t), rest = r.slice(cb), c0 = out[out.length - 1].length;
+      const out = pieces.map((t, i) => (i ? `${lead}//> ` : r.slice(0, ca)) + t), rest = trim ? r.slice(cb).trimStart() : r.slice(cb), c0 = out[out.length - 1].length;
       out[out.length - 1] += rest; raws.splice(f, 1, ...out);
       applyFull(d, raws.join('\n'), { f0: f + out.length - 1, c0 });
     }
-    // Enter in a subline is done with it, wherever the caret is: the next line of the page opens, as from the end of its
-    // item. An empty last one goes.
+    // Enter in a subline goes on in it; on an empty last one it's done with, and the next line of the page opens.
     function enterSub({ L, l }) {
-      const k = lineOf(s0), v = ed.view, last = subEnd(L, l.at), bare = l.line === last && lineEnd(k) === lineStart(k) + leadAt(k);
-      if (bare && k === 0) return replace(0, lineEnd(0), '', 'struct');
-      record('struct'); sameStep = true;
-      if (bare) replace(lineEnd(k - 1), lineEnd(k), '', 'struct');
-      s0 = s1 = lineEnd(l.at === v.root ? v.vis.indexOf(last) - (bare ? 1 : 0) : ed.view.vis.indexOf(l.at));
+      const k = lineOf(s0), v = ed.view;
+      if (lineEnd(k) > lineStart(k) + leadAt(k) || subEnd(L, l.at) !== l.line) return putInSub(['', ''], true);
+      if (k === 0) return replace(0, lineEnd(0), '', 'struct');
+      replace(lineEnd(k - 1), lineEnd(k), '', 'struct');
+      const at = l.at === v.root ? k - 1 : ed.view.vis.indexOf(l.at);
+      s0 = s1 = lineEnd(at); sameStep = true;
       if (l.at === v.root) insert('\n', 'struct'); else enterKey();
       sameStep = false;
     }

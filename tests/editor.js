@@ -108,13 +108,8 @@
     await check('⇧↵ in a code block is Enter', 'plan', '```\nab|\n```', ['⇧Enter'], '```\nab\n|\n```');
     await check('⇧↵ on a folded item puts the subline above what is folded', 'project', 'Launch|\n  Copy - 2\nOther - 1', ['⇧Enter', 'type:x'], 'Launch\n  //> x|\n  Copy - 2\nOther - 1', fold);
     await check('⌘Z takes back making a subline in one step', 'plan', 'Copy| - 20', ['⇧Enter', '⌘z'], 'Copy| - 20');
-    await check('Enter in a subline opens the next line', 'plan', 'Copy - 20\n  //> one|\nNext', ['Enter', 'type:x'], 'Copy - 20\n  //> one\nx|\nNext');
-    await check('Enter in the middle of a subline leaves its words alone', 'plan', 'Copy - 20\n  //> one| two\n  //> three\nNext', ['Enter', 'type:x'], 'Copy - 20\n  //> one two\n  //> three\nx|\nNext');
-    await check('Enter in a subline, one undo', 'plan', 'Copy - 20\n  //> on|e\nNext', ['Enter', '⌘z'], 'Copy - 20\n  //> on|e\nNext');
-    await check('Enter in a parent\'s subline makes its first child', 'project', 'Launch\n  //> a|\n  Copy - 2', ['Enter', 'type:x'], 'Launch\n  //> a\n  x|\n  Copy - 2');
-    await check('Enter in a folded item\'s subline opens a line after it', 'project', 'Launch\n  //> a|\n  Copy - 2\nOther', ['Enter', 'type:x'], 'Launch\n  //> a\n  Copy - 2\nx|\nOther', fold);
-    await check('Enter in the zoomed item\'s subline writes inside', 'project', 'Launch\n  //> a|\n  Copy - 2\nAfter', ['Enter', 'type:x'], 'Launch\n  //> a\n  x|\n  Copy - 2\nAfter', zoomed);
-    await check('Enter in the zoomed item\'s only subline writes inside', 'project', 'Launch\n  //> a|\nAfter', ['Enter', 'type:x'], 'Launch\n  //> a\n  x|\nAfter', zoomed);
+    await check('Enter in a subline goes on in it', 'plan', 'Copy - 20\n  //> one| two\nNext', ['Enter'], 'Copy - 20\n  //> one\n  //> |two\nNext');
+    await check('Enter in a folded item\'s subline', 'project', 'Launch\n  //> a|\n  Copy - 2', ['Enter', 'type:b'], 'Launch\n  //> a\n  //> b|\n  Copy - 2', fold);
     await check('Enter on an empty last subline opens the next line', 'plan', 'Copy - 20\n  //> one\n  //> |\nNext', ['Enter'], 'Copy - 20\n  //> one\n|\nNext');
     await check('… and ⌘Z takes that back in one step', 'plan', 'Copy - 20\n  //> one\n  //> |\nNext', ['Enter', '⌘z'], 'Copy - 20\n  //> one\n  //> |\nNext');
     await check('… on a parent, its first child', 'project', 'Launch\n  //> |\n  Copy - 2', ['Enter', 'type:x'], 'Launch\n  x|\n  Copy - 2');

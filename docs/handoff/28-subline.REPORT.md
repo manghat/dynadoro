@@ -16,11 +16,9 @@ A subline is `//> text`, indented, directly under its item or another of its sub
 - **An older version** shows `//> call Sam first` as an indented comment under the item. The item gets a bullet and can be folded; it's still the same step. When it saves, it writes `- //> …`, which reads back the same. 6,000 random pages went new → 2.9.4 → new without a change.
 - In an older version the line has no special keys: Enter or a move treats it as any indented line, so someone could separate it from its item there. It then becomes a comment; the words stay.
 
-## Decided by the owner (29 Dec 2026)
-1. **Enter in a subline opens the next line of the page**, not another line of the subline. ⇧↵ is the way in. (The first build stayed in the subline, as Dynalist does.)
-2. **A folded item keeps its subline on show.**
-
-So a subline wraps, but typing makes only one per item. Several still work: pasting lines into one makes a subline of each.
+## Decided by the owner
+1. **Enter in a subline makes another line of it** (1 Jan 2027). On 29 Dec it was changed to open the next line of the page; after trying that, the owner asked for the first build's way back. Enter on an empty last line, or ⇧↵, leaves it.
+2. **A folded item keeps its subline on show** (29 Dec 2026).
 
 ## Keys
 | | |
@@ -28,7 +26,7 @@ So a subline wraps, but typing makes only one per item. Several still work: past
 | ⇧↵ on an item | To the end of its subline, made if there's none. It was the same as Enter before, and still is on a blank line and in code, so nothing else is lost |
 | ⇧↵ in a subline | To the end of the item, or to the heading when the item is the open page |
 | ⇧↵ in the heading | To the open item's subline |
-| Enter in a subline | The next line of the page, from anywhere in it, in one undo step. Its words aren't split; an empty one goes |
+| Enter in a subline | Another line of it; on an empty last one, the next line of the page, in one undo step |
 | Enter at the end of an item | The new line goes after its sublines |
 | Backspace, Delete | Remove an empty subline. At the edge between an item and a subline they never join the two |
 | Tab, ⇧Tab, ⌥⇧↑↓, ⌘⇧↵, ⌘., Plan for | From a subline, act on its item |
