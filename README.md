@@ -35,7 +35,7 @@ Open [dynadoro.app/app](https://www.dynadoro.app/app/) in any browser. No accoun
 
 ## Install on a Mac
 
-Dynadoro is free and open source (MIT). The one paid thing is syncing your own devices through our server: $24 a year or $3 a month, plus any tax, after 14 days free with no card. For now you subscribe in the web app. You can also [run the server yourself](server/README.md).
+Dynadoro is free and open source (MIT). To sync between your devices, [host the server yourself](server/README.md) for free, or use ours for $24 a year or $3 a month, plus any tax. The first 14 days are free, no card needed.
 
 Any Mac on macOS 13 or later, Apple silicon or Intel.
 

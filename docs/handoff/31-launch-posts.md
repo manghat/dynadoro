@@ -14,7 +14,7 @@ For Tue 12 Jan 2027, 8 to 10am US Eastern. Nothing here is posted. It's yours to
 >
 > The front page has a small version you can type in. It runs the app's own parser and scheduling code.
 >
-> Pages are plain text (Markdown files on the Mac). No account needed, no analytics. It's free; the one thing I charge for is syncing your own devices through my server ($24 a year or $3 a month, plus any tax, after 14 days free). The Mac app is Swift around the system WebKit. MIT, server included.
+> Pages are plain text (Markdown files on the Mac). No account needed, no analytics. The app is free. To sync between devices, host the server yourself or pay for mine: $24 a year or $3 a month, plus any tax. The Mac app is Swift around the system WebKit. MIT, server included.
 >
 > What it can't do: split one step over two days, read your calendar, or run natively anywhere but a Mac. The Mac app isn't notarised yet.
 >
@@ -25,11 +25,11 @@ For Tue 12 Jan 2027, 8 to 10am US Eastern. Nothing here is posted. It's yours to
 - [x] Dates and Ahead are live, on the web and on the Mac (2.12 and later). Checked 2 Jan 2027.
 - [x] Someone can really pay for sync, in the web app. Polar's session made a real purchase and refunded it.
 - [ ] Decide on refunds: nothing is written down yet.
-- [ ] The Mac app has no Subscribe button as of 2.13. Once a version with one is out, cut "For now you subscribe in the browser" from the site and the README.
+- [ ] The Mac app has no Subscribe button as of 2.13: people subscribe in the web app. Get a version with one out first if you can.
 - [ ] If the Mac app is notarised by then, cut that line, the site's question and the "Open Anyway" steps.
 
 **If someone asks "how do you make money?"**
-> Sync. Keeping your own devices in step through my server is $24 a year or $3 a month, plus any tax, after 14 days free with no card. It's end-to-end encrypted. Everything else is free, and the server is in the repo if you'd rather run your own. If you stop paying, sync pauses and your pages stay where they are.
+> Sync. Host the server yourself for free, or pay me to run it: $24 a year or $3 a month, plus any tax.
 
 **The GitHub repo** (ask before changing it)
 - Homepage: https://www.dynadoro.app (it's still the old Tempo address)
