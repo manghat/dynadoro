@@ -1,4 +1,5 @@
 // The shipped app's sidebar: folders and pages, dragging's moves, undo, pins, jump and the keys (docs/PRODUCT.md "Folders and the map").
+import { readFileSync } from "node:fs";
 import { expect, test } from "vitest";
 import { loadOracle, type Oracle } from "./oracle";
 
@@ -72,4 +73,13 @@ test("jump: words of a name or its folders; or makes a page, with the folders on
 test("names are shown as written, never as markup", () => {
   const o = open({ docs: [p("a", "project", '<img src=x onerror="1">', 'A "b" <i>')], folders: ['A "b" <i>'] });
   expect(tree(o)).toEqual(['/A "b" <i>', '  <img src=x onerror="1">']); expect(o.doc.querySelector("#side img, #side i")).toBeNull(); click(o, 'f/A \\"b\\" <i>'); expect(tree(o)).toHaveLength(1); o.close();
+});
+test("a link to a line elsewhere goes to that line, not to the sidebar", () => {
+  const o = open(); const b = o.doc.createElement("button"); b.dataset.goto = "w:0"; o.doc.body.append(b);
+  const errs: unknown[] = []; (o.doc.defaultView as any).addEventListener("error", (e: any) => errs.push(e.message));
+  b.click(); expect(errs).toEqual([]); expect(S(o).current).toBe("w"); o.close();
+});
+test("no two functions of the app share a name: the later one would quietly replace the other", () => {
+  const names = [...readFileSync(new URL("../../../web/app.js", import.meta.url), "utf8").matchAll(/^ {2}(?:async )?function ([\w$]+)/gm)].map((m) => m[1]);
+  expect(names.filter((x, i) => names.indexOf(x) !== i)).toEqual([]);
 });

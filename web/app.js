@@ -5798,10 +5798,10 @@ Marketing and planning - 3
     if (e.key === 'Escape') { stop(); endJump(); homeEd.focusEnd(); }
     else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { stop(); side.hi = Math.max(0, Math.min(last, side.hi + (e.key === 'ArrowDown' ? 1 : -1))); renderSide(); showRow(); }
     else if (e.key === 'Enter' && !e.isComposing && !e.metaKey) {
-      stop(); if (side.q && (e.shiftKey || side.hi >= side.hits.length)) return jumpMake(); const n = side.hits[side.hi]; if (n) jumpTo(n, true);
+      stop(); if (side.q && (e.shiftKey || side.hi >= side.hits.length)) return jumpMake(); const n = side.hits[side.hi]; if (n) goHit(n, true);
     }
   }
-  function jumpTo(n, write) { endJump(true); if (n.path) { revealDir(n.path); pickRow(n.id); renderSide(); showRow(); focusTree(); } else { openRow(n); if (write) homeEd.focusEnd(); else focusTree(); } }
+  function goHit(n, write) { endJump(true); if (n.path) { revealDir(n.path); pickRow(n.id); renderSide(); showRow(); focusTree(); } else { openRow(n); if (write) homeEd.focusEnd(); else focusTree(); } }
   function bindSide() {
     const el = $('#side'), tree = $('#sideTree'), jump = $('#sideJump'), edge = $('#sideEdge');
     el.addEventListener('pointerdown', (e) => {
@@ -5822,7 +5822,7 @@ Marketing and planning - 3
         if (k === 'new') return sideMenu(newItems(homeDir()), rc.left, rc.bottom + 4); if (!n) return;
         return k === 'newIn' ? sideMenu(newItems(n.path), rc.left, rc.bottom + 4) : rowMenu(n, rc.left, rc.bottom + 4);
       }
-      if (!n) return; if (side.jumping) return jumpTo(n, true);
+      if (!n) return; if (side.jumping) return goHit(n, true);
       if (!r.classList.contains('sr') || r.dataset.pin) return openRow(n);
       if (e.metaKey) { if (side.sel.has(n.id) && side.sel.size > 1) { side.sel.delete(n.id); side.at = side.anchor = [...side.sel][0]; } else { pickRow(n.id, true); side.anchor = n.id; } renderSide(); return focusTree(); }
       if (e.shiftKey) { sideRange(n.id); renderSide(); return focusTree(); }
