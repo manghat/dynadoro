@@ -146,9 +146,9 @@
       for (const { doc, lines } of list) {
         const today = !!tp && doc.id === tp.id, nodes = tree(doc, lines), page = { doc, today, nodes, root: null, aside: aside(doc) }; PAGES.push(page);
         for (const x of nodes) {
-          x.page = page; x.onToday = null; x.link = null; x.lent = null; x.listed = false; IX.set(x.id, x);
+          x.page = page; x.onToday = null; x.link = null; x.lent = null; x.listed = false; x.slot = null; IX.set(x.id, x);
           if (doc.kind === 'plan') x.link = x.step && doc.text.includes('[[') ? host.linked(doc, lines()[x.line]) : null;
-          else if (x.step && planned.size) { const p = planned.get(`${doc.id}\u0000${x.key}`); const w = p && p.line.dates && p.line.dates.when ? day(p.line.dates.when) : null; if (w > T) x.lent = w; /* its line on the list says a later day */ else if (p && p.i) x.listed = true; /* on a plan that isn't a day: the day above it isn't its own */ else if (p) x.onToday = (p.line.count != null ? p.line.count : (p.line.mins || 0) / host.pomo()); }
+          else if (x.step && planned.size) { const p = planned.get(`${doc.id}\u0000${x.key}`); if (p) x.slot = [p.plan.id, p.line.line]; /* its line on the list */ const w = p && p.line.dates && p.line.dates.when ? day(p.line.dates.when) : null; if (w > T) x.lent = w; /* its line on the list says a later day */ else if (p && p.i) x.listed = true; /* on a plan that isn't a day: the day above it isn't its own */ else if (p) x.onToday = (p.line.count != null ? p.line.count : (p.line.mins || 0) / host.pomo()); }
         }
         // A project can be due as a whole: it stands for every top line without a deadline of its own.
         if (doc.kind === 'project') {

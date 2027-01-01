@@ -7428,7 +7428,7 @@ Marketing and planning - 3
     // Empty, or another page has the name: put the old one back.
     if (!name || S.docs.some((p) => p !== d && norm(docName(p)) === norm(name))) return renderListSettings();
     if (d) d.name = name;
-    list[i] = d ? { name, id: d.id } : { name }; setLists(list);
+    list[i] = { ...list[i], name, ...(d ? { id: d.id } : {}) }; setLists(list);
   });
   $('#setLists').addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target.tagName === 'INPUT') { e.preventDefault(); e.target.blur(); } });
   $('#lsAdd').addEventListener('change', (e) => {
