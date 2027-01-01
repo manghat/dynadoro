@@ -326,6 +326,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
         sub("File", [
             mi("New Plan", #selector(menuNewPlan), "n"),
             mi("New Project", #selector(menuNewProject), "n", [.command, .shift]),
+            mi("New Folder", #selector(menuNewFolder), "n", [.command, .option]),
             .separator(),
             mi("Import Markdown…", #selector(menuImport), "o"),
             mi("Send a Copy as a Link", #selector(menuCopyLink), "c", [.command, .shift]),
@@ -367,7 +368,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
         let forward = mi("Forward", #selector(menuForward), "]", [.command, .shift])
         back.isEnabled = false; forward.isEnabled = false
         backMenuItem = back; forwardMenuItem = forward
-        sub("Go", [back, forward])
+        sub("Go", [back, forward, .separator(), mi("Jump to a Page…", #selector(menuJump), "j")])
         main.items.last?.submenu?.autoenablesItems = false
         // There's no timer page: the page is the timer, and every control is here and on a key (the page handles the keys first).
         let focus = mi("Focus Mode", #selector(menuFocus), "f", [.command, .shift])
@@ -529,6 +530,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
     @objc func menuZoomOut() { send("zoomOut") }
     @objc func menuZoomReset() { send("zoomReset") }
     func applyZoom() { webView.pageZoom = pipOn ? 1 : zoomLevel }
+    @objc func menuNewFolder() { showWindow(); send("newFolder") }
+    @objc func menuJump() { showWindow(); send("jump") }
     @objc func menuNewPlan() { showWindow(); send("newPlan") }
     @objc func menuNewProject() { showWindow(); send("newProject") }
     @objc func openSettings() { showWindow(); send("settings") }

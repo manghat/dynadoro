@@ -25,6 +25,8 @@ export interface Oracle {
   /** As the Mac app: what it has posted to the shell since the last call, and the shell's answers (Tempo.disk). */
   posted(): Record<string, any>[];
   disk(msg: unknown): void;
+  /** Its window's document. */
+  doc: Document;
   close(): void;
 }
 
@@ -75,6 +77,7 @@ export function loadOracle(state: unknown = null, now = Date.UTC(2026, 11, 1, 9,
     cues: () => w.__cues.splice(0),
     posted: () => sent.splice(0).map((s) => JSON.parse(s)),
     disk: (m) => w.Tempo.disk(dom.window.eval(`(${JSON.stringify(m)})`)),
+    doc: w.document as Document,
     close: () => dom.window.close(),
   };
 }

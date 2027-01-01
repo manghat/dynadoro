@@ -46,8 +46,16 @@
     </header>
 
     <div class="shell">
-      <nav class="side" id="side" aria-label="Plans and projects">
-        <div class="side-list" id="sideList"></div>
+      <nav class="side" id="side" aria-label="Pages">
+        <div class="side-rail" id="sideRail"></div>
+        <div class="side-main">
+          <div class="side-jump"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><circle cx="10.5" cy="10.5" r="6"/><path d="M15 15l5 5"/></svg><input type="text" id="sideJump" placeholder="Jump to a page, or make one" aria-label="Jump to a page, or make one" spellcheck="false" autocomplete="off"><span class="key">⌘J</span></div>
+          <div class="side-pins" id="sidePins" role="group" aria-label="Pinned"></div>
+          <div class="side-head" id="sideHead"></div>
+          <div class="side-scroll" id="sideScroll"><div class="side-tree" id="sideTree" role="tree" aria-label="Pages" aria-multiselectable="true" tabindex="0"></div><div id="sideTags"></div></div>
+          <div id="sideUpd"></div>
+        </div>
+        <div class="side-edge" id="sideEdge" title="Drag to resize. Double-click for the usual width"></div>
         <div class="side-foot">
           <button class="side-set" id="sideSet" data-act="settings" title="Settings  ⌘," aria-label="Settings">
             <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>
