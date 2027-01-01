@@ -5611,8 +5611,9 @@ Marketing and planning - 3
     }
     tidyPlaces(); revealDir(dir); side.sel = new Set([...went.map((p) => F + p), ...pages.map((d) => d.id)]); side.at = side.anchor = [...side.sel][0]; return moved;
   }
+  const moveNodes = (nodes, dir, after, quiet) => { const go = () => putNodes(nodes, dir, after, quiet); return dir && nodes.some((n) => nodeDir(n) !== dir) ? foldersSafe(go) : go(); };
   const manyName = (nodes) => (nodes.length === 1 ? nodeName(nodes[0]) : plural(nodes.length, 'item'));
-  const moveNodes = (nodes, dir, after, quiet) => sideOp(() => placeNodes(nodes, dir, after), quiet ? '' : `Moved ${manyName(nodes)} to ${dir ? leafOf(dir) : 'the top level'}`);
+  const putNodes = (nodes, dir, after, quiet) => sideOp(() => placeNodes(nodes, dir, after), quiet ? '' : `Moved ${manyName(nodes)} to ${dir ? leafOf(dir) : 'the top level'}`);
   function removeNodes(nodes) {
     if (!nodes.length) return;
     const gone = S.docs.filter((d) => nodes.some((n) => (n.doc ? n.doc.id === d.id : under(d.dir || '', n.path)))), ids = new Set(gone.map((d) => d.id));
@@ -5627,9 +5628,18 @@ Marketing and planning - 3
   }
   function setPins(ids) { S.settings.pins = [...new Set(ids)]; commit(); }
   const homeDir = () => side.only || curDoc().dir || '';
-  function newFolder(dir, nodes) {
+  // A Mac on 2.10 or older takes a page that went into a folder for a deleted one, and removes it from the account.
+  // So the first time someone signed in puts pages in folders, this asks them to update their other Macs. Once: it syncs.
+  let folderGo = null;
+  function foldersSafe(go) {
+    const dlg = $('#folderDlg'); if (S.settings.foldersOk || !dlg || !Sync.account()) return go();
+    if (dlg.open) return false;
+    folderGo = go; dlg.returnValue = ''; dlg.showModal(); return false;
+  }
+  function newFolder(dir, nodes) { foldersSafe(() => makeFolder(dir, nodes)); }
+  function makeFolder(dir, nodes) {
     if (!sideShown()) toggleSide(true); endJump(true); revealDir(dir); const path = addFolder('New folder', dir);
-    if (nodes) moveNodes(nodes, path, 'end', true);
+    if (nodes) putNodes(nodes, path, 'end', true);
     editRow(node(F + path), !nodes);
   }
   function makePage(kind, dir) { endJump(true); revealDir(dir); newDoc(kind, dir); }
@@ -5727,6 +5737,10 @@ Marketing and planning - 3
   // "Clients / Northwind / Mailer" makes the folders it needs on the way.
   function jumpMake() {
     const parts = jumpParts(), name = parts.pop(); if (!name) return;
+    if (parts.length) return foldersSafe(() => jumpMakeAt(parts, name));
+    jumpMakeAt(parts, name);
+  }
+  function jumpMakeAt(parts, name) {
     let dir = parts.length ? '' : homeDir(); parts.forEach((x) => { const p = within(dir, folderName(x)); dir = folderAt(p) || addFolder(x, dir); });
     endJump(true); revealDir(dir); newDoc('project', dir, name); homeEd.focusEnd();
   }
@@ -6010,7 +6024,7 @@ Marketing and planning - 3
   }
 
   if (!IS_POP) bindSide();
-  if (window.TempoTest) Object.assign(window.TempoTest, { side, node, moveNodes, removeNodes, sideUndo, editRow, pinIds, childrenOf, setMap, planNext, setAside, openKeys, findKeys: (q) => findKeys(KEYS, q) });
+  if (window.TempoTest) Object.assign(window.TempoTest, { side, signIn: (a) => { Sync.account = () => a; }, newFolder, node, moveNodes, removeNodes, sideUndo, editRow, pinIds, childrenOf, setMap, planNext, setAside, openKeys, findKeys: (q) => findKeys(KEYS, q) });
 
   // The sidebar folds away (⌘\, ⌃⌘S, View → Hide Sidebar, or the button by the traffic lights) into a rail of your
   // pinned pages, the one you're on and the one running: the page gets the width, and ⌘1–9 is on each one's tooltip. Below 780px it hides by itself and opens over the page when asked.
@@ -6742,6 +6756,15 @@ Marketing and planning - 3
     });
   }
 
+  if (!IS_POP && $('#folderDlg')) {
+    const dlg = $('#folderDlg');
+    dlg.addEventListener('click', (e) => { if (e.target === dlg) dlg.close(); });
+    dlg.addEventListener('close', () => {
+      const go = folderGo; folderGo = null; if (dlg.returnValue !== 'ok' || !go) return;
+      S.settings.foldersOk = true; commit(); go();
+    });
+  }
+
   // Settings is a page of its own in the main window (the menu bar panel asks the window to show it).
   let settingsOn = false;
   function openSettings() {
@@ -7141,6 +7164,7 @@ Marketing and planning - 3
   document.addEventListener('keydown', (e) => {
     const mod = e.metaKey || e.ctrlKey;
     const t = e.target, typing = t.tagName === 'TEXTAREA' || t.tagName === 'INPUT' || t.isContentEditable;
+    if (!IS_POP && $('#folderDlg').open) return;
     // ⌘/ shows every key (the panel asks the window to). With the list open, Esc is the list's own (it closes).
     if (mod && !e.altKey && (e.code === 'Slash' || e.key === '/')) { e.preventDefault(); if (IS_POP) native({ type: 'showKeys' }); else openKeys(); return; }
     if (!IS_POP && $('#keysDlg').open) return;

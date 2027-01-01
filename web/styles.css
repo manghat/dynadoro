@@ -769,6 +769,14 @@ dialog {
 dialog[open] { animation: dlg .35s var(--spring); }
 dialog::backdrop { background: var(--scrim); -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px); }
 
+/* A question before something that's hard to take back. */
+.ask-dlg { width: min(420px, calc(100vw - 32px)); }
+.ask-dlg form { padding: 22px 24px 20px; }
+.ask-dlg h3 { margin: 0 0 8px; font: 600 var(--s5)/1.3 var(--display); letter-spacing: -0.01em; }
+.ask-dlg p { margin: 0; color: var(--text-2); font-size: var(--s3); line-height: 1.55; }
+.ask-acts { display: flex; justify-content: flex-end; align-items: center; gap: 16px; margin-top: 20px; }
+.ask-acts .link-btn { padding: 9px 6px; border-radius: var(--r2); }
+
 .set-group { background: var(--fill-1); border: 1px solid var(--line); border-radius: var(--r4); padding: 4px 14px; margin-bottom: 14px; }
 
 .set-row { display: flex; justify-content: space-between; align-items: center; padding: 9px 0; gap: 12px; color: var(--text-2); }

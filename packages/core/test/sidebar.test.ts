@@ -147,3 +147,16 @@ test("renaming a pinned page whose folder is folded opens the folder", () => {
   const o = open({ settings: { pins: ["w"] } }); click(o, "f/Work"); expect(tree(o)).not.toContain("  Wire");
   o.T.editRow(o.T.node("w")); expect((el(o, "#sideTree .edit") as HTMLInputElement).value).toBe("Wire"); o.close();
 });
+test("signed in, the first page in a folder waits for a yes about other Macs, once", () => {
+  const o = open(), dlg = el(o, "#folderDlg") as HTMLDialogElement;
+  dlg.showModal = () => { dlg.setAttribute("open", ""); };
+  const answer = (v: string) => { dlg.removeAttribute("open"); dlg.returnValue = v; dlg.dispatchEvent(new (o.doc.defaultView as any).Event("close")); };
+  o.T.signIn({ email: "you@example.com" });
+  const asks = (go: () => void) => { const was = JSON.stringify([places(o), S(o).folders, S(o).docs.length]); go(); expect(dlg.hasAttribute("open")).toBe(true); expect(JSON.stringify([places(o), S(o).folders, S(o).docs.length])).toBe(was); answer(""); expect(JSON.stringify([places(o), S(o).folders, S(o).docs.length])).toBe(was); };
+  const jump = () => { const i = el(o, "#sideJump") as HTMLInputElement; i.value = "New / Page"; i.dispatchEvent(new (o.doc.defaultView as any).Event("input", { bubbles: true })); key(o, "Enter", { shiftKey: true }, "#sideJump"); };
+  asks(() => o.T.newFolder("")); asks(() => o.T.moveNodes(n(o, "a"), "Work", "end")); asks(jump);
+  // Out of a folder, or around in the same one, is fine.
+  o.T.moveNodes(n(o, "h"), "", "end"); expect(places(o).h).toBe(""); o.T.moveNodes(n(o, "w"), "Work", "end"); expect(dlg.hasAttribute("open")).toBe(false);
+  o.T.moveNodes(n(o, "a"), "Work", "end"); answer("ok"); expect(places(o).a).toBe("Work"); expect(S(o).settings.foldersOk).toBe(true);
+  o.T.moveNodes(n(o, "b"), "Work", "end"); expect(places(o).b).toBe("Work"); jump(); expect(S(o).folders).toContain("New"); expect(dlg.hasAttribute("open")).toBe(false); o.close();
+});

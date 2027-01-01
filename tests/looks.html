@@ -37,6 +37,7 @@
     if (state === 'tag') document.querySelector('[data-tag="deep"]').click();
     if (state === 'find' || state === 'findall') { act('find'); const i = document.getElementById('findQ'); i.value = 'the'; i.dispatchEvent(new Event('input', { bubbles: true })); if (state === 'findall') document.getElementById('findAll').click(); }
     if (state === 'map') T.setMap(true);
+    if (state === 'folders') { T.signIn({ email: 'you@example.com' }); T.newFolder(''); }
     if (state === 'keys') key({ key: '/', code: 'Slash', metaKey: true });
     if (state === 'viewmenu') act('viewMenu'); if (state === 'share') act('shareMenu'); if (state === 'guide') act('guide');
     if (state === 'more') document.getElementById('pMore').open = true;

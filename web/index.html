@@ -206,6 +206,14 @@
     <div class="toast" id="toast" role="status" aria-live="polite"></div>
     <!-- Every key, in one place (⌘/, Help → Keyboard Shortcuts, the View menu). Filled from KEYS in app.js. -->
     <dialog class="keys-dlg" id="keysDlg" aria-labelledby="keysTitle"></dialog>
+    <!-- Before the first page goes into a folder, when signed in (foldersSafe in app.js). -->
+    <dialog class="ask-dlg" id="folderDlg" aria-labelledby="folderTitle" aria-describedby="folderText">
+      <form method="dialog">
+        <h3 id="folderTitle">Do you use Dynadoro on another Mac?</h3>
+        <p id="folderText">Update it there first, in Settings → Updates. Version 2.10 and older don’t know about folders: they can remove the pages you put in one from your account and move their files to the Trash.</p>
+        <div class="ask-acts"><button class="link-btn" value="" autofocus>Not now</button><button class="primary small" value="ok">All my Macs are updated</button></div>
+      </form>
+    </dialog>
   </div>
 
   <!-- ───────────── Mini timer (the floating window, ⇧⌘M) ───────────── -->
