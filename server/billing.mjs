@@ -6,7 +6,7 @@ const GRACE = 3 * DAY;      // a renewal that's being retried, or Polar being do
 const ASK_AGAIN = 10 * MIN; // how often a plan that has run out is looked up at Polar
 const KNOWN = 10 * MIN;     // how long an instance remembers that an account may write
 const VERSION = '2026-10';  // Polar's API, pinned. Each version goes away about six months after it became current: server/README.md
-export const PRICES = { year: '$24', month: '$3' };
+export const PRICES = { year: '$30', month: '$3' };
 
 export function createBilling({ store, env, publicURL, appURL, fail, count }) {
   const products = { year: env.POLAR_YEAR, month: env.POLAR_MONTH }, token = env.POLAR_TOKEN;

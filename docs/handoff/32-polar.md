@@ -5,7 +5,7 @@ Paid sync is built on this branch (`ux/paid-sync`, 4f5e411) and has only ever me
 Read first: `CLAUDE.md`, `docs/SYNC.md` ("Paying for sync"), `server/README.md` ("Charging for sync"), `server/billing.mjs`, `tests/billing.test.mjs`.
 
 ## Decided, don't reopen
-- $24 a year or $3 a month, for sync on our server. 14-day trial without a card, which is ours and not Polar's: the products have no trial.
+- $24 a year or $3 a month, for sync on our server. (The owner made it $30 a year on 2 Jan 2027.) 14-day trial without a card, which is ours and not Polar's: the products have no trial.
 - Everything else is free, and a server someone runs themselves never charges.
 
 ## 1. The CLI
