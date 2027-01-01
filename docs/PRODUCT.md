@@ -38,6 +38,14 @@ Chosen by the owner after comparing three prototypes (`prototypes/index.html`: A
 - Sound: four synthesised packs (bowl, kalimba, glass, tide). Entering focus falls and settles; leaving rises and opens. Ambience fades in after a focus block starts and thins out in its last 10s. Soft heads-up one minute before a block ends.
 - ~~Timer view stays calm: ring, title, the task's notes, and a 3-line excerpt of the page.~~ Reversed in Dec 2026: there is no timer view any more (see "The page is the timer"). Panels use a simple ring mark, no emoji. The mini timer keeps the task's name and drops the breadcrumb.
 
+## One look (Jan 2027)
+The owner: "we might have kept building and not really consolidated everything together … make it minimal, modern and sleek", with full creative freedom.
+- **Flat and quiet.** One accent, no gradients or glows. Warm dark and warm paper stay.
+- **One of each**: one kind of heading over a list, one look for what's chosen, one height for sidebar rows, one set of sizes and corners (docs/ARCHITECTURE.md, "Styles").
+- **Fewer boxes.** Settings is headings and rows, not cards. The panel's page isn't a box inside the panel.
+- **Lit once.** A pinned page you're on is filled in the tree and only bold among the pins.
+- **Themes are ready underneath, not offered yet.** Seven colours make one; what choosing one would need is in docs/ARCHITECTURE.md, "Themes".
+
 ## The page is the timer (decided Dec 2026)
 The owner asked: "I am thinking of getting rid of the timer page altogether and have all the functionality driven from the notes page and keyboard shortcuts." This reverses "Timer view stays calm" above. The full-screen timer (ring, eyebrow, breadcrumb, notes, 3-line peek, edit drawer, ready and done screens) is gone. What it gave a person, and where that lives now:
 - **"I'm doing this one thing now."** The running line is the hero: it counts down and fills, and when a block starts its band and the dock breathe out once (the old ring's jump) and the line scrolls into view, unless you're typing elsewhere on the page. **Focus mode** (⇧⌘F, F when not typing, or clicking the countdown on the running line) dims everything except the running step, the notes under it and the lines it sits under. Chosen over zooming in: zoom is saved view state that also decides what Start runs, and it would have to hop to each next block; dimming keeps the page still and the rest one glance away. Focus mode follows the run from block to block. Settings → Timer → *Focus mode when a run starts*: As last time (the default: whatever ⇧⌘F last set), Always, Never (owner: "make it configurable").

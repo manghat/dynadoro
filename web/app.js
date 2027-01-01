@@ -2917,7 +2917,7 @@ Marketing and planning - 3
         const hb = host.getBoundingClientRect(), lb = line.getBoundingClientRect(), row = host.querySelector(`.ans-row[data-i="${k}"]`);
         const ab = row ? row.getBoundingClientRect() : lb, fx = document.createElement('div');
         fx.className = 'win-fx'; fx.style.cssText = `top:${lb.top - hb.top}px;height:${lb.height}px`;
-        const cols = ['var(--break-a)', 'var(--break-b)', 'var(--focus-b)', 'var(--text)'];
+        const cols = ['var(--rest)', 'var(--link)', 'var(--accent)', 'var(--text)'];
         for (let i = 0; i < 12; i++) {
           const sp = document.createElement('i'), ang = (i / 12) * Math.PI * 2 + Math.random() * 0.5, dist = 16 + Math.random() * 26;
           sp.style.cssText = `left:${ab.right - hb.left - 22}px;top:${lb.height / 2}px;background:${cols[i % 4]};--dx:${Math.cos(ang) * dist}px;--dy:${Math.sin(ang) * dist}px`;
@@ -5125,7 +5125,7 @@ Marketing and planning - 3
           ${row('Call Priya #work/clients', 'a tag. A slash nests it under #work. ⌘-click shows only those lines; the sidebar lists every page')}
           ${startRow}
           ${row('See [[Launch]]', 'a link to another page (or [[Launch › Pricing]] for a line in it). Type [[ to pick one')}
-          ${row('# later', 'a comment (a space after the #)')}`;
+          ${row('# Next week', 'a heading (a space after the #). // starts a comment')}`;
     const outlineFoot = `<p class="g-foot g-outline">Go deeper: <b>Tab</b> / <b>⇧Tab</b> indents a line with everything under it, <b>⌥⇧↑↓</b> moves it, or drag it by the grip that shows in its bullet's place (left or right sets its depth; a selection moves together). Click a bullet (or <b>⌘.</b>) to open that line as its own page, so only that part exists (Start then runs just that part). <b>⌘[</b>, <b>Esc</b> or the path above it goes back. The arrow beside a bullet folds. A parent's own number is its estimate: it counts until its steps add up to more (the extra shows in gold), and the part not split into steps yet shows as <i>spare</i>. In a plan only the steps run.</p>
       <p class="g-foot g-outline">The page is the timer, and every key works while you type: <b>⌘↵</b> starts from the line you're on (or carries on with the run), <b>⌘P</b> pauses, <b>⌘]</b> finishes the block, <b>⌥⌘=</b> adds 5 minutes, <b>⌥⌘P</b> twice ends it. Hover the running line for its controls. Finished early? <b>⌘D</b> (or the line's ✓) checks off the running step: the rest of its time is yours, or the next step starts now (Settings, "When you finish early"). When a block's time runs out unchecked, its line asks if it's done. If you've stepped away when the next focus block is due, it waits for you (Settings, "The next focus block"). <b>⇧⌘F</b> (or clicking the countdown) dims all but the running step; <b>⌘T</b> or the chip at the top goes back to it. <b>⌘\\</b> folds the sidebar away. All of these are in the Timer and View menus.</p>
       <p class="g-foot g-outline">Looking for something? <b>⌘F</b> finds it on this page (the rest dims, <b>↵</b> goes to the next one, <b>Esc</b> puts you there). <b>⌘F</b> again, or <b>⌥⌘F</b>, looks through every page. Words can come in any order, and <b>#tag</b> works too.</p>
@@ -6169,6 +6169,7 @@ Marketing and planning - 3
         <span class="dr-ctl">${w.secondary ? `<button class="link-btn" data-act="${w.secondary.act}">${w.secondary.label}</button>` : ''}${w.primary ? `<button class="primary small" data-act="${w.primary.act}">${w.primary.label}${away ? '' : '<kbd>⌘↵</kbd>'}</button>` : ''}</span>
       </div>`;
   }
+  // Nothing draws this since the dock went (Dec 2026); packages/core checks its own run card against it, so it stays.
   function runCardHTML(r, d) {
     const doc = docById(r.docId), away = doc && doc.id !== d.id ? ` · ${esc(docName(doc))}` : '';
     if (!isActive(r)) return betweenHTML(r, doc, 'dock', !away);
@@ -6546,7 +6547,7 @@ Marketing and planning - 3
     if (dlg.open) { dlg.close(); return; }
     const kbd = (k) => k.split(/\s{2,}/).map((x) => `<kbd>${esc(x)}</kbd>`).join(' ');
     dlg.innerHTML = `<div class="keys-head"><h3 id="keysTitle">Keyboard shortcuts</h3><button type="button" class="icon-btn sm" data-keys-close aria-label="Close" title="Close  Esc"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
-      <div class="keys-body" tabindex="-1">${KEYS.map(([h, rows]) => `<section class="keys-sec"><h4>${esc(h)}</h4>${rows.map(([k, what]) => `<div class="keys-row"><span>${esc(what)}</span><span class="keys-k">${kbd(k)}</span></div>`).join('')}</section>`).join('')}</div>`;
+      <div class="keys-body" tabindex="-1"><div class="keys-cols">${KEYS.map(([h, rows]) => `<section class="keys-sec"><h4>${esc(h)}</h4>${rows.map(([k, what]) => `<div class="keys-row"><span>${esc(what)}</span><span class="keys-k">${kbd(k)}</span></div>`).join('')}</section>`).join('')}</div></div>`;
     dlg.showModal();
     const body = dlg.querySelector('.keys-body'); body.scrollTop = 0; body.focus({ preventScroll: true }); // arrows scroll it
   }
@@ -7054,7 +7055,7 @@ Marketing and planning - 3
     const dpr = devicePixelRatio || 1; c.width = innerWidth * dpr; c.height = innerHeight * dpr;
     const x = c.getContext('2d'); x.scale(dpr, dpr);
     const css = getComputedStyle(document.documentElement);
-    const cols = ['--focus-a', '--focus-b', '--break-a', '--break-b', '--over', '--text'].map((v) => css.getPropertyValue(v).trim());
+    const cols = ['--t-accent', '--t-rest', '--t-over', '--t-link', '--t-danger', '--t-ink'].map((v) => css.getPropertyValue(v).trim());
     const ps = Array.from({ length: 140 }, () => ({ x: innerWidth / 2, y: innerHeight * 0.42, vx: (Math.random() - 0.5) * 16, vy: -Math.random() * 15 - 4, r: Math.random() * 6 + 3, c: cols[(Math.random() * cols.length) | 0], a: Math.random() * 6, va: (Math.random() - 0.5) * 0.3 }));
     const t0 = performance.now();
     (function frame(t) {

@@ -1,0 +1,48 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Dynadoro: looks</title>
+<!-- The real app (web/) in a state you name, with sample pages, for looking at a change to the styles. Nothing is saved.
+     Serve the repo root, then e.g. /tests/looks.html?state=running&theme=light
+       state    plan (default) running controls (the caret on the running line) paused last won done focus project settings tag find findall keys viewmenu share guide rail more (the panel's drawer)
+       theme    dark (default) or light
+       view=pop the menu bar panel; pip the mini timer; sec=set-look scrolls Settings to a section
+       palette  a theme's own colours, as JSON for the --t-* names in web/styles.css: {"paper":"#101418","accent":"#7cc4ff"} -->
+<script>
+(async () => {
+  const q = new URLSearchParams(location.search), state = q.get('state') || 'plan';
+  Storage.prototype.setItem = () => {}; Storage.prototype.getItem = () => null; // your own pages are never read or written
+  const now = Date.now(), doc = (id, kind, name, text, o) => ({ id, kind, name, text, progress: {}, took: {}, folded: {}, zoom: null, created: now, updated: now, dir: '', file: null, meta: [], ...o });
+  const docs = [
+    doc('today', 'plan', 'Today', `✓ Inbox and messages - 15\nWork on the proposal #deep - 30\n  //> start from last quarter's outline\n  check the numbers with [[Launch]]\nbreak (call mom) - 5\nNew pitch\n  Outline - 20\n  Draft the slides - 2p\nbreak (lunch) - 40\nReply to Sam #quick - 15\n\n- [ ] book the room\n? finish\n? focus\n`),
+    doc('launch', 'project', 'Launch', `# Before the announcement\nCompetitive research - 3\n  pricing pages, app store reviews\nMarketing plan - 6\n  Write the copy #essential - 2\n  Landing page - 2\n  Email to the list - 30m\nMVP scoping #waiting - 4\nBuild - 9\n\n\`\`\`sh\n./build.sh --install\n\`\`\`\n> Small, then good, then everywhere.\n\n? left\n? done\n`, { progress: { 'competitive research': 3, 'mvp scoping': 1, 'marketing plan›write the copy': 1 } }),
+    doc('mailer', 'project', 'Mailer', 'Templates - 3\nTest sends - 1\n', { dir: 'Clients/Northwind' }),
+    doc('site', 'project', 'Site refresh', 'Audit - 2\nSee [[Launch]] for the words\n', { dir: 'Clients' }),
+    doc('someday', 'plan', 'Someday', 'Learn to sail - 60\n'),
+  ];
+  const project = ['project', 'guide', 'backlinks', 'find', 'share'].includes(state);
+  window.__TEMPO_STATE__ = { v: 4, current: project ? 'launch' : 'today', docs, folders: ['Clients', 'Clients/Northwind'], unmade: [], unsynced: [], onDisk: false, folder: null, run: null, pomoStreak: 0, wins: { day: '', n: 0 },
+    settings: { theme: q.get('theme') || 'dark', pins: ['today', 'launch'], sideHidden: state === 'rail', startNextSet: true, startNext: 'auto', focusMode: state === 'focus' } };
+  const base = new URL('../web/', location.href).href, html = await (await fetch(base + 'index.html')).text();
+  const pal = q.get('palette') ? `<style>:root:root{${Object.entries(JSON.parse(q.get('palette'))).map(([k, v]) => `--t-${k}:${v}`).join(';')}}</style>` : '';
+  const act = (a) => { const b = document.querySelector(`[data-act="${a}"]`); if (b) b.click(); };
+  const key = (o) => document.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, cancelable: true, ...o }));
+  window.__look = () => {
+    const T = window.TempoTest, S = T && T.state();
+    if (['running', 'controls', 'paused', 'focus', 'won', 'last'].includes(state) || q.has('pip')) { T.timerCommand('start'); if (S.run) { S.run.segStart -= (state === 'last' ? 29.3 : 11) * 60000; } T.renderAll(); }
+    if (state === 'paused') act('toggle'); if (state === 'won') T.timerCommand('done');
+    if (state === 'controls') T.focusLine(1);
+    if (state === 'done') { S.run = { kind: 'plan', docId: 'today', phase: 'done', items: T.planSnapshot(docs[0], null), index: 0, startedAt: now - 9e6, finishedAt: now, log: [] }; T.renderAll(); }
+    if (q.has('pip')) act('pip') || document.body.classList.add('pip'); T.renderAll();
+    if (state === 'settings') { act('settings'); const s = q.get('sec') && document.getElementById(q.get('sec')); if (s) s.scrollIntoView(); }
+    if (state === 'tag') document.querySelector('[data-tag="deep"]').click();
+    if (state === 'find' || state === 'findall') { act('find'); const i = document.getElementById('findQ'); i.value = 'the'; i.dispatchEvent(new Event('input', { bubbles: true })); if (state === 'findall') document.getElementById('findAll').click(); }
+    if (state === 'keys') key({ key: '/', code: 'Slash', metaKey: true });
+    if (state === 'viewmenu') act('viewMenu'); if (state === 'share') act('shareMenu'); if (state === 'guide') act('guide');
+    if (state === 'more') document.getElementById('pMore').open = true;
+  };
+  if (!q.has('test')) history.replaceState(null, '', location.search + '&test');
+  document.open();
+  document.write(html.replace('<head>', `<head><base href="${base}">`).replace('</head>', pal + '</head>').replace('</body>', '<script>setTimeout(__look, 300)<\/script></body>'));
+  document.close();
+})();
+</script>
