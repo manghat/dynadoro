@@ -5,8 +5,8 @@ const list = (p: Page) => p.getByRole("region", { name: "Things to try" }), did 
 const num = async (p: Page, n: number) => { const l = p.locator(".lg .cm-line").nth(n).locator(".hl-num"); await l.scrollIntoViewIfNeeded(); const b = (await l.boundingBox())!; return [b.x + b.width / 2, b.y + b.height / 2] as const; };
 const flush = (p: Page) => p.evaluate(() => (window as unknown as { DynadoroTest: { flush(): Promise<void> } }).DynadoroTest.flush());
 
-test("at a desk: everything ticks from doing it, and it's put away and brought back", async ({ page, isMobile }) => {
-  test.skip(!!isMobile); await page.goto("./?test"); await expect(list(page)).toBeVisible(); await expect(list(page).getByRole("button")).toHaveCount(5);
+test("at a desk: everything ticks from doing it, and it's put away and brought back", async ({ page, isMobile }, info) => {
+  test.skip(!!isMobile || info.project.name === "tablet"); await page.goto("./?test"); await expect(list(page)).toBeVisible(); await expect(list(page).getByRole("button")).toHaveCount(5);
   await list(page).getByRole("button", { name: /^Write something/ }).click(); await page.keyboard.type("Reply to Sam - 10"); expect(await did(page)).toEqual([]);
   await expect.poll(() => did(page)).toEqual(["write"]);
   const [x, y] = await num(page, 2); await page.mouse.move(x, y); await page.mouse.down(); await page.mouse.move(x, y - 30, { steps: 5 }); await page.mouse.move(x, y - 60, { steps: 5 }); await page.keyboard.press("Escape"); await page.mouse.up();

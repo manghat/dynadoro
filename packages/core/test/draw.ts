@@ -40,6 +40,8 @@ function part(p: RowPart, plan: boolean, docId: string): string {
       return `<span class="aq${p.open ? " open" : ""}" ${at}><button class="aq-q" data-aq="ask" ${at} tabindex="-1"${t(p.title)}>${p.label}</button><span class="aq-acts"><span class="aq-in">${p.actions.map((a) => { const w = a.cmd.do === "answer" ? a.cmd.with : "later"; return `<button class="aq-b ${cls[w]}" data-aq="${w}" ${at}${t(a.title)}>${a.label}</button>`; }).join("")}</span></span></span>`;
     }
     case "goto": return `<goto ${p.docId} ${p.line}>${p.text}</goto>`;
+    case "laid": return `<span class="a-laid">${p.text}</span>`;
+    case "verdict": return `<span class="a-due-say ${p.tone}">${p.text}</span>${p.lay ? `<button class="dd-pill" data-act="layOut" data-docid="${p.lay.docId}" data-line="${p.lay.line}" title="Put each step on a day with room, before the deadline">Lay it out</button>` : ""}`;
     case "action": return action(p);
   }
 }

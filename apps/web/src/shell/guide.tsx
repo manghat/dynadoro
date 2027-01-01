@@ -1,4 +1,4 @@
-import type { Kind } from "@dynadoro/core";
+import { Days, type Kind } from "@dynadoro/core";
 import { Button, IconButton } from "@dynadoro/ui/components/button";
 import { cn } from "@dynadoro/ui/lib/utils";
 import { X } from "lucide-react";
@@ -20,7 +20,7 @@ export function Guide({ kind, closable }: { kind: Kind; closable: boolean }) {
     ["Research - 3", `3 pomodoros, ${pomo} minutes each. A number alone is pomodoros here`],
     ["Reply to Sam - 15m", "15 minutes in one go: a chore, not a pomodoro"],
   ];
-  rows.push(["  links, ideas, anything", "a note. Any line without a time is just text"], [`  First draft - ${plan ? 30 : 2}`, "indented: a step inside the line above"], ["  ask Sam about the budget", touch ? "a subline: a quiet note that belongs to the line above. ↳ on the key row goes to it and back" : "a subline: a quiet note that belongs to the line above. ⇧↵ goes to it and back", true], [`✓ Outline - ${plan ? 20 : 1}`, "checked off"], [plan ? "? finish" : "? left", `a question, answered on the right. Also ${plan ? "left, focus, breaks, next, wins" : "days, done, next, wins"}`], ["Call Priya #work/clients", "a tag, nested under #work"], ["See [[Launch]]", "a link to another page"]);
+  rows.push(["  links, ideas, anything", "a note. Any line without a time is just text"], [`  First draft - ${plan ? 30 : 2}`, "indented: a step inside the line above"], ["  ask Sam about the budget", touch ? "a subline: a quiet note that belongs to the line above. ↳ on the key row goes to it and back" : "a subline: a quiet note that belongs to the line above. ⇧↵ goes to it and back", true], [`✓ Outline - ${plan ? 20 : 1}`, "checked off"], [`${plan ? "Call the bank - 15" : "Send the draft - 1"} !${Days.iso(Days.day(s.dates.store.get().day) + 3)}`, `a day to do it. Type ! and a day, like !fri or !8 jan. !by fri is a deadline, !every mon comes back, ! on its own finds the first day with room. ${touch ? "Ahead, with your pages, shows" : `${keyFor("ahead")} opens Ahead:`} which days it all fits`], [plan ? "? finish" : "? left", `a question, answered on the right. Also ${plan ? "left, focus, breaks, next, wins" : "days, done, next, wins"}`], ["Call Priya #work/clients", "a tag, nested under #work"], ["See [[Launch]]", "a link to another page"]);
   return (
     <section id="guide" aria-labelledby="guide-h" className="mt-8 scroll-mt-20 rounded-xl px-5 py-4.5 ring-1 ring-inset ring-line phone:px-4">
       <div className="flex items-start justify-between gap-3"><div><h2 id="guide-h" className="text-[16px] font-semibold tracking-[-.015em] phone:text-[18px]">{plan ? "How a plan works" : "How a project works"}</h2>

@@ -1,8 +1,9 @@
-import type { Doc } from "@dynadoro/core";
+import { cutDates, readDates, writeDates, type Doc } from "@dynadoro/core";
 import { Button, IconButton, Kbd } from "@dynadoro/ui/components/button";
 import { cn } from "@dynadoro/ui/lib/utils";
 import { ArrowLeft, ChevronDown, ChevronUp, Ellipsis, Play, Search, Share, X } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { CameDue, DueChip, FreshDay, LineDates } from "./due";
 import { Guide } from "./guide";
 import { keyFor } from "./keys";
 import { later, Soon } from "./later";
@@ -16,7 +17,7 @@ import { TryList } from "./try-list";
 const PageMenus = later(() => import("./menus").then((m) => m.PageMenus)), ShareMenu = later(() => import("./menus").then((m) => m.ShareMenu));
 
 export function PageView({ id, at, tag }: { id: string; at?: string; tag?: string }) {
-  const s = useShell(), core = useCore(), phone = useSize() === "phone", touch = useTouch(), doc = core.doc(id), find = s.ui.use((u) => u.find);
+  const s = useShell(), core = useCore(), size = useSize(), phone = size === "phone", touch = useTouch(), doc = core.doc(id), find = s.ui.use((u) => u.find);
   const run = core.run(), mine = run?.docId === id ? run : null, Ledger = s.Ledger, was = useRef(at), name = useRef<string | null>(null), gone = !doc;
 
   // The address says where you are. Going somewhere sets the page's zoom; a zoom made in the page (or a line renamed
@@ -52,9 +53,10 @@ export function PageView({ id, at, tag }: { id: string; at?: string; tag?: strin
       {find && <FindBar q={find.q} i={i} n={hits.length} current={hits[i]?.line} docId={id} />}
       {tag && <div data-t={tag} className="mb-3 flex items-center gap-3 rounded-lg bg-tag/7 py-1.5 pr-1.5 pl-3.5 text-[13px] ring-1 ring-inset ring-tag/18"><span className="font-semibold text-tag">#{tag}</span><span className="flex-1 text-muted">picked out on this page</span><Button look="quiet" onClick={() => s.openTag(tag)}>Every page</Button><Button look="quiet" onClick={() => s.openPage(id, { at: at ?? null, keep: true })}>Clear</Button></div>}
       <Ledger ref={(h) => { s.ledger.current = h; }} core={core} doc={doc} touch={touch} tag={tag} search={find?.q.trim() ? { q: find.q, current: hits[i]?.line ?? -1 } : null}
-        focusMode={core.state.settings.focusMode && !!mine && mine.phase !== "done" && mine.line >= 0} onView={seen} onResult={s.told}
+        focusMode={core.state.settings.focusMode && !!mine && mine.phase !== "done" && mine.line >= 0} onView={seen} onResult={s.told} dates={s.dates.ledger} onDown={() => !!s.dates.ui?.focusArrivals()}
         onOpenTag={(t) => s.openPage(id, { at: at ?? null, tag: t })} onZoom={(key) => s.openPage(id, { at: key })} onPlanFor={(line, rect) => s.ui.set({ planFor: { docId: id, line, at: rect } })}
         onOpenLink={(link) => openLink(link)} onGoTo={(docId, line) => s.openPage(docId, { line, glow: true })} onUp={z ? () => { const h = document.querySelector<HTMLTextAreaElement>("[data-line-name]"); h?.focus(); h?.setSelectionRange(h.value.length, h.value.length); } : undefined} />
+      <CameDue on={!z && !tag && !find && core.todayPlan()?.id === id} />
       <HiddenDone doc={doc} />
       {ended && <section aria-label="How it went" className="mt-5 flex animate-rise flex-col items-start gap-1 rounded-xl bg-tint/3 px-5 py-4.5 ring-1 ring-inset ring-line">
         <h2 className="text-[19px] font-semibold tracking-[-.02em] text-balance phone:text-[21px]">{ended.title}</h2>
@@ -62,7 +64,7 @@ export function PageView({ id, at, tag }: { id: string; at?: string; tag?: strin
         <Actions r={ended} className="mt-2.5" />
       </section>}
       <Backlinks doc={doc} />
-      {phone && <TryList card />}
+      {size !== "desktop" && <TryList card />}
       {(core.state.settings.guide || empty) && <Guide kind={doc.kind} closable={!empty} />}
       <div className="h-[calc(var(--bar-bottom)+30vh)]" onPointerDown={(e) => { if (e.pointerType === "mouse") { e.preventDefault(); s.ledger.current?.focus("end"); } }} />
     </article>
@@ -89,6 +91,7 @@ function Head({ doc, phone }: { doc: Doc; phone: boolean }) {
       <p className="flex min-h-7 flex-wrap items-center gap-x-3 gap-y-2 text-[13px] text-muted nums phone:text-[15px]">
         {p.headline ? <span><b className="font-semibold text-ink-2">{p.headline}</b>{p.doneBy && ` · done by ${p.doneBy}${p.running || phone ? "" : " if you start now"}`}</span> : <span>{p.done ? "All done" : doc.kind === "plan" ? "A plan. Numbers are minutes" : "A project. Numbers are pomodoros"}</span>}
         {!phone && p.canStart && !here && <Button look="soft" size="pill" title="Starts from the line the caret is on" onPointerDown={(e) => e.preventDefault()} onClick={s.start}><Play size={10} fill="currentColor" strokeWidth={0} />{p.startLabel}<Kbd className="ml-0.5 bg-tint/8 px-1 py-0.5 text-[10px] text-current ring-0">{keyFor("start")}</Kbd></Button>}
+        <DueChip doc={doc} /><FreshDay doc={doc} />
       </p>
     </header>
   );
@@ -105,6 +108,7 @@ function ZoomHead({ doc, z }: { doc: Doc; z: { title: string; summary: string; c
       {phone ? <IconButton label="This page" onClick={() => s.ui.set({ sheet: "page" })} className="-mr-2.5"><Ellipsis size={22} /></IconButton> : <Soon of={ShareMenu} ids={["share"]} doc={doc} now={() => <IconButton label="Share this line" onClick={() => s.ui.set({ menu: "share" })}><Share size={17} strokeWidth={1.8} /></IconButton>} />}
       </div>
       <div className="flex items-baseline justify-between gap-x-4 phone:flex-col phone:items-stretch"><LineName doc={doc} title={z.title} /><span className="shrink-0 text-[13px] text-muted nums phone:text-[15px]">{z.summary}</span></div>
+      <LineDates doc={doc} />
       {!phone && s.core.summary(doc).canStart && !s.core.summary(doc).running && <Button look="soft" size="pill" className="mt-1" onPointerDown={(e) => e.preventDefault()} onClick={s.start}><Play size={10} fill="currentColor" strokeWidth={0} />Start this part</Button>}
     </header>
   );
@@ -113,12 +117,14 @@ function ZoomHead({ doc, z }: { doc: Doc; z: { title: string; summary: string; c
 /** The zoomed line, as the heading of its own page. Writing in it writes the line; an empty name isn't written, or the line would be gone. */
 function LineName({ doc, title }: { doc: Doc; title: string }) {
   const s = useShell(), { core } = s, [draft, setDraft] = useState<string | null>(null);
-  const line = core.lines(doc).findIndex((l) => l.type !== "blank" && l.key === doc.zoom), raws = doc.text.split("\n"), raw = raws[line] ?? "", text = raw.trim();
+  const line = core.lines(doc).findIndex((l) => l.type !== "blank" && l.key === doc.zoom), raws = doc.text.split("\n"), raw = raws[line] ?? "", dated = core.lines(doc)[line]?.dates, [words, dates] = dated ? cutDates(raw) : [raw, ""], text = words.trim();
   // Your own spacing holds while you type, until the line says something else (an edit from another device).
   const typed = draft == null ? null : tidy(draft), value = draft != null && (!typed || typed === tidy(text)) ? draft : text;
   function write(to: string) {
     setDraft(to); const t = tidy(to); if (!t || line < 0 || t === text) return;
-    raws[line] = raw.slice(0, raw.length - raw.trimStart().length) + t; core.dispatch({ do: "text", docId: doc.id, text: raws.join("\n") });
+    // Its dates stay at the end of the line, out of the heading.
+    const [name, more] = dated ? cutDates(t) : [t, ""];
+    raws[line] = raw.slice(0, raw.length - raw.trimStart().length) + name + (dated ? writeDates({ ...readDates(dates), ...readDates(more) }) : ""); core.dispatch({ do: "text", docId: doc.id, text: raws.join("\n") });
     // Stay on this line, even when its new name is also another line's.
     const d = core.doc(doc.id), key = d && core.lines(d)[line]?.key; if (key && d.zoom !== key) core.dispatch({ do: "zoom", docId: doc.id, key });
   }

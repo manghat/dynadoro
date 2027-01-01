@@ -1,4 +1,4 @@
-import type { Settings, StarterTag } from "@dynadoro/core";
+import { Days, type Settings, type StarterTag } from "@dynadoro/core";
 import { Button, IconButton } from "@dynadoro/ui/components/button";
 import { Group, Row, Section, Segments, Slider, SwitchRow } from "@dynadoro/ui/components/settings";
 import { cn } from "@dynadoro/ui/lib/utils";
@@ -11,7 +11,7 @@ import type { SettingsSection } from "./ports";
 import { useCore, useShell } from "./shell";
 import { useSize, useTouch } from "./size";
 
-const SECTIONS: [SettingsSection, string][] = [["timer", "Timer"], ["sound", "Sound"], ["look", "Appearance"], ["writing", "Writing"], ["pages", "Pages"], ["sync", "Sync"], ["device", "This device"]];
+const SECTIONS: [SettingsSection, string][] = [["timer", "Timer"], ["sound", "Sound"], ["look", "Appearance"], ["writing", "Writing"], ["days", "Days"], ["pages", "Pages"], ["sync", "Sync"], ["device", "This device"]];
 const SOUNDS = [["bowl", "Bowl", "Low and slow"], ["kalimba", "Kalimba", "Bright and wooden"], ["glass", "Glass", "Clear and light"], ["tide", "Tide", "A soft swell"], ["off", "Off", "No sound"]] as const;
 const FIELD = "rounded-sm bg-transparent px-1.5 py-1 outline-none ring-1 ring-inset ring-transparent transition-shadow hover:ring-line focus:ring-focus-b/50";
 
@@ -79,6 +79,13 @@ export function SettingsView({ section }: { section?: SettingsSection }) {
         <Section id="set-writing" title="Writing" sub="What stays on the page, and the tags offered as you type.">
           <Group><SwitchRow name="Hide done lines" sub="Checked lines and finished branches leave the page. They’re still there." on={set.hideDone} onChange={(on) => s.run({ do: "hideDone", on })} /><SwitchRow name="Show unused tags in the sidebar" sub="Faintly, so you can see what’s there." on={set.tagStarters !== false} onChange={put("tagStarters")} /></Group>
           <Lists /><Tags />
+        </Section>
+        <Section id="set-days" title="Days" sub="What a day holds, so dates and Ahead can say what fits.">
+          <div className="grid grid-cols-4 gap-2 phone:grid-cols-2"><Length name="A day holds" unit="pomodoros" value={set.dayRoom} min={1} max={24} onChange={put("dayRoom")} /></div>
+          <Group>
+            <Row stack name="Days you work" sub="Any single day can hold more or less: use + and − in Ahead."><span role="group" aria-label="Days you work" className="flex flex-wrap gap-1.5">{[1, 2, 3, 4, 5, 6, 0].map((n) => { const off = set.daysOff.includes(n); return <Button key={n} size="pill" aria-pressed={!off} aria-label={`Work on ${Days.DOWL[n]}`} className="aria-[pressed=false]:opacity-50 aria-pressed:bg-focus-b/12 aria-pressed:ring-focus-b/45 touch:min-h-11" onClick={() => put("daysOff")(off ? set.daysOff.filter((x) => x !== n) : [...set.daysOff, n].sort())}>{Days.DOW[n]}</Button>; })}</span></Row>
+            <Row name="Ahead opens with"><Segments label="Ahead opens with" value={set.aheadView} options={[["days", "Days"], ["week", "Week"], ["runway", "Runway"]]} onChange={put("aheadView")} /></Row>
+          </Group>
         </Section>
         <Section id="set-pages" title="Pages" sub="Getting them in and out.">
           <Group><Row name="Markdown files" sub="Each imported file becomes a page."><span className="flex gap-2"><ImportButton /><Button onClick={() => void s.platform.exportPages()}>Export all</Button></span></Row></Group>

@@ -12,6 +12,7 @@ import { follow, gestures, SWIPE_W, type Swipe } from "./gestures";
 import { KeyRow, useKeyboard } from "./KeyRow";
 import { leadOf } from "./text";
 import "./ledger.css";
+import "../../../../web/dates/dates.css";
 
 export function Ledger({ core, doc, ref, touch = isTouch(), ...rest }: LedgerProps) {
   const page = useRef<HTMLDivElement>(null), host = useRef<HTMLDivElement>(null), [c, setC] = useState<Controller | null>(null), [swipe, setSwipe] = useState<Swipe | null>(null), close = useRef(() => {}), props: Props = { ...rest, touch };
@@ -24,7 +25,7 @@ export function Ledger({ core, doc, ref, touch = isTouch(), ...rest }: LedgerPro
   useLayoutEffect(() => { c?.show(doc.id); c?.set(props); });
   useImperativeHandle(ref, () => ({
     focus: (w) => c?.focus(w), focusLine: (n, o) => c?.focusLine(n, o), reveal: (n, o) => c?.reveal(n, o), caretLine: () => c?.placedLine() ?? null, selectedText: () => c?.selectedText() ?? "",
-    mark: () => c?.mark() ?? null, restore: (m) => c?.restore(m), sees: (n) => c?.sees(n) ?? false, hasFocus: () => !!c?.view.hasFocus, focusAsk: () => c?.focusAsk() ?? false, subline: (n) => { if (c) openSub(c, n); },
+    mark: () => c?.mark() ?? null, restore: (m) => c?.restore(m), sees: (n) => c?.sees(n) ?? false, hasFocus: () => !!c?.view.hasFocus, focusAsk: () => c?.focusAsk() ?? false, subline: (n) => { if (c) openSub(c, n); }, again: () => c?.refresh(),
   }), [c]);
   useSyncExternalStore(c?.subscribe ?? nothing, c?.getTick ?? zero);
   const s = c?.shot ?? null, keys = useKeyboard(!!s?.focused, !!s?.touch);

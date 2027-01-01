@@ -102,10 +102,43 @@ export const isQuestion = (t: string) => t.startsWith('?');
 // A subline (docs/PRODUCT.md, "Sublines"): `//> text`, indented, right under its item or another of its sublines. Anywhere
 // else it's the quiet comment it always was, which is also how versions without sublines read it.
 export const SUB_RE = /^\/\/>(?: |$)/;
-export function taskMatch(line: string): RegExpMatchArray | null {
-  const m = line.match(SEP_RE) || line.match(UNIT_RE);
-  return m && m[1]!.trim() && !/^[-–—:|=@]+$/.test(m[1]!.trim()) ? m : null;
+// ─── Dates (docs/PRODUCT.md, "Dates") ───
+// A line can end in dates: `!2027-01-15` the day to do it, `!by 2027-01-15` the day it's due, `!14:00` a time, `!every fri`
+// how it comes back. They go after the size and aren't part of the line's name, so changing a date never changes its key
+// (logged pomodoros, folds and links stay). Anything else after a `!` is just text, and so is a day that doesn't exist.
+const EVERY = 'day|weekday|week|month|\\d{1,2} (?:days|weeks|months)|mon|tue|wed|thu|fri|sat|sun|\\d{1,2}(?:st|nd|rd|th)';
+export const DATE_TOK = `!(?:(by )?(\\d{4}-\\d\\d-\\d\\d)|(\\d\\d:\\d\\d)|every (${EVERY}))`;
+const DATE_END_RE = new RegExp(`\\s+${DATE_TOK}\\s*$`, 'i');
+export const realDay = (d: string) => { const t = new Date(`${d}T00:00:00Z`); return !isNaN(+t) && t.toISOString().slice(0, 10) === d; };
+const realTime = (t: string) => +t.slice(0, 2) < 24 && +t.slice(3) < 60;
+// A line as [what it says, its dates as typed]: 'Copy - 2 !2027-01-15' → ['Copy - 2', ' !2027-01-15'].
+export function cutDates(s: string): [string, string] {
+  if (!s.includes('!')) return [s, ''];
+  let end = s.length;
+  for (;;) {
+    const m = s.slice(0, end).match(DATE_END_RE);
+    if (!m || !s.slice(0, m.index!).trim() || (m[2] && !realDay(m[2])) || (m[3] && !realTime(m[3]))) break;
+    end = m.index!;
+  }
+  return [s.slice(0, end), s.slice(end)];
 }
+export interface Dates { when?: string; by?: string; time?: string; every?: string }
+// The dates in a line's tail. The last of each kind counts.
+export function readDates(tail: string): Dates {
+  const out: Dates = {};
+  for (const m of tail.matchAll(new RegExp(DATE_TOK, 'gi'))) {
+    if (m[2]) out[m[1] ? 'by' : 'when'] = m[2]; else if (m[3]) out.time = m[3]; else out.every = m[4]!.toLowerCase();
+  }
+  return out;
+}
+export const writeDates = (d: Dates) => `${d.when ? ` !${d.when}` : ''}${d.time ? ` !${d.time}` : ''}${d.every ? ` !every ${d.every}` : ''}${d.by ? ` !by ${d.by}` : ''}`;
+// Changes the size at the end of a line, leaving the dates after it alone.
+export const onSize = (raw: string, fn: (s: string) => string) => { const [body, tail] = cutDates(raw), [said, half] = cutHalf(body); return fn(said) + half + tail; };
+const sizeOf = (line: string): RegExpMatchArray | null => { const m = line.match(SEP_RE) || line.match(UNIT_RE); return m && m[1]!.trim() && !/^[-–—:|=@]+$/.test(m[1]!.trim()) ? m : null; };
+// A date still being typed after the size ('Copy - 2 !we'), or one that isn't a date, doesn't cost the line its size: the
+// timer may be on it. → ['Copy - 2', ' !we']
+export function cutHalf(s: string): [string, string] { const m = s.includes('!') && !sizeOf(s) && s.match(/^(.*\S)(\s+!(?:[^!]*|![^!]*))$/); return m && sizeOf(m[1]!) ? [m[1]!, m[2]!] : [s, '']; }
+export const taskMatch = (line: string): RegExpMatchArray | null => sizeOf(cutHalf(cutDates(line)[0])[0]);
 
 // `m`, `h` and `p` mean the same on every page; a bare number takes the page's default (plan: minutes, project:
 // pomodoros). Every task gets `mins` (how long it takes on the clock, the breaks inside it included) and `focus`
@@ -130,7 +163,7 @@ export function writeUnits(text: string, from: Kind | null, to: Kind): string {
     const core = t.replace(DONE_RE, '').replace(BULLET_RE, '').trim(), m = taskMatch(core);
     const brk = BREAK_RE.test(core);
     if (!m || m[3] || defaultUnit(from, brk) === defaultUnit(to, brk)) return raw;
-    return raw.replace(/(\d+(?:\.\d+)?)(\.?\s*)$/, `$1${defaultUnit(from, brk)}$2`);
+    return onSize(raw, (s) => s.replace(/(\d+(?:\.\d+)?)(\.?\s*)$/, `$1${defaultUnit(from, brk)}$2`));
   }).join('\n');
 }
 

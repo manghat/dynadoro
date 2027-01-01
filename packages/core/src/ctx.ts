@@ -1,5 +1,6 @@
 // What every part of the core shares. Each file adds its functions to one context, in the order index.ts lists them,
 // so a part can only use the parts before it.
+import type { Engine } from "./dates";
 import type { AppState, CoreHost, Cue, Doc, Kind, Line, LineKey, PomoSeg, Run, Took } from "./types";
 
 export interface Base {
@@ -8,11 +9,15 @@ export interface Base {
   run: LiveRun | null;
   host: CoreHost;
   now(): number;
+  /** Today where the person is, as dates are written: '2027-01-15'. */
+  today(): string;
   uid(): string;
   /** Something changed: bump the version and tell whoever is watching. */
   commit(why?: "local" | "sync" | "tick"): void;
   cue(cue: Cue, manual: boolean): void;
   /** The page the timer is on changed. With `doc`, it's the edit itself, done; without, a linked page changed it. */
+  /** What each day holds, what is due and whether it fits (dates.ts). */
+  dates: Engine;
   runEdited(doc?: Doc): void;
 }
 
@@ -21,6 +26,8 @@ export interface PLine extends Line {
   /** Code blocks: the line's part in it, the line that opens it, its language, marks and the code beside them. */
   fence?: "open" | "body" | "close"; at?: number; lang?: string; one?: boolean; marks?: number; code?: string;
   heading?: number;
+  /** Dates at the end of the line: the day to do it, the day it's due, a time, how it repeats. Not part of its name. */
+  dates?: import("./text").Dates;
   /** Has a step somewhere under it. */
   branch?: boolean;
   /** A project parent's own number is in minutes. */

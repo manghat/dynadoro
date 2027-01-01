@@ -2,7 +2,9 @@
 import type { Kind, Line, LineKey } from "./types";
 import type { PLine } from "./ctx";
 import type { Parse } from "./parse";
-import { DONE_RE, MD_BOX_RE, dedent, leadOf } from "./text";
+import { DONE_RE, MD_BOX_RE, cutDates, dedent, leadOf, writeDates } from "./text";
+import { Days } from "./dates";
+import type { Base } from "./ctx";
 import type { Doc } from "./types";
 
 /** `order[new line] = old line`, so what's kept per line can follow it. */
@@ -17,7 +19,7 @@ const itemsOf = (L: PLine[], fs: number[]) => (fs.some((f) => L[f]?.type === "su
 export const subEnd = (L: Line[], f: number): number => { while (L[f + 1]?.type === "sub") f++; return f; };
 
 export type Outline = ReturnType<typeof makeOutline>;
-export function makeOutline({ parseLines }: Parse) {
+export function makeOutline({ parseLines, today }: Base & Parse) {
   // ⌘⇧↵ on page lines `fs`: check them off, or uncheck them when they're all done already.
   // Unchecking a line that's only done because a parent is checked moves the check down: the parent is unchecked
   // and everything else that was done under it gets its own ✓, so only that line (and the branches around it) reopen.
@@ -29,8 +31,10 @@ export function makeOutline({ parseLines }: Parse) {
     const lead = (f: number) => leadOf(raws[f]!);
     // A Markdown checkbox (`- [ ] `) is ticked in place; any other line gets a ✓ in front.
     const box = (f: number, ch: string) => { const w = lead(f), m = raws[f]!.slice(w.length).match(MD_BOX_RE); if (!m) return false; const at = w.length + m[0].indexOf('[') + 1; raws[f] = raws[f]!.slice(0, at) + ch + raws[f]!.slice(at + 1); delta.set(f, 0); return true; };
-    const on = (f: number) => { if (L[f]!.own || box(f, 'x')) return; const w = lead(f); raws[f] = w + '✓ ' + raws[f]!.slice(w.length); delta.set(f, 2); };
-    const off = (f: number) => { if (!L[f]!.own || delta.has(f) || box(f, ' ')) return; const w = lead(f), m = raws[f]!.slice(w.length).match(DONE_RE)!; raws[f] = w + raws[f]!.slice(w.length + m[0].length); delta.set(f, -m[0].length); };
+    // A line that repeats goes to its next day when it's checked off, and back to today when it's unchecked.
+    const turn = (f: number, done: boolean) => { const to = Days.turn(L[f]!.dates, done, Days.day(today())); if (to) raws[f] = cutDates(raws[f]!)[0].trimEnd() + writeDates(to); };
+    const on = (f: number) => { if (L[f]!.own) return; turn(f, true); if (box(f, 'x')) return; const w = lead(f); raws[f] = w + '✓ ' + raws[f]!.slice(w.length); delta.set(f, 2); };
+    const off = (f: number) => { if (!L[f]!.own || delta.has(f)) return; turn(f, false); if (box(f, ' ')) return; const w = lead(f), m = raws[f]!.slice(w.length).match(DONE_RE)!; raws[f] = w + raws[f]!.slice(w.length + m[0].length); delta.set(f, -m[0].length); };
     if (!fs.every((f) => L[f]!.done)) { fs.forEach(on); return { text: raws.join('\n'), delta }; }
     const path = new Set(fs), above = new Set<number>();
     fs.forEach((f) => { for (let a = L[f]!.parent; a >= 0; a = L[a]!.parent) { path.add(a); above.add(a); } });

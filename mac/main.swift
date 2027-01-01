@@ -357,6 +357,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
         sub("View", [
             side,
             mi("Map", #selector(menuMap), "\\", [.command, .shift]),
+            mi("Ahead", #selector(menuAhead), "a", [.command, .shift]),
             hideDone,
             pal,
             .separator(),
@@ -534,6 +535,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
     func applyZoom() { webView.pageZoom = pipOn ? 1 : zoomLevel }
     @objc func menuNewFolder() { showWindow(); send("newFolder") }
     @objc func menuMap() { showWindow(); send("map") }
+    @objc func menuAhead() { showWindow(); send("ahead") }
     @objc func menuJump() { showWindow(); send("jump") }
     @objc func menuNewPlan() { showWindow(); send("newPlan") }
     @objc func menuNewProject() { showWindow(); send("newProject") }

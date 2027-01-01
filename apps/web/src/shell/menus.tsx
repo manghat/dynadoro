@@ -14,7 +14,7 @@ export function PageMenus({ doc }: { doc: Doc }) {
   const s = useShell(), more = useMenu("more");
   return <>
     <ShareMenu doc={doc} />
-    <Menu label="This page" {...more} trigger={<IconButton label="More for this page"><Ellipsis size={18} /></IconButton>}><MenuItem name="Plan a line for…" keys={keyFor("planFor")} sub="Today, Tomorrow or Someday" onPick={() => command(s, "planFor")} /><MenuLine /><PageItems doc={doc} item={MenuItem} /></Menu>
+    <Menu label="This page" {...more} trigger={<IconButton label="More for this page"><Ellipsis size={18} /></IconButton>}><MenuItem name="Plan a line for…" keys={keyFor("planFor")} sub="Today, Someday or another day" onPick={() => command(s, "planFor")} /><MenuLine /><PageItems doc={doc} item={MenuItem} /></Menu>
   </>;
 }
 export function ShareMenu({ doc }: { doc: Doc }) {

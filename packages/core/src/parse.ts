@@ -1,7 +1,7 @@
 // A page's text as lines, steps and branches. Ported from "Parser" and "Outline" in web/app.js.
 import type { Kind, LineKey, PomoSeg } from "./types";
 import type { Base, Item, PLine, Pin, Range, Task } from "./ctx";
-import { BREAK_RE, BULLET_RE, DONE_RE, KEY_SEP, MD_BOX_RE, SUB_RE, TAG_RE, cap, codeFences, indentOf, isComment, isQuestion, plainText, tagsOf, taskMatch, unitOf } from "./text";
+import { BREAK_RE, BULLET_RE, DONE_RE, KEY_SEP, MD_BOX_RE, SUB_RE, TAG_RE, cap, codeFences, cutDates, cutHalf, indentOf, isComment, isQuestion, plainText, readDates, tagsOf, taskMatch, unitOf } from "./text";
 
 type Read = Pick<PLine, "type" | "raw" | "ind" | "own" | "name" | "title" | "tags"> & Partial<PLine>;
 type Block = Pick<Item, "key" | "line" | "mins" | "isBreak" | "count" | "focus" | "segs" | "lead" | "n0">;
@@ -43,7 +43,8 @@ export function makeParse(c: Base) {
     if (isQuestion(t)) return Object.assign(l, { type: 'q', q: t.slice(1).trim().toLowerCase(), name: t.toLowerCase(), title: t });
     // `- [x] ` is checked like `✓ `; `- [ ] ` is a checkbox not ticked yet. Either way the box isn't part of the name.
     const box = t.match(MD_BOX_RE);
-    const own = box ? box[1] !== ' ' : DONE_RE.test(t), line = (box ? t.slice(box[0].length) : t.replace(DONE_RE, '').replace(BULLET_RE, '')).trim();
+    const own = box ? box[1] !== ' ' : DONE_RE.test(t), [line, dates] = cutDates((box ? t.slice(box[0].length) : t.replace(DONE_RE, '').replace(BULLET_RE, '')).trim());
+    if (dates) l.dates = readDates(dates);
     // A separator still waiting for its number ("Development - ") isn't part of the name.
     const label = line.replace(/\s+[-–—:|=@]+$/, '') || line;
     Object.assign(l, { own, type: 'note', name: label.toLowerCase(), title: cap(plainText(label)) });
@@ -55,7 +56,7 @@ export function makeParse(c: Base) {
     if (pm) { if (pm[1]!.trim()) { name = pm[1]!.trim(); note = pm[2]!.trim(); } else name = pm[2]!.trim(); }
     // The timer shows a task's name without its tags (#work belongs to the line, not the name).
     const shown = plainText(name).replace(TAG_RE, '$1').replace(/\s+/g, ' ').trim() || plainText(name);
-    const isBreak = BREAK_RE.test(line), size: { mins: number; focus: number; unit: PLine['unit']; count?: number } = measure(parseFloat(m[2]!), m[3], kind, isBreak);
+    const isBreak = BREAK_RE.test(cutHalf(line)[0]), size: { mins: number; focus: number; unit: PLine['unit']; count?: number } = measure(parseFloat(m[2]!), m[3], kind, isBreak);
     // A rest block in a project is only a length, even written in pomodoros (as in a plan: planPomos).
     if (isBreak && kind !== 'plan' && size.count != null) { delete size.count; size.focus = 0; }
     if (!(size.mins > 0)) return l;

@@ -47,6 +47,17 @@ test('merge: a line in another place on one side and changed on the other is one
     for (const w of ['root', 'alpha', 'bravo', 'delta']) assert.equal(out.split(w).length, 2, `${w}: ${out}`);
   }
 });
+test('merge: a line moved on one side and given a date on the other is one line, with the date', () => {
+  const b = L('root', 'alpha - 20', 'bravo', 'delta');
+  for (const [m, t, line] of [
+    ['alpha - 20', 'alpha - 20 !2027-01-15', 'alpha - 20 !2027-01-15'],
+    ['alpha - 20', 'alpha - 20 !20', 'alpha - 20 !20'],
+    ['alpha - 20 !by 2027-01-15', 'alpha - 30', 'alpha - 30 !by 2027-01-15'],
+  ]) {
+    const moved = L('root', 'bravo', 'delta', m), here = L('root', t, 'bravo', 'delta'), want = L('root', 'bravo', 'delta', line);
+    assert.equal(M.mergeText(b, moved, here), want); assert.equal(M.mergeText(b, here, moved), want);
+  }
+});
 test('merge: a deleted line stays deleted unless the other side changed it', () => {
   assert.equal(M.mergeText(L('a', 'b', 'c'), L('a', 'c'), L('a', 'b', 'c', 'd')), L('a', 'c', 'd'));
   assert.equal(M.mergeText(L('a', 'write - 1', 'c'), L('a', 'c'), L('a', 'write - 2', 'c')), L('a', 'write - 2', 'c'));
@@ -449,11 +460,22 @@ test('a session is remembered for a minute: signing out ends it here at once, el
 });
 
 // ─── Overlapping edits ───
+test('overlap: a due date set here joins with words typed there', () => {
+  const p = (text, meta) => ({ kind: 'project', name: 'Launch', text, progress: {}, meta });
+  const out = M.mergePage(p('Copy - 2', []), p('Copy - 2', ['due: 2027-02-01']), p('Copy - 3', []));
+  assert.deepEqual([out.text, out.meta], ['Copy - 3', ['due: 2027-02-01']]);
+});
 test('overlap: changes to different parts of one line join', () => {
   const m = M.mergeText;
   assert.equal(m('Write', 'Write the', 'Write - 20'), 'Write the - 20');
   assert.equal(m('Write report - 20', 'Write big report - 20', 'Write report - 30'), 'Write big report - 30');
   assert.equal(m('one two three', 'ONE two three', 'one two THREE'), 'ONE two THREE');
+  assert.equal(m('Write - 20', 'Write - 20 !2027-01-15', 'Write - 30'), 'Write - 30 !2027-01-15', 'a date and a new size');
+  assert.equal(m('Write - 20', 'Write - 20 !20', 'Write - 30'), 'Write - 30 !20', 'a date still being typed');
+  assert.equal(m('Write - 20', 'Write - 20 !every fri', 'Write big - 20'), 'Write big - 20 !every fri');
+  assert.equal(m('Write', 'Write !by 2027-01-15', 'Write - 20'), 'Write - 20 !by 2027-01-15');
+  assert.equal(m('Write - 20 !2027-01-15', 'Write - 20', '✓ Write - 20 !2027-01-15'), '✓ Write - 20', 'a date taken off');
+  assert.equal(m('Write - 20 !2027-01-15', 'Write - 20 !2027-01-16', 'Write - 20 !2027-01-17'), L('Write - 20 !2027-01-16', 'Write - 20 !2027-01-17'), 'two new dates: both kept');
   assert.equal(m(L('a', 'b'), L('a', '  b'), L('a', 'b more')), L('a', '  b more'));
   assert.equal(m('Write', 'Write the', 'Write big'), L('Write the', 'Write big'), 'the same words changed twice: both kept');
 });
@@ -1057,9 +1079,11 @@ async function randomEdits(seed, { old = [], account = true, whole = false, read
     const now = docOf(d).text.split('\n').findIndex((x) => x.includes(root)), r = d.sync.lineOf('p', now); trace('looked'); if (!r) return false; try { await d.sync.resumeLine(r); resumed++; } catch {} trace('resumed'); return true;
   };
   const room = C.readLink(code), spied = async () => { const x = onRedis ? redis.data.get([...redis.data.keys()].find((k) => k.endsWith(`:rooms:${room.r}`))).v : await readFile(join(dir, 'rooms', `${room.r}.json`), 'utf8'); const t = JSON.stringify(await C.open(room.k, JSON.parse(x).data)); for (const w of [...outside, 'private']) assert.ok(!t.includes(w), `${say}: “${w}” is in the room: ${t}`); };
+  // Whose the dates on a line are: someone who sees it, often not whoever wrote it.
+  const dated = new Map(), dater = (w) => { const who = outside.has(w) ? pagers : all; return who[[...w].reduce((n, c) => n + c.charCodeAt(0), 0) % who.length]; };
   let wild = true; for (const d of all) d.flaky = () => wild && !rnd(9);
   const edit = (d) => {
-    const doc = docOf(d); if (!doc) return; const mine = pagers.includes(d), l = doc.text.split('\n'), at = l.findIndex((x) => x.includes(root)), end = at < 0 ? -1 : endOf(l, at), how = asPage ? 4 + rnd(8) : rnd(12);
+    const doc = docOf(d); if (!doc) return; const mine = pagers.includes(d), l = doc.text.split('\n'), at = l.findIndex((x) => x.includes(root)), end = at < 0 ? -1 : endOf(l, at), how = asPage ? 4 + rnd(10) : rnd(14);
     const put = () => { doc.text = l.join('\n'); if (d.sync.follow) d.sync.follow(); };
     const wordIn = (x) => /[a-z]{8,}/.exec(x)?.[0];
     if (mine && how < 3) { // outside the line
@@ -1072,11 +1096,16 @@ async function randomEdits(seed, { old = [], account = true, whole = false, read
       const block = l.splice(at, end - at + 1); const tops = l.flatMap((x, i) => (x.trim() && !depth(x) ? [i] : [])), to = rnd(2) ? l.length : tops[rnd(tops.length)] ?? l.length, cut = depth(block[0]);
       l.splice(to, 0, ...block.map((x) => x.slice(Math.min(cut, depth(x))))); return put();
     }
+    if (how > 11) { // a date on a line, the shared one too, set, changed or taken off; each line's dates are one device's, its size another's
+      const spots = l.flatMap((x, i) => { const w = wordIn(x); return w && dater(w) === d ? [i] : []; }), i = spots[rnd(spots.length)]; if (i === undefined) return;
+      const w = wordIn(l[i]), day = `2027-0${rnd(9) + 1}-1${rnd(10)}`, date = ['', ` !${day}`, ` !by ${day}`, ' !every fri', ' !20', ` !${day} !by 2028-01-01`][rnd(6)];
+      l[i] = l[i].replace(/ !.*$/, '') + date; dated.set(w, date); return put();
+    }
     const i = at + 1 + rnd(end - at + 1), base = depth(l[at]);
     if (how < 8) { l.splice(i, 0, ' '.repeat(mine || asPage || rnd(4) ? base + 2 : base) + I(d) + (rnd(2) ? ' - 5' : '')); return put(); }
     const n = at + 1 + rnd(Math.max(1, end - at)); if (n > end || !l[n].trim()) return; const w = wordIn(l[n]);
     if (how === 8 && (n === end || depth(l[n + 1]) <= depth(l[n]))) { gone.add(w); l.splice(n, 1); }
-    else if (how === 9 && by.get(w) === d) l[n] = l[n].replace(/ - \d+$/, '') + ` - ${rnd(90) + 1}`;
+    else if (how === 9 && by.get(w) === d) l[n] = l[n].replace(/^(.*?)(?: - \d+)?( !.*)?$/, (_, a, b = '') => `${a} - ${rnd(90) + 1}${b}`);
     else if (how === 10 && !/✓/.test(l[n])) l[n] = l[n].replace(/\S/, (c) => `✓ ${c}`);
     else if (how === 11 && !mine) l.push('');
     put();
@@ -1118,6 +1147,8 @@ async function randomEdits(seed, { old = [], account = true, whole = false, read
     if (!outside.has(w) && r1 && (by.get(w) === r1 || gone.has(w))) assert.ok(docOf(g1).text.split(w).length - 1 <= n, `“${w}” is only with the other person: ${dump()}`);
     else if (!outside.has(w)) assert.equal(docOf(g1).text.split(w).length - 1, n, `“${w}” on both sides: ${dump()}`); else for (const d of others) assert.ok(!d.saved.includes(w) && !JSON.stringify(d.docs).includes(w), `“${w}” reached the other person: ${dump()}`);
   }
+  // With nothing older about and nothing put right by hand, each line has the dates it was last given.
+  if (!old.length && !reader) for (const [w, date] of dated) if (!gone.has(w)) assert.equal(/ !.*$/.exec(l.find((x) => x.includes(w)))?.[0] ?? '', date, `the dates of “${w}”: ${dump()}`);
   await spied(); for (const d of others) assert.ok(!/private/.test(JSON.stringify(d.docs) + d.saved), say);
   const was = all.map((d) => [d.saved && JSON.parse(d.saved).version, docOf(d).text]); for (const d of all) await d.sync.sync();
   assert.deepEqual(all.map((d) => [d.saved && JSON.parse(d.saved).version, docOf(d).text]), was, `and they're done: ${say}`);
@@ -1177,6 +1208,18 @@ for (const account of [true, false]) test(`a line edited together, deleted ${acc
   // On another page it isn't this line any more.
   a.docs.q = page('Elsewhere', 'Q'); await change(a, 'p', () => without); ahead += 61e3; await settle(...all);
   assert.deepEqual(a.notes, ['The line you shared is gone, so its live link has ended.']); assert.equal(g.sync.linked(id), null); assert.match(g.docs[id].text, /meanwhile/); assert.equal(a.docs.p.text, without); if (b) { assert.equal(b.docs.p.text, without); assert.deepEqual(b.sync.together('p'), []); }
+});
+test('a line edited together, with dates: they go both ways, join with a new size, and the page’s own stay home', async () => {
+  const { a, b, g, id } = await together('both-dates');
+  a.docs.p.kind = 'project'; a.docs.p.meta = ['due: 2027-09-09'];
+  await change(a, 'p', (t) => t.replace('Copy - 30', 'Copy - 30 !by 2027-02-01').replace('Quarterly numbers - 25', 'Quarterly numbers - 25 !2027-08-08')); await settle(b, g);
+  assert.match(g.docs[id].text, /^Copy - 30 !by 2027-02-01$/m);
+  // Each changes a part of the same lines before hearing of the other's.
+  a.docs.p.text = a.docs.p.text.replace('Hero', 'Hero - 15').replace('Copy - 30', 'Copy - 45'); g.docs[id].text = g.docs[id].text.replace('Hero', 'Hero !every fri').replace('02-01', '02-03'); a.sync.follow(); g.sync.follow();
+  await settle(a, g, b); const want = L('Copy - 45 !by 2027-02-03', '  Hero - 15 !every fri', '  Pricing');
+  assert.equal(under1(a), want); assert.equal(under1(b), want); assert.equal(tidy(g.docs[id].text), want);
+  assert.match(b.docs.p.text, /^Quarterly numbers - 25 !2027-08-08$/m); assert.deepEqual(a.docs.p.meta, ['due: 2027-09-09']);
+  assert.ok(!/2027-0[89]|Quarterly/.test(JSON.stringify(g.docs) + g.saved), 'nothing else of the page reached them');
 });
 test('a line edited together, ended from either of your devices: everyone keeps what they have, and it stays ended', async () => {
   const { a, b, g, id, url } = await together('both-end'); const view = await a.sync.shareView('p', 2); await settle(a, b);
