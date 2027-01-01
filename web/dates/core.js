@@ -138,6 +138,7 @@
     }
     // Reads the pages again if anything changed. Cheap when nothing did: only changed pages are gone through.
     function index() {
+      if (lastKey && host.fresh && host.fresh()) return; // the app knows nothing has changed since the last look
       const t = host.today(), list = host.pages(), planned = host.planned(), tp = host.todayPlan(), r = room();
       const key = [t, host.pomo(), tp && tp.id, JSON.stringify(r), plan, ...list.flatMap(({ doc }) => [doc.id, doc.name, doc.text, doc.kind, JSON.stringify(doc.progress || {}), (doc.meta || []).join('\n'), aside(doc)])];
       if (lastKey && key.length === lastKey.length && key.every((v, i) => v === lastKey[i])) return;

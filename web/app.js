@@ -166,8 +166,9 @@ Marketing and planning - 3
   let S = load();
 
   let saveT, dirty = false;
+  var daysOld = true; // something changed since the dates were last read (see DE)
   function save() {
-    clearTimeout(saveT); dirty = true;
+    clearTimeout(saveT); dirty = true; daysOld = true;
     saveT = setTimeout(writeNow, 150);
   }
   // Also called by the Mac app just before it quits (Tempo.flush), so the last keystrokes aren't lost.
@@ -3993,9 +3994,9 @@ Marketing and planning - 3
     // While it's being typed the page counts without those words (dateDraft), so the line keeps its size, its time and its days.
     function bareLine(raw) { const rest = lineEnd(bang.k) - bang.b, end = raw.length - rest; return raw.slice(0, end - bang.q.length - 1).trimEnd() + raw.slice(end); }
     function holdDate(d, full) {
-      dateDraft = null; if (!bang) return;
+      dateDraft = null; daysOld = true; if (!bang) return;
       const f = ed.view.vis[bang.k], raws = full.split('\n'); if (f == null || raws[f] == null) { bang = null; return; }
-      raws[f] = bareLine(raws[f]); dateDraft = { ...d, text: raws.join('\n') }; DE.index();
+      raws[f] = bareLine(raws[f]); dateDraft = { ...d, text: raws.join('\n') }; daysOld = true; DE.index();
       const x = DE.at(d.id, f); if (!x) { bang = null; dateDraft = null; return; }
       bang.id = x.id; bang.f = f;
       // What was logged under the line's own name still counts while the words are there.
@@ -4012,7 +4013,7 @@ Marketing and planning - 3
       },
     };
     function showBang() { if (bang && bang.id && focused()) DUI.typing(bang.id, bang.q, bangSide); else if (DUI.inline()) DUI.close(); }
-    function endBang(quiet) { if (!bang) return; bang = null; dateDraft = null; if (DUI.inline()) DUI.close(); if (!quiet) paint(); }
+    function endBang(quiet) { if (!bang) return; bang = null; dateDraft = null; daysOld = true; if (DUI.inline()) DUI.close(); if (!quiet) paint(); }
     ed.bangKey = (e) => { // after the picker took a key: Esc leaves the words as they are, and they aren't asked about again
       if (e.key !== 'Escape' || !bang || DUI.isOpen()) return; bangOff = `${ed.docId}:${bang.k}:${bang.a - lineStart(bang.k)}`; endBang(); setSel(s0);
     };
@@ -5322,6 +5323,7 @@ Marketing and planning - 3
     today: () => DynaDates.day(todayISO()), pomo: () => S.settings.pomo, settings: () => S.settings, todayPlan: todayList, planned: plannedSteps,
     pages: () => S.docs.map((d) => { const doc = dateDraft && dateDraft.id === d.id ? dateDraft : d; return { doc, lines: () => parseLines(doc.text, doc.kind) }; }),
     linked: (plan, l) => linkedStep(plan, l.name), due: pageDue, aside: (d) => isAside(d.dir || ''), cutDates, readDates, writeDates, withDue, dayFirst,
+    fresh: () => !daysOld || (daysOld = false), // every change goes through save() or renderAll()
   });
   // 1/2 is the 1st of February or the 2nd of January, as your Mac has it.
   function dayFirst() { try { const p = new Intl.DateTimeFormat().formatToParts(new Date(2000, 1, 1)).map((x) => x.type); return p.indexOf('day') < p.indexOf('month'); } catch (e) { return true; } }
@@ -7552,7 +7554,7 @@ Marketing and planning - 3
 
   // ───────────────────────── Render loop ─────────────────────────
   function renderAll() {
-    applyType();
+    daysOld = true; applyType();
     if (IS_POP) renderPop();
     else { applySide(); renderSide(); renderHome(); renderMini(); renderTitle(); watchRun(); renderSettingsMode(); renderViewMenu(); renderShareBtn(); navNote(); }
     renderDates();
