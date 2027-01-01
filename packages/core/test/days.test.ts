@@ -106,3 +106,18 @@ describe("the Tomorrow list", () => {
     expect(lists([page("t", "plan", "Today", ""), page("m", "plan", "Tomorrow", "Call Sam - 10")], old)).toEqual(["Today", "Tomorrow", "Someday"]);
   });
 });
+
+describe("a fresh day", () => {
+  it("clears what's done and steps with a day of their own, and keeps the rest", () => {
+    const c = open([page("t", "plan", "Today", "✓ Email - 20\n[[Site › Copy]] - 2p\n[[Site › Price]] - 1p\nMorning\n  ✓ Walk - 10\nLunch - 45\n✓ Review - 10 !2027-01-04 !every mon\n? finish"), page("s", "project", "Site", "Copy - 3 !2027-01-04\nPrice - 2")]);
+    expect(c.todayPlan()!.id).toBe("t"); expect(c.freshText(c.doc("t")!)).toBe("[[Site › Price]] - 1p\nLunch - 45\n✓ Review - 10 !2027-01-04 !every mon\n? finish");
+    expect(c.freshText({ ...c.doc("t")!, text: "Lunch - 45" })).toBeNull();
+  });
+});
+describe("a date being typed", () => {
+  it("leaves the line counting as it was", () => {
+    const c = open([page("s", "project", "Site", "Copy - 3 !f")]), d = c.doc("s")!;
+    c.draftDates({ ...d, text: "Copy - 3" }); c.dates.index(); expect(c.dates.at("s", 0)).toMatchObject({ name: "Copy", size: 3 });
+    c.draftDates(null); c.dates.index(); expect(c.dates.at("s", 0)?.size).not.toBe(3);
+  });
+});

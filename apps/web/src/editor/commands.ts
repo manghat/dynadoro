@@ -6,10 +6,11 @@ import { EditorView, type KeyBinding } from "@codemirror/view";
 import { SUB_RE, itemOf, onSize, subEnd, type Kind, type Line } from "@dynadoro/core";
 import { deleteChar } from "./basekeys";
 import type { Controller } from "./controller";
-import { hiddenAt, hiddenField, neighbour, shownSpan, structural, subMark, textStart } from "./hidden";
+import { dateAhead, dateLines, joinDates } from "./dates";
+import { hiddenAt, hiddenField, neighbour, shownSpan, structural, subMark, textEnd, textStart } from "./hidden";
 import { BOX_RE, CHECK_RE, columns, dedent, defaultUnit, leadOf, stepNumber } from "./text";
 
-export type EditorCommand = "indent" | "outdent" | "up" | "down" | "check" | "more" | "less" | "dash" | "question" | "tag" | "zoomIn" | "zoomOut" | "fold" | "subline"
+export type EditorCommand = "indent" | "outdent" | "up" | "down" | "check" | "more" | "less" | "dash" | "question" | "tag" | "date" | "zoomIn" | "zoomOut" | "fold" | "subline"
   | "bold" | "italic" | "code" | "link" | "undo" | "redo";
 
 const own = (user: string) => [Transaction.userEvent.of(user), isolateHistory.of("full" as const)];
@@ -34,7 +35,7 @@ export function indent(c: Controller, dir: 1 | -1, dropDash = false): boolean {
       if (dir > 0) changes.push({ from: x.from, insert: "  " }); else changes.push({ from: x.from, to: x.from + x.length - dedent(x.text, by).length });
     }
   }
-  if (dropDash) { const x = state.doc.lineAt(state.selection.main.head), m = /\s*[-–—:]\s*$/.exec(x.text); if (m) changes.push({ from: x.from + m.index, to: x.to }); }
+  if (dropDash) { const x = state.doc.lineAt(state.selection.main.head), e = textEnd(state, x), m = /\s*[-–—:]\s*$/.exec(x.text.slice(0, e - x.from)); if (m) changes.push({ from: x.from + m.index, to: e }); }
   if (!changes.length) return true;
   const set = state.changes(changes); view.dispatch({ changes: set, selection: state.selection.map(set, 1), annotations: [structural.of(true), ...own("input.indent")], scrollIntoView: true });
   // Indenting under a folded line opens it, so the line doesn't vanish.
@@ -43,11 +44,11 @@ export function indent(c: Controller, dir: 1 | -1, dropDash = false): boolean {
 }
 const looksDone = (c: Controller, line: number) => { const l = c.page(c.view.state).lines[line]; return !!l && (l.type === "task" || l.type === "group" || l.type === "q" || l.type === "comment" || l.type === "code"); };
 function tab(c: Controller): boolean {
-  const { state } = c.view, s = state.selection.main, l = state.doc.lineAt(s.head), end = s.empty && !state.sliceDoc(s.head, l.to).trim();
+  const { state } = c.view, s = state.selection.main, l = state.doc.lineAt(s.head), e = textEnd(state, l), words = l.text.slice(0, e - l.from), end = s.empty && !state.sliceDoc(s.head, e).trim();
   if (subMark(state, l)) return indent(c, 1);
   if (s.empty && !l.text.trim()) { edit(c.view, { from: s.head, insert: "  " }, s.head + 2); return true; }
-  if (end && /\S\s+[-–—:]\s*$/.test(l.text) && !looksDone(c, l.number - 1)) return indent(c, 1, true);
-  if (end && !/[-–—:]\s*$/.test(l.text) && !looksDone(c, l.number - 1)) return dash(c);
+  if (end && /\S\s+[-–—:]\s*$/.test(words) && !looksDone(c, l.number - 1)) return indent(c, 1, true);
+  if (end && !/[-–—:]\s*$/.test(words) && !looksDone(c, l.number - 1)) return dash(c);
   return indent(c, 1);
 }
 /** " - ", ready for a number: the quickest way to give a line a length. */
@@ -66,7 +67,9 @@ function childLead(state: EditorState, pl: Line, e: { from: number; to: number; 
   return n && !below && n.number - 1 <= pl.end ? leadOf(n.text) : below ? lead + "  " : lead;
 }
 function enter(c: Controller): boolean {
-  const { view } = c, { state } = view, s = state.selection.main, l = state.doc.lineAt(s.from), lead = leadOf(l.text), body = l.text.slice(lead.length), t = l.from + lead.length, h = state.field(hiddenField);
+  const { view } = c, { state } = view, at = state.selection.main, l = state.doc.lineAt(at.from), lead = leadOf(l.text), body = l.text.slice(lead.length), t = l.from + lead.length, h = state.field(hiddenField);
+  // Where the words end, it's the end of the line: the line keeps its dates.
+  const s = at.empty && at.head < l.to && at.head === textEnd(state, l) ? EditorSelection.cursor(l.to) : at;
   if (subMark(state, l) && s.to <= l.to) return enterSub(c);
   // On an empty indented line it steps out a level.
   if (s.empty && !body && columns(lead) > h.pad) { const to = " ".repeat(Math.max(h.pad, columns(lead) - 2)); edit(view, { from: l.from, to: l.to, insert: to }, l.from + to.length); return true; }
@@ -135,9 +138,13 @@ function backspace(c: Controller): boolean {
   }
   // A subline and an item never run together: the caret only goes up. An empty one goes.
   if (!bare && sub !== !!subMark(state, up)) return caretTo(c, up.to);
+  // Its dates go to the end of what it joins.
+  const ue = textEnd(state, up), me = textEnd(state, l);
+  if (ue < up.to) { edit(v, { from: ue, to: l.to, insert: state.sliceDoc(t, me) + joinDates(state.sliceDoc(ue, up.to), state.sliceDoc(me, l.to)) }, ue, "delete.backward"); return true; }
   edit(v, { from: up.to, to: t }, up.to, "delete.backward"); return true;
 }
 function del(c: Controller): boolean {
+  const d = dateAhead(c); if (d) { edit(c.view, { from: d.from, to: d.to }, d.from, "delete.forward"); return true; } // the first of its dates goes
   const v = c.view, { state } = v, s = state.selection.main, l = state.doc.lineAt(s.head); if (!s.empty || s.head !== l.to) return false;
   const down = neighbour(state, l.from, 1); if (!down) return true;
   const sub = !!subMark(state, l), t = textStart(state, down);
@@ -215,10 +222,11 @@ export function step(c: Controller, dir: 1 | -1): boolean {
   const { view } = c, { state } = view, line = state.doc.lineAt(state.selection.main.head), n = numberOn(c, line.number - 1);
   if (n) { const v = String(stepNumber(n.value, n.unit, dir)); if (+v !== n.value) view.dispatch({ changes: { from: n.from, to: n.to, insert: v }, annotations: Transaction.userEvent.of("input.type.compose") }); return true; }
   const l = c.page(state).lines[line.number - 1]; if (dir < 0 || !l || l.type !== "note" || !line.text.trim()) return true;
-  const start = c.doc.kind === "plan" && !l.isBreak ? c.core.state.settings.pomo : 1, words = line.text.replace(/\s*[-–—:]?\s*$/, ""), insert = ` - ${start}`;
-  edit(view, { from: line.from + words.length, to: line.to, insert }, line.from + words.length + insert.length); return true;
+  const start = c.doc.kind === "plan" && !l.isBreak ? c.core.state.settings.pomo : 1, e = textEnd(state, line), words = line.text.slice(0, e - line.from).replace(/\s*[-–—:]?\s*$/, ""), insert = ` - ${start}`;
+  edit(view, { from: line.from + words.length, to: e, insert }, line.from + words.length + insert.length); return true;
 }
-function mark(c: Controller, ch: "?" | "#"): boolean {
+function mark(c: Controller, ch: "?" | "#" | "!"): boolean {
+  if (ch === "!" && dateLines(c)) return true;
   const { state } = c.view, s = state.selection.main, l = state.doc.lineAt(s.from), start = s.from <= textStart(state, l), gap = !start && !/[\s(]$/.test(state.sliceDoc(l.from, s.from)), add = (gap ? " " : "") + ch + (ch === "?" && start ? " " : "");
   c.view.dispatch({ changes: { from: s.from, to: s.to, insert: add }, selection: { anchor: s.from + add.length }, scrollIntoView: true, userEvent: "input.type" }); return true;
 }
@@ -236,6 +244,7 @@ export function runCommand(c: Controller, name: EditorCommand): boolean {
     case "dash": return dash(c);
     case "question": return mark(c, "?");
     case "tag": return mark(c, "#");
+    case "date": return mark(c, "!");
     case "zoomIn": return zoomIn(c);
     case "zoomOut": return zoomOut(c);
     case "fold": return toggleFold(c, c.caretLine());
@@ -255,16 +264,32 @@ function above(c: Controller): boolean {
   if (view.moveToLineBoundary(s, false).head > textStart(state, state.doc.lineAt(first))) return false;
   c.props.onUp(); return true;
 }
+/** Right from where the words end goes past the dates, to the next line. */
+function pastDates(c: Controller): boolean {
+  const { state } = c.view, s = state.selection.main, l = state.doc.lineAt(s.head); if (!s.empty || s.head === l.to || s.head !== textEnd(state, l)) return false;
+  const down = neighbour(state, l.from, 1); return down ? caretTo(c, textStart(state, down)) : true;
+}
+/** Deleting to the end of a line takes its words, not its dates. */
+function cutWords(c: Controller): boolean {
+  const { state } = c.view, s = state.selection.main, l = state.doc.lineAt(s.head), e = textEnd(state, l); if (!s.empty || e === l.to || s.head >= e) return false;
+  edit(c.view, { from: s.head, to: e }, s.head, "delete.forward"); return true;
+}
+/** Down from the last row goes to what came due, when it's there. */
+function below(c: Controller): boolean {
+  const { view } = c, { state } = view, s = state.selection.main, last = shownSpan(state).to, l = state.doc.lineAt(s.head); if (!c.props.onDown || !s.empty || l.to !== state.doc.lineAt(last).to) return false;
+  const a = view.coordsAtPos(s.head), b = view.coordsAtPos(textEnd(state, l)); return !!a && !!b && Math.abs(a.bottom - b.bottom) < 4 && c.props.onDown();
+}
 export function keys(c: Controller): KeyBinding[] {
   const ask = (k: "up" | "down" | "pick" | "close") => c.suggestKey(k);
   return [
-    { key: "ArrowUp", run: () => ask("up") || above(c) }, { key: "ArrowDown", run: () => ask("down") },
+    { key: "ArrowUp", run: () => ask("up") || above(c) }, { key: "ArrowDown", run: () => ask("down") || below(c) },
+    { key: "ArrowRight", run: () => pastDates(c) }, { mac: "Ctrl-f", run: () => pastDates(c) }, { key: "Mod-ArrowRight", mac: "Alt-ArrowRight", run: () => pastDates(c) },
     { key: "Enter", run: () => ask("pick") || enter(c), shift: () => subKey(c) },
     { key: "Escape", run: () => ask("close") },
     { key: "Tab", run: () => ask("pick") || tab(c), shift: () => indent(c, -1), preventDefault: true },
     { key: "Alt-Tab", run: () => indent(c, 1) },
     { key: "Backspace", run: () => backspace(c) }, { key: "Shift-Backspace", run: (v) => backspace(c) || deleteChar(v, false) }, { key: "Delete", run: () => del(c) },
-    { key: "Mod-Backspace", mac: "Alt-Backspace", run: () => edge(c, -1) }, { key: "Mod-Delete", mac: "Alt-Delete", run: () => edge(c, 1) }, { mac: "Mod-Delete", run: () => edge(c, 1) }, { mac: "Ctrl-k", run: () => edge(c, 1) }, { mac: "Ctrl-h", run: () => edge(c, -1) }, { mac: "Ctrl-d", run: () => edge(c, 1) },
+    { key: "Mod-Backspace", mac: "Alt-Backspace", run: () => edge(c, -1) }, { key: "Mod-Delete", mac: "Alt-Delete", run: () => edge(c, 1) }, { mac: "Mod-Delete", run: () => cutWords(c) || edge(c, 1) }, { mac: "Ctrl-k", run: () => cutWords(c) || edge(c, 1) }, { mac: "Ctrl-h", run: () => edge(c, -1) }, { mac: "Ctrl-d", run: () => edge(c, 1) },
     { mac: "Cmd-Backspace", run: (v) => backspace(c) || cutToStart(v) },
     { key: "Home", run: (v) => boundary(v, false, false), shift: (v) => boundary(v, false, true), preventDefault: true },
     { key: "End", run: (v) => boundary(v, true, false), shift: (v) => boundary(v, true, true), preventDefault: true },

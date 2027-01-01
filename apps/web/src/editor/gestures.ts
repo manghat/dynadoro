@@ -6,6 +6,7 @@ import { dial, type Dial } from "./dial";
 import { lift, type Lift } from "./drag";
 import { check, numberOn } from "./commands";
 import type { Controller } from "./controller";
+import { openChip, pressChip } from "./dates";
 import { BOX_RE, leadOf } from "./text";
 import { subEnd } from "@dynadoro/core";
 import { Transaction } from "@codemirror/state";
@@ -49,6 +50,7 @@ export function gestures(c: Controller, page: HTMLElement, onSwipe: (s: Swipe | 
   on(view.contentDOM, "mousedown", (e) => {
     if (e.button || Date.now() - touchedAt < 800) return;
     const target = e.target as Element, mod = e.metaKey || e.ctrlKey;
+    const chip = target.closest<HTMLElement>(".hl-date"); if (chip && !e.shiftKey && !e.altKey && !mod && !view.composing) { e.preventDefault(); e.stopImmediatePropagation(); return pressChip(c, chip, e); }
     if (!e.shiftKey && !e.altKey && pressed(c, target, e.clientX, e.clientY, mod)) { e.preventDefault(); e.stopImmediatePropagation(); return; }
     // The marks keep still until the button comes up, so the words don't shift under a selection.
     c.heldHead = view.hasFocus ? view.state.selection.main.head : -1; c.holdMarks = true;
@@ -127,7 +129,7 @@ export function gestures(c: Controller, page: HTMLElement, onSwipe: (s: Swipe | 
   };
   const ended = (e: TouchEvent) => {
     touchedAt = Date.now(); clearTimeout(hold); const was = mode;
-    if (was === "wait" && target && pressed(c, target, x0, y0, false)) e.preventDefault();
+    if (was === "wait" && target && (target.closest(".hl-date") ? openChip(c, target.closest<HTMLElement>(".hl-date")!) : pressed(c, target, x0, y0, false))) e.preventDefault();
     else if (was === "lift") { e.preventDefault(); l?.drop(); }
     else if (was === "dial") { e.preventDefault(); d?.release(); }
     else if (was === "swipe" && sw) {

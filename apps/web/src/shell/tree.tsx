@@ -5,6 +5,7 @@ import { IconButton } from "@dynadoro/ui/components/button";
 import { cn } from "@dynadoro/ui/lib/utils";
 import { Ellipsis, FoldVertical, Plus, Search } from "lucide-react";
 import { Fragment, useEffect, useRef, type ReactNode } from "react";
+import { AheadRow } from "./ahead-row";
 import { isMac, keyFor, pageKey } from "./keys";
 import { useCore, useShell } from "./shell";
 import { spaced, treeRows } from "./side";
@@ -24,7 +25,7 @@ function Acts({ n }: { n: SideNode }) {
   </span>;
 }
 
-export function SideList({ here, children }: { /** the page on screen */ here: string | null; children: ReactNode }) {
+export function SideList({ here, ahead, children }: { /** the page on screen */ here: string | null; /** Ahead is */ ahead: boolean; children: ReactNode }) {
   const s = useShell(), { side } = s, core = useCore(), u = side.ui.use((x) => x), scroll = useRef<HTMLDivElement>(null), pinBox = useRef<HTMLDivElement>(null);
   const facts = core.side.facts(), pins = core.side.pins(), searching = !!u.q.trim(), recent = u.jumping && !searching ? lately(side) : [], listing = searching || !!recent.length;
   const rows = listing ? [] : treeRows(core, u.only), at = rows.findIndex((r) => r.n.id === u.at), folders = core.state.folders ?? [];
@@ -44,6 +45,7 @@ export function SideList({ here, children }: { /** the page on screen */ here: s
   const up = u.only ? dirOf(u.only).split("/").filter(Boolean).map((_, i, a) => a.slice(0, i + 1).join("/")) : [], crumb = "rounded-xs px-1 py-0.5 hover:text-ink";
   return <>
     <JumpBox />
+    {!listing && <AheadRow on={ahead} />}
     {!listing && <div ref={pinBox} role="group" aria-label="Pinned" className="no-bar mx-2.5 mb-2 max-h-[40%] shrink-0 overflow-y-auto border-b border-line pb-2 data-into:shadow-[0_2px_0_var(--focus-b)]">
       {pins.map((id, i) => { const n = core.side.node(id)!, f = facts(n), tip = tipOf(n, f); return (
         <button key={id} type="button" data-n={id} title={`${n.name} · ${tip}${i < 9 ? `  ${pageKey(i + 1)}` : ""}`} aria-label={`${n.name}, ${tip}`} aria-current={here === id ? "page" : undefined} {...press(true)} onClick={() => { if (Date.now() - dragged.at > 80) s.openPage(id); }} style={pad(0)} className={cn(LINE, "w-full text-left", here === id && "font-semibold text-ink", f.aside && "opacity-50")}>

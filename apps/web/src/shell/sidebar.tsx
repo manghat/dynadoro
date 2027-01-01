@@ -3,6 +3,7 @@ import { IconButton } from "@dynadoro/ui/components/button";
 import { cn } from "@dynadoro/ui/lib/utils";
 import { PanelLeft, Plus, Settings as Gear } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
+import { AheadIcon } from "./ahead-row";
 import { keyFor, pageKey } from "./keys";
 import { useCore, useShell } from "./shell";
 import { later } from "./later";
@@ -33,7 +34,7 @@ export function TagRow({ tag, count, hint, on, big }: { tag: string; count: numb
 
 const List = later(() => import("./tree").then((m) => m.SideList)); if (size() === "desktop") void List.fetch();
 /** The list, once its code is here. Until then its place is kept, and nothing else waits for it. */
-function SideList(props: { here: string | null; children: ReactNode }) {
+function SideList(props: { here: string | null; ahead: boolean; children: ReactNode }) {
   const [, came] = useState(0), C = List.get();
   useEffect(() => {
     if (List.get()) return; let here = true, again = 0;
@@ -51,7 +52,8 @@ export function Sidebar({ rail }: { rail: boolean }) {
     return (
       <nav aria-label="Pages" className="fixed inset-y-0 left-0 z-20 flex w-15 flex-col items-center border-r border-line pt-[calc(var(--safe-t)+11px)] pb-3">
         <IconButton label="Show the sidebar" keys={keyFor("side")} onClick={() => toggleSide(s)}><PanelLeft size={18} strokeWidth={1.7} /></IconButton>
-        <div className="no-bar mt-3 flex min-h-0 flex-1 flex-col items-center gap-1 overflow-y-auto p-1">
+        <IconButton label="Ahead" keys={keyFor("ahead")} aria-current={here.k === "ahead" ? "page" : undefined} onClick={s.openAhead} className="mt-2 aria-[current]:text-focus-ink"><AheadIcon size={19} /></IconButton>
+        <div className="no-bar mt-1 flex min-h-0 flex-1 flex-col items-center gap-1 overflow-y-auto p-1">
           {ids.map((id) => { const n = core.side.node(id); if (!n) return null; const f = facts(n), tip = tipOf(n, f), k = pins.indexOf(id) + 1; return (
             <button key={id} type="button" title={`${n.name} · ${tip}${k && k < 10 ? `  ${pageKey(k)}` : ""}`} aria-label={`${n.name}, ${tip}`} aria-current={page === id ? "page" : undefined} onClick={() => s.openPage(id)} className="grid size-10 shrink-0 place-items-center rounded-md transition-colors hover:bg-panel-hi aria-[current]:bg-panel-hi aria-[current]:ring-1 aria-[current]:ring-inset aria-[current]:ring-line-hi touch:size-11"><Glyph n={n} f={f} size={20} /></button>); })}
           <IconButton label="New page or folder" aria-haspopup="menu" onClick={(e) => s.side.newMenu(e.currentTarget.getBoundingClientRect())} className="mt-1"><Plus size={17} /></IconButton>
@@ -63,7 +65,7 @@ export function Sidebar({ rail }: { rail: boolean }) {
   return (
     <nav aria-label="Pages" className="fixed inset-y-0 left-0 z-20 flex w-66 flex-col border-r border-line bg-panel pt-[var(--safe-t)]">
       <div className="flex h-14 shrink-0 items-center justify-between pr-2.5 pl-5"><Brand /><IconButton label="Hide the sidebar" keys={keyFor("side")} onClick={() => toggleSide(s)}><PanelLeft size={18} strokeWidth={1.7} /></IconButton></div>
-      <SideList here={page}>
+      <SideList here={page} ahead={here.k === "ahead"}>
         {(!!tags.used.length || !!tags.spare.length) && <>
           <div className="mt-3 flex h-7 items-center justify-between pl-2"><h2 className="text-[12px] font-medium text-muted">Tags</h2>{!!tags.spare.length && <button type="button" title="Hide the suggested tags you haven’t used. Settings brings them back" onClick={() => s.set({ tagStarters: false })} className="rounded-xs px-1.5 py-1 text-[11.5px] text-muted hover:text-ink">Hide</button>}</div>
           {[...tags.used, ...tags.spare].map((t) => <TagRow key={t.tag} {...t} on={here.k === "tag" && here.tag === t.tag} />)}

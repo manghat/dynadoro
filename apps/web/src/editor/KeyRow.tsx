@@ -49,6 +49,7 @@ export function KeyRow({ c }: { c: Controller }) {
       <Key c={c} does="subline" label="Subline"><CornerDownRight size={18} /></Key>
       <Key c={c} does="question" label="Question">?</Key>
       <Key c={c} does="tag" label="Tag">#</Key>
+      <Key c={c} does="date" label="Date">!</Key>
       <Key c={c} does="up" label="Move up" repeat><ArrowUp size={18} /></Key>
       <Key c={c} does="down" label="Move down" repeat><ArrowDown size={18} /></Key>
     </div><Key c={c} does={() => c.view.contentDOM.blur()} label="Done writing"><KeyboardOff size={19} /></Key></div>

@@ -1,10 +1,11 @@
 // How a line of the page is drawn: its colours, its indentation, and Markdown marks that hide until the caret is in them.
 // Every character stays in the document; nothing here changes the text.
-import { itemOf, type Kind, type Line, type Token } from "@dynadoro/core";
+import { chipOf, itemOf, type Kind, type Line, type Token } from "@dynadoro/core";
 import type { Range as RangeOf } from "@codemirror/state";
 import { Prec, StateEffect, StateField, Transaction } from "@codemirror/state";
 import { Decoration, EditorView, ViewPlugin, WidgetType, type DecorationSet, type ViewUpdate } from "@codemirror/view";
 import type { Controller } from "./controller";
+import { ChipWidget, isDate } from "./dates";
 import { hiddenAt, hiddenField } from "./hidden";
 import { columns, defaultUnit, leadOf } from "./text";
 
@@ -15,12 +16,16 @@ export const setMoving = StateEffect.define<{ lines: [number, number] | null; cl
 
 const gone = Decoration.replace({});
 const isMark = (cls: string) => /(?:^| )(?:hl-mk|md-mk)(?: |$)/.test(cls), opens = (cls: string) => /(?:^| )(?:md-tok|hl-wiki|hl-mdl)(?: |$)/.test(cls);
+const typing = Decoration.mark({ class: "hl-bang" });
 const lead = Decoration.mark({ class: "lg-lead" }), whole = Decoration.mark({ class: "lg-len" });
 
 /** The colours of one line. `caret`: where the caret is in it, or -1. */
-function lineMarks(at: number, raw: string, tokens: Token[], kind: Kind, line: Line | undefined, caret: number, fenceOpen: boolean, ink: (tag: string) => string | null, out: RangeOf<Decoration>[]) {
+function lineMarks(at: number, raw: string, tokens: Token[], kind: Kind, line: Line | undefined, caret: number, fenceOpen: boolean, ink: (tag: string) => string | null, chip: (raw: string) => ChipWidget, bang: { from: number; to: number } | null, out: RangeOf<Decoration>[]) {
+  if (bang) out.push(typing.range(bang.from, bang.to));
   for (const t of tokens) {
-    if (t.to <= t.from) continue;
+    if (t.to <= t.from || t.cls === "hl-dt") continue;
+    // A date is a chip, except while it's being typed.
+    if (isDate(t)) { if (!bang || at + t.from >= bang.to || at + t.to <= bang.from) out.push(Decoration.replace({ widget: chip(raw.slice(t.from, t.to)) }).range(at + t.from, at + t.to)); continue; }
     let cls = t.cls; const attributes: Record<string, string> = {};
     if (isMark(cls)) {
       if (line?.type === "sub" && !raw.slice(0, t.from).trim()) { out.push(gone.range(at + t.from, at + t.to)); continue; } // a subline's is never drawn
@@ -70,7 +75,7 @@ export function lineColours(ctrl: Controller) {
         if (ind) out.push(lead.range(l.from, l.from + ind.length));
         const tokens = ctrl.core.tokens(l.text, doc.kind, line), num = tokens.find((t) => /hl-num/.test(t.cls)), sep = tokens.find((t) => t.cls === "hl-sep");
         if (num && num.to > num.from) lens.push(whole.range(l.from + (sep && num.from - sep.to < 4 ? sep.from : num.from), l.from + num.to));
-        lineMarks(l.from, l.text, tokens, doc.kind, line, headLine === n ? head - l.from : -1, code && line.at === block, ctrl.ink, out);
+        lineMarks(l.from, l.text, tokens, doc.kind, line, headLine === n ? head - l.from : -1, code && line.at === block, ctrl.ink, (d) => new ChipWidget(chipOf(ctrl.core.dates, doc.id, n, d)), ctrl.bang?.line === n ? ctrl.bang : null, out);
         const hit = hits?.get(n);
         if (hit) for (const [a, b] of hit) if (b > a) out.push(Decoration.mark({ class: ctrl.props.search?.current === n ? "lg-hit cur" : "lg-hit" }).range(l.from + a, l.from + Math.min(b, l.length)));
       }
