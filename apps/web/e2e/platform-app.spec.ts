@@ -70,7 +70,7 @@ test("a running timer: reloads carry on, another device shows it, and only the o
   const other = await browser.newContext(); await ctx.addInitScript(sounds); await other.addInitScript(sounds);
   const settings = async (p: Page) => { await p.goto(`${server.url}/app/#/settings/sync`); };
   const a = await open(ctx, server); await write(a, "Write - 0.2\nbreak - 5"); await settings(a);
-  await a.getByRole("button", { name: "Sign in with Google" }).click(); await expect(a.getByText("someone@example.com")).toBeVisible(); const key = await a.locator("code").innerText();
+  await a.getByRole("button", { name: "Sign in with Google" }).click(); await expect(a.getByText("someone@example.com")).toBeVisible(); const key = await a.locator("code.select-text").innerText();
   const b = await open(other, server); await settings(b); await b.getByRole("button", { name: "Sign in with Google" }).click(); await b.getByRole("textbox", { name: "Recovery key" }).fill(key); await b.getByRole("button", { name: "Unlock" }).click(); await expect(b.getByRole("button", { name: "Show code" })).toBeVisible();
   await a.goto(`${server.url}/app/#/start`); await expect.poll(() => run(a)).toMatch(/^00:\d\d · Write$/);
   await expect.poll(() => run(b), { timeout: 12_000 }).toMatch(/· Write$/);
@@ -125,7 +125,7 @@ test("a timer goes back and forth with the shipped app", async ({ server, ctx, b
 test("a new number on the running line: the timer follows, here and on the other device", async ({ server, ctx, browser }) => {
   test.setTimeout(90_000);
   const a = await open(ctx, server); await write(a, "Write - 20\nEmail - 5"); await a.goto(`${server.url}/app/#/settings/sync`);
-  await a.getByRole("button", { name: "Sign in with Google" }).click(); await expect(a.getByText("someone@example.com")).toBeVisible(); const key = await a.locator("code").innerText();
+  await a.getByRole("button", { name: "Sign in with Google" }).click(); await expect(a.getByText("someone@example.com")).toBeVisible(); const key = await a.locator("code.select-text").innerText();
   const other = await browser.newContext(), b = await open(other, server); await b.goto(`${server.url}/app/#/settings/sync`); await b.getByRole("button", { name: "Sign in with Google" }).click(); await b.getByRole("textbox", { name: "Recovery key" }).fill(key); await b.getByRole("button", { name: "Unlock" }).click(); await expect(b.getByRole("button", { name: "Show code" })).toBeVisible();
   await a.goto(`${server.url}/app/#/start`); await expect.poll(() => run(a)).toMatch(/^(20:00|19:\d\d) · Write$/); await expect.poll(() => run(b), { timeout: 40_000 }).toMatch(/^19:\d\d · Write$/);
   await write(a, "Write - 45\nEmail - 5"); await expect.poll(() => run(a), { timeout: 2500 }).toMatch(/^4[34]:\d\d · Write$/);
