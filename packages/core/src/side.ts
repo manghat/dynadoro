@@ -62,16 +62,16 @@ export function makeSide(c: Base & Parse & Rollup & Plan & Pages & Clock & { doc
     if (i >= 0 && !l.some((y) => c.listDoc(y) === d)) c.S.settings.planFor = [...l.slice(0, i), was[i]!, ...l.slice(i)].map((y) => ({ ...y }));
   }
   /** On the lists, as it is: Today or Someday before it had a page is filled in, anything else goes in at `at`, or the end. */
-  function listPlan(id: string, at = Infinity): boolean {
+  function listPlan(id: string, at = Infinity, kept?: number): boolean {
     const d = docById(id); if (d?.kind !== "plan") return false;
-    const l = c.planLists().map((x) => ({ ...x })), i = l.findIndex((x) => c.listDoc(x) === d), it = { name: c.docName(d), id };
+    const l = c.planLists().map((x) => ({ ...x })), i = l.findIndex((x) => c.listDoc(x) === d), it: PlanList = { name: c.docName(d), id, ...(kept ? { kept } : {}) };
     if (i < 0) l.splice(Math.min(at, l.length), 0, it); else l[i] = it;
     c.S.settings.planFor = l; return true;
   }
   function keepPlan(id: string, on: boolean): boolean {
     const d = docById(id); if (d?.kind !== "plan") return false;
-    const rest = c.planLists().filter((x) => c.listDoc(x) !== d).map((x) => ({ ...x })); if (on) d.updated = c.now();
-    c.S.settings.planFor = on ? [...rest, { name: c.docName(d), id }] : rest; return true;
+    const rest = c.planLists().filter((x) => c.listDoc(x) !== d).map((x) => ({ ...x }));
+    c.S.settings.planFor = on ? [...rest, { name: c.docName(d), id, kept: c.now() }] : rest; return true;
   }
   const asides = (): string[] => (Array.isArray(c.S.settings.aside) ? (c.S.settings.aside as string[]).filter((p) => typeof p === "string" && folderAt(p)) : []);
   const isAside = (dir: string, inside = "") => asides().some((p) => under(dir, p) && (!inside || !under(inside, p)));

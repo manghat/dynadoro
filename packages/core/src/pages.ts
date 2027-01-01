@@ -189,7 +189,7 @@ export function makePages(c: Base & Parse & Rollup & Outline & Clock & Links) {
     const made = !plan;
     if (!plan) { plan = blankDoc(c, 'plan', x.name, ''); c.S.docs.push(plan); }
     const to = plan;
-    if (made || x.id !== to.id) c.S.settings.planFor = planLists().map((y, j) => (j === i ? { name: docName(to), id: to.id } : { ...y }));
+    if (made || x.id !== to.id) c.S.settings.planFor = planLists().map((y, j) => (j === i ? { ...y, name: docName(to), id: to.id } : { ...y }));
     let rows: string[];
     if (!step) rows = takeLines(doc, l);
     else if (now) rows = takeLines(now.plan, now.line); // already planned elsewhere: the line moves, size and all
@@ -204,7 +204,7 @@ export function makePages(c: Base & Parse & Rollup & Outline & Clock & Links) {
   const isSomeday = (d: Doc) => norm(docName(d)) === 'someday';
   // Open: any unchecked line with nothing under it, timed or not (a packing list), that isn't a break or under a checked one.
   const planOpen = (d: Doc) => { const L = parseLines(d.text, 'plan'), shut = (l: PLine): boolean => !!l.done || (l.parent >= 0 && shut(L[l.parent]!)); return L.some((l) => /^(task|group|note)$/.test(l.type) && !l.kids && !l.isBreak && !shut(l)); };
-  const rests = (d: Doc) => !isSomeday(d) && c.now() - (d.updated || d.created || c.now()) >= 7 * 864e5 && !planOpen(d) && !(isActive(c.run) && c.run.docId === d.id);
+  const rests = (d: Doc) => !isSomeday(d) && c.now() - Math.max(d.updated || d.created || c.now(), planLists().find((x) => x.kept && listDoc(x) === d)?.kept ?? 0) >= 7 * 864e5 && !planOpen(d) && !(isActive(c.run) && c.run.docId === d.id);
   /** What "Plan for" offers for a line: the lists, and (list -1) taking a step off the one it's on. */
   function lists(docId: string, line: number): { list: number; name: string; on: boolean }[] {
     const doc = docById(docId), L = doc && parseLines(doc.text, doc.kind), l = L && L[itemOf(L, line)];

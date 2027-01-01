@@ -92,6 +92,12 @@ test("which plans are at the top, what rests, keeping and putting away: the same
   }
   expect(seen.top).toBeGreaterThan(50); expect(seen.rest).toBeGreaterThan(50);
 }, 60_000);
+test("a plan kept at the top is there on your other device too, which only has the lists", () => {
+  const today = () => ({ id: "t", kind: "plan", name: "Today", text: "", progress: {}, dir: "", updated: NOW }), trip = () => ({ id: "p", kind: "plan", name: "Trip", text: "\u2713 x - 5", progress: {}, dir: "", updated: NOW - 30 * 864e5 });
+  const a = open({ docs: [today(), trip()], settings: { planFor: [{ name: "Today" }, { name: "Trip", id: "p" }], planForDates: true } }); expect(a.side.plans().top.map((d) => d.id)).toEqual(["t"]);
+  a.dispatch({ do: "keepPlan", docId: "p", on: true }); const planFor = copy(a.state.settings.planFor);
+  const b = open({ docs: [today(), trip()], settings: { planFor, planForDates: true } }); expect(b.side.plans().top.map((d) => d.id)).toEqual(["t", "p"]);
+});
 test("a plan that rests isn't offered by Plan for; deleting one from its own page takes it off the lists, and undo puts it back", () => {
   const plan = (id: string, name: string, text: string, days: number) => ({ id, kind: "plan", name, text, progress: {}, dir: "", updated: NOW - days * 864e5 });
   const c = open({ docs: [plan("t", "Today", "", 0), plan("p", "Trip", "x - 5", 0), plan("q", "Party", "", 9), { id: "a", kind: "project", name: "a", text: "x - 2", progress: {}, dir: "" }], settings: { planFor: [{ name: "Today" }, { name: "Trip", id: "p" }, { name: "Party", id: "q" }], planForDates: true } });

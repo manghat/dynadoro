@@ -19,7 +19,7 @@ export function LineItems({ docId, line, text, at }: { docId: string; line: numb
     {step && !l.done && <MenuItem name="Start" keys={keyFor("start")} onPick={op("start")} />}
     {(step || l.type === "group" || l.type === "note") && <MenuItem name={l.done ? "Uncheck" : "Check off"} keys={pretty("mod+shift+Enter")} onPick={op("check")} />}
     <MenuLine />
-    {core.lists(docId, line).length > 0 && <MenuItem name={doc.kind === "plan" ? "Move to…" : "Plan for…"} keys={keyFor("planFor")} onPick={later(() => s.ui.set({ planFor: { docId, line, at } }))} />}
+    {core.lists(docId, line).length > 0 && <MenuItem name={doc.kind === "plan" ? "Move to…" : "Plan for…"} keys={keyFor("planFor")} onPick={later(() => s.ui.set({ planFor: { docId, line, at, text: doc.text } }))} />}
     {!l.done && dated() && <MenuItem name="Pick a date…" keys="!" onPick={later(() => s.dates.pick(docId, line, at))} />}
     <MenuLine />
     <MenuItem name="Open as a page" keys={isMac ? "⌘." : "Ctrl+."} onPick={op("open")} />

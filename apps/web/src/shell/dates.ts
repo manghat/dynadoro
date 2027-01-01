@@ -38,7 +38,7 @@ export function createDates({ core, dispatch, say, openPage, busy, focusPage, ag
       check: (docId, line) => { dispatch({ do: "check", docId, lines: [line] }); },
       plans: () => core.state.settings.planFor.flatMap((x, i) => { const d = core.listDoc(x); return !i || (d && core.side.rests(d)) ? [] : [{ i, name: d ? pageName(d) : x.name, mins: d ? core.side.facts()(core.side.node(d.id)!).mins : 0 }]; }),
       onPlan: () => { const on = core.planned(); return (x) => (on.get(`${x.doc.id}\u0000${x.key}`)?.i ?? 0) > 0; },
-      toPlan: (docId, line, i) => { const at = () => { const x = core.state.settings.planFor[i], d = x && core.listDoc(x); return d?.text ?? ""; }, was = at(); dispatch({ do: "planFor", docId, line, list: i }); return at() !== was; },
+      toPlan: (docId, line, i) => { const x = core.state.settings.planFor[i], on = x && core.listDoc(x), from = core.doc(docId), l = from && core.lines(from)[line]; if (on && from && (on.id === docId || (l && [...core.planned()].find(([k]) => k.startsWith(from.id) && k.slice(from.id.length + 1) === l.key)?.[1].plan === on))) return true; const at = () => { const x = core.state.settings.planFor[i], d = x && core.listDoc(x); return d?.text ?? ""; }, was = at(); dispatch({ do: "planFor", docId, line, list: i }); return at() !== was; },
       openPlan: (i) => { const x = core.state.settings.planFor[i], d = x && core.listDoc(x); if (d) openPage(d.id); else say("Nothing on it yet. Drop a step here to start it."); },
       up: focusPage, laid: again,
     });

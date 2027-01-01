@@ -15,7 +15,7 @@ export function command(s: Shell, id: KeyId): void {
     case "end": if (run) s.end(); return;
     case "show": if (!s.goToAsk()) s.goToRun(); return;
     case "mini": return void toggleMini(s);
-    case "planFor": { const d = s.page(), line = s.ledger.current?.caretLine(); if (!d || line == null) return s.say("Put the caret on a step to plan it"); if (!core.lists(d.id, line).length) return s.say("Only a step that isn’t done can be planned"); ui.set({ planFor: { docId: d.id, line, at: new DOMRect(innerWidth / 2, innerHeight / 3, 0, 0) } }); return; }
+    case "planFor": { const d = s.page(), line = s.ledger.current?.caretLine(); if (!d || line == null) return s.say("Put the caret on a step to plan it"); if (!core.lists(d.id, line).length) return s.say("Only a step that isn’t done can be planned"); ui.set({ planFor: { docId: d.id, line, text: d.text, at: new DOMRect(innerWidth / 2, innerHeight / 3, 0, 0) } }); return; }
     case "newPlan": return ui.set({ newPlan: true });
     case "newProject": return s.newPage("project");
     case "palette": return ui.set({ palette: !u.palette, sheet: null });

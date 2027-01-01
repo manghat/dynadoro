@@ -21,7 +21,7 @@ test.beforeEach(async ({ page }) => {
   await page.evaluate(async (text) => {
     const t = (window as unknown as W).DynadoroTest, { core } = t, home = core.state.current, add = (kind: string, name: string, text: string) => core.dispatch({ do: "newDoc", kind, name, text }).docId!;
     add("project", "Launch", text); const trip = add("plan", "Trip", "Pack - 20"), old = add("plan", "Party", "\u2713 Cake - 20"); add("plan", "Loose", "Call - 5");
-    core.dispatch({ do: "keepPlan", docId: trip, on: true }); core.dispatch({ do: "keepPlan", docId: old, on: true });
+    core.dispatch({ do: "keepPlan", docId: trip, on: true }); core.dispatch({ do: "listPlan", docId: old });
     core.replace((s) => { s.docs.find((d) => d.id === old)!.updated = Date.now() - 8 * 864e5; });
     core.dispatch({ do: "select", docId: home }); await t.flush();
   }, LAUNCH);
@@ -110,6 +110,11 @@ test.describe("with a mouse and a keyboard", () => {
   test("an edit from elsewhere while the menu is open: it doesn't act on another line", async ({ page }) => {
     await bullet(page, 1); await page.evaluate(() => { const { core } = (window as unknown as W).DynadoroTest, d = core.state.docs.find((d) => d.name === "Launch")!; core.dispatch({ do: "text", docId: d.id, text: `First - 1\n${d.text}` }); });
     await expect(page.getByRole("menuitem", { name: "Delete" })).toHaveCount(0); await pick(page, /^The page changed/); expect(await text(page, "Launch")).toBe(`First - 1\n${LAUNCH}`);
+  });
+  test("the same while the lists are open", async ({ page }) => {
+    await bullet(page, 3); await pick(page, /^Plan for/); const menu = page.getByRole("menu", { name: "Plan for" }); await expect(menu).toBeVisible(); const was = await text(page, "Trip");
+    await page.evaluate(() => { const { core } = (window as unknown as W).DynadoroTest, d = core.state.docs.find((d) => d.name === "Launch")!; core.dispatch({ do: "text", docId: d.id, text: `First - 1\n${d.text}` }); });
+    await menu.getByRole("menuitem", { name: /^Trip/ }).click(); await expect(page.getByText("The page changed. Choose the line again.")).toBeVisible(); expect(await text(page, "Trip")).toBe(was);
   });
   test("a running line isn't deleted, nor what it's in", async ({ page }) => {
     await bullet(page, 1); await pick(page, /^Start/); await expect.poll(() => page.evaluate(() => (window as unknown as { DynadoroTest: { core: { run(): { title: string } | null } } }).DynadoroTest.core.run()?.title)).toBe("Pricing");

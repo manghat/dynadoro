@@ -18,7 +18,8 @@ export interface Doc {
   file: string | null; meta: string[];
 }
 export interface StarterTag { name: string; hint: string; color: string }
-export interface PlanList { name: string; id?: string }
+/** `kept`: when it was last chosen to stay at the top. */
+export interface PlanList { name: string; id?: string; kept?: number }
 export interface Settings {
   pomo: number; short: number; long: number; longEvery: number; autoBreak: boolean;
   sound: "bowl" | "kalimba" | "glass" | "tide" | "off"; ambience: "off" | "brown" | "rain" | "waves"; volume: number; warn: boolean;
@@ -116,7 +117,7 @@ export type Command =
   | { do: "renameFolder"; path: string; name: string }
   | { do: "removeRows"; rows: string[]; /** the page to go to if yours goes too */ next?: string }
   | { do: "sideUndo" }
-  | { do: "listPlan"; docId: string; at?: number } // on the lists without touching it: a new plan, or one put back where it was
+  | { do: "listPlan"; docId: string; at?: number; kept?: number } // on the lists without touching it: a new plan, or one put back where it was
   | { do: "keepPlan"; docId: string; on: boolean } // a plan at the top of the sidebar, or among the others
   | { do: "pins"; docs: string[] } | { do: "aside"; path: string; on: boolean }
   | { do: "shut"; paths: string[]; on: boolean } // fold folders, on this device only

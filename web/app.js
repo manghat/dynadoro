@@ -2364,7 +2364,7 @@ Marketing and planning - 3
     }
     const made = !plan;
     if (made) { plan = blankDoc('plan', x.name, ''); S.docs.push(plan); }
-    if (made || x.id !== plan.id) S.settings.planFor = planLists().map((y, j) => (j === i ? { name: docName(plan), id: plan.id } : { ...y }));
+    if (made || x.id !== plan.id) S.settings.planFor = planLists().map((y, j) => (j === i ? { ...y, name: docName(plan), id: plan.id } : { ...y }));
     let rows;
     if (!step) rows = takeLines(doc, l);
     else if (now) rows = takeLines(now.plan, now.line); // already planned elsewhere: the line moves, size and all
@@ -2428,7 +2428,7 @@ Marketing and planning - 3
     closeForMenu();
     const doc = docById(docId), l = doc && parseLines(doc.text, doc.kind)[f];
     if (!l || l.done || (l.type !== 'task' && !(doc.kind === 'plan' && l.type === 'group'))) return shake();
-    const now = doc.kind === 'project' ? plannedSteps().get(stepId(doc, l.key)) : null;
+    const now = doc.kind === 'project' ? plannedSteps().get(stepId(doc, l.key)) : null, text = doc.text;
     const items = planLists().map((x, i) => ({ i, name: listName(x), on: !!now && now.i === i, here: listDoc(x) === doc })).filter((x) => { const d = listDoc(planLists()[x.i]); return !x.here && !(x.i && d && planRests(d)); });
     if (now) items.push({ i: -1, name: `Take off ${docName(now.plan)}` });
     items.push({ i: -2, name: 'Another day…' });
@@ -2439,7 +2439,8 @@ Marketing and planning - 3
     const a = anchor ? anchor.getBoundingClientRect() : { left: innerWidth / 2, right: innerWidth / 2 + 100, top: innerHeight / 3, bottom: innerHeight / 3 };
     el.style.left = `${Math.max(8, Math.min(innerWidth - el.offsetWidth - 8, a.right - el.offsetWidth))}px`;
     el.style.top = `${a.bottom + 6 + el.offsetHeight > innerHeight ? Math.max(8, a.top - el.offsetHeight - 6) : a.bottom + 6}px`;
-    const pick = (i) => { closeForMenu(true); if (i !== -2) return planFor(docId, f, i); DE.index(); const x = DE.at(docId, f); if (x) DUI.open([x.id], { anchor: a }); };
+    // An edit from another device moved the lines while this was open: it mustn't act on whichever is there now.
+    const pick = (i) => { closeForMenu(true); if ((docById(docId) || {}).text !== text) return sayNote('The page changed. Choose the line again.'); if (i !== -2) return planFor(docId, f, i); DE.index(); const x = DE.at(docId, f); if (x) DUI.open([x.id], { anchor: a }); };
     el.addEventListener('click', (e) => { e.stopPropagation(); const b = e.target.closest('[data-list]'); if (b) pick(+b.dataset.list); });
     el.addEventListener('keydown', (e) => {
       const bs = [...el.querySelectorAll('button')], at = bs.indexOf(document.activeElement);
@@ -5485,7 +5486,8 @@ Marketing and planning - 3
     // The plans that aren't a day, for the row above Ahead. Steps drop onto them.
     plans: () => planLists().map((x, i) => { const d = listDoc(x); return { i, name: listName(x), mins: d ? planSnapshot(d, null).reduce((a, s) => a + s.mins, 0) : 0, rests: !!d && planRests(d) }; }).filter((x) => x.i && !x.rests),
     onPlan: () => { const on = new Set(); plannedSteps().forEach((p, id) => { if (p.i) on.add(id); }); return (x) => on.has(stepId(x.doc, x.key)); },
-    toPlan(id, line, i) { const d = listDoc(planLists()[i]), was = d ? d.text : ''; planFor(id, line, i); const now = listDoc(planLists()[i]); return !!now && now.text !== was; },
+    // True when the line is on that plan after this, also when it was already.
+    toPlan(id, line, i) { const d = listDoc(planLists()[i]), from = docById(id), l = from && parseLines(from.text, from.kind)[line], on = l && from.kind === 'project' && plannedSteps().get(stepId(from, l.key)); if (d && (d === from || (on && on.plan === d))) return true; const was = d ? d.text : ''; planFor(id, line, i); const now = listDoc(planLists()[i]); return !!now && now.text !== was; },
     openPlan(i) { const x = planLists()[i], d = x && listDoc(x); if (d) { openPage(d); focusEditor(d); } else sayNote('Nothing on it yet. Drop a step here to start it.'); },
     up: () => (IS_POP ? popEd : homeEd).focusEnd(), laid: () => editors.forEach((e) => e.layout()),
   });
@@ -6018,21 +6020,22 @@ Marketing and planning - 3
   const isSomeday = (d) => norm(docName(d)) === 'someday';
   // Open: any unchecked line with nothing under it, timed or not (a packing list), that isn't a break or under a checked one.
   const planOpen = (d) => { const L = parseLines(d.text, 'plan'), shut = (l) => l.done || (l.parent >= 0 && shut(L[l.parent])); return L.some((l) => /^(task|group|note)$/.test(l.type) && !l.kids && !l.isBreak && !shut(l)); };
-  const planRests = (d) => !isSomeday(d) && quietDays(d) >= PLAN_RESTS && !planOpen(d) && !(isActive(S.run) && S.run.docId === d.id);
+  // `kept` on its entry: when you last chose Keep at the top. It's with the lists so your other devices agree.
+  const keptDays = (d) => { const x = planLists().find((y) => y.kept && listDoc(y) === d); return x ? Math.floor((Date.now() - x.kept) / 864e5) : Infinity; };
+  const planRests = (d) => !isSomeday(d) && Math.min(quietDays(d), keptDays(d)) >= PLAN_RESTS && !planOpen(d) && !(isActive(S.run) && S.run.docId === d.id);
   function planShelf() {
     const top = new Set(); planLists().forEach((x, i) => { const d = listDoc(x); if (d && (!i || !planRests(d))) top.add(d); });
     return { top: [...top], rest: S.docs.filter((d) => d.kind === 'plan' && !top.has(d)) };
   }
   // Today or Someday before it has a page: a click on its row makes it.
   function makeListed(i) { const x = planLists()[i]; if (!x) return; newDoc('plan', '', x.name); const d = curDoc(); S.settings.planFor = planLists().map((y, j) => (j === i ? { name: docName(d), id: d.id } : { ...y })); commit(); focusEditor(d); }
-  // Kept at the top: on the lists, and as if just touched. Put away: off them. The page itself is never changed.
+  // Kept at the top: on the lists, for a week at least. Put away: off them. The page itself is never changed.
   // Back on the lists at its old place. Whatever else has changed there since stays.
   function relist(d, x, i) { const l = planLists(); if (!l.some((y) => listDoc(y) === d)) S.settings.planFor = [...l.slice(0, i), x, ...l.slice(i)].map((y) => ({ ...y })); }
   function keepPlan(d, on) {
     const i = planLists().findIndex((x) => listDoc(x) === d), was = planLists()[i];
     const rest = planLists().filter((x) => listDoc(x) !== d).map((x) => ({ ...x }));
-    if (on) d.updated = Date.now();
-    S.settings.planFor = on ? [...rest, { name: docName(d), id: d.id }] : rest; commit();
+    S.settings.planFor = on ? [...rest, { name: docName(d), id: d.id, kept: Date.now() }] : rest; commit();
     if (!on) sayNote(`${docName(d)} is under Other plans now`, 'Undo', () => { const p = docById(d.id); if (p && was) { relist(p, was, i); commit(); } });
   }
   // The pages you pinned. A plan has its own place, so it isn't among them, but a pin from before is kept in the settings.
@@ -6061,10 +6064,10 @@ Marketing and planning - 3
     u.moved.slice().reverse().forEach(([from, to]) => { if (folderAt(to)) moveFolder(to, from); });
     const kept = new Set(a.ids), back = b.docs.filter((d) => !kept.has(d.id) && !docById(d.id));
     back.forEach((d) => { d.file = null; S.docs.push(d); }); // its file is in the Trash: it's written again
-    b.lists.forEach((x, i) => { const d = back.find((p) => p.kind === 'plan' && (x.id ? x.id === p.id : norm(x.name) === norm(docName(p)))); if (d) relist(d, x, i); });
     S.docs.forEach((d) => { if (b.dirs.has(d.id) && b.dirs.get(d.id) !== a.dirs.get(d.id)) d.dir = b.dirs.get(d.id); });
     const at = new Map(b.ids.map((id, i) => [id, i])), place = (d) => (at.has(d.id) ? at.get(d.id) : 1e9);
     S.docs = S.docs.map((d, i) => [d, i]).sort((x, y) => place(x[0]) - place(y[0]) || x[1] - y[1]).map((x) => x[0]);
+    b.lists.forEach((x, i) => { const d = back.find((p) => p.kind === 'plan' && (x.id ? x.id === p.id : norm(x.name) === norm(docName(p)))); if (d) relist(d, x, i); });
     const was = new Set(a.folders); // folders that came since, here or from another device, stay
     if (S.folders || b.folders.length) S.folders = [...new Set([...b.folders, ...(S.folders || []).filter((x) => !was.has(x))])];
     if (back.some((d) => d.id === b.current)) S.current = b.current;

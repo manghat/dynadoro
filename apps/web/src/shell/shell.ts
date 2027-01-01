@@ -20,7 +20,7 @@ interface Around {
   /** Find on this page: the words, and which match is the current one. */
   find: { q: string; i: number } | null;
   /** A line being planned for a list, and where its menu hangs. */
-  planFor: { docId: string; line: number; at: DOMRect } | null;
+  planFor: { docId: string; line: number; at: DOMRect; /** the page's words when it opened */ text: string } | null;
   /** A menu of the sidebar. */
   side: SideMenuAt | null;
   /** Waiting to put pages in a folder until you've said your other Macs are up to date. */
