@@ -39,9 +39,11 @@ Also passing: 19 billing tests, 78 sync tests, 107 in `packages/sync`, type chec
 ## Decided by the owner
 **Tax goes on top of the price, everywhere** (1 Jan 2027), which is what the app says: "plus any tax". Polar's default does that only in the US, Canada and India, so each price is set to `tax_behavior: exclusive`. Checked in the sandbox with checkouts that weren't paid: $24 comes to $28.56 in Germany, $28.80 in the UK, $28.32 in India and $26.13 in New York. The purchases above were made before this, with tax inside the price.
 
+**A year is $30,** two months free against $3 a month (2 Jan 2027). It was $24 in every test above. The amount is set in Polar, on the product; the words come from `PRICES` in `server/billing.mjs` and, before sign-in on the Mac, `web/app.js`. Change them together.
+
 ## The live account
 - **Approved by Polar** on 1 Jan 2027 (status `active`).
-- **Products:** yearly $24 `cd37d48e-ba73-42dd-84b6-1e040abcfff5`, monthly $3 `df3a2c34-26f6-45ce-94b0-872c80be532d`. Tax on top, no trial.
+- **Products:** yearly $30 `cd37d48e-ba73-42dd-84b6-1e040abcfff5`, monthly $3 `df3a2c34-26f6-45ce-94b0-872c80be532d`. Tax on top, no trial.
 - **Token** in `~/.config/dynadoro-polar/live-token`, outside the repo, readable by the owner only, with the same five scopes. Made again on 1 Jan, as the first one ran out after 90 days. A token can't be extended: to replace one, make a new one, deploy it, then delete the old.
 - **Webhook** to `https://www.dynadoro.app/api/billing/hook`: `customer.state_changed`, Raw, 2026-10.
 

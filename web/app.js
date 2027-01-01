@@ -7960,7 +7960,7 @@ Marketing and planning - 3
     const row = (title, sub, right = '') => `<div class="set-row"><span class="set-txt set-grow"><span>${title}</span>${sub ? `<span class="set-sub">${sub}</span>` : ''}</span>${right ? `<span class="set-btns">${right}</span>` : ''}</div>`;
     const state = over ? 'Signed in.' : st.error ? (st.error === 'offline' ? 'Offline. Changes send when you’re back.' : esc(st.error)) : st.at ? `Synced ${syncedAgo(st.at)}.` : 'Ready.';
     let h;
-    if (!a) h = row('Sync across your devices', `Optional. Your pages are encrypted before they leave this device. ${DynaSync.trialWords(syncPrices || (isNative && Sync.server() === HOSTED ? { year: '$24', month: '$3', trial: 14 } : null))}`, btn('in', 'Sign in with Google', 'primary'));
+    if (!a) h = row('Sync across your devices', `Optional. Your pages are encrypted before they leave this device. ${DynaSync.trialWords(syncPrices || (isNative && Sync.server() === HOSTED ? { year: '$30', month: '$3', trial: 14 } : null))}`, btn('in', 'Sign in with Google', 'primary'));
     else if (!a.key) h = row('Enter your recovery key', `Signed in as ${esc(a.email)}. The key is shown in Settings on your other device.`, btn('out', 'Sign out'))
       + `<div class="set-row"><input type="text" id="syncKey" class="set-grow" spellcheck="false" autocomplete="off" aria-label="Recovery key" placeholder="XXXX-XXXX-…">${btn('unlock', 'Unlock', 'primary')}</div>`;
     else {
