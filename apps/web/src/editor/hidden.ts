@@ -11,13 +11,14 @@ export const external = Annotation.define<boolean>();
 export const structural = Annotation.define<boolean>();
 
 export interface Range { from: number; to: number }
-/** `ranges` cover whole lines, in order and never adjacent. `pad`: the indentation a zoomed branch's lines keep. */
-export interface Hidden { ranges: Range[]; pad: number; deco: DecorationSet; atomic: RangeSet<Decoration> }
+/** `ranges` cover whole lines, in order and never adjacent. `pad`: the indentation a zoomed branch's lines keep.
+ *  `end`: where the zoomed branch ends (or the page). Past it, hidden lines aren't folded under anything here. */
+export interface Hidden { ranges: Range[]; pad: number; end: number; deco: DecorationSet; atomic: RangeSet<Decoration> }
 
 const cover = Decoration.replace({ block: true }), gone = Decoration.line({ class: "lg-gone" }), solid = Decoration.mark({});
-function build(doc: Text, ranges: Range[], pad: number): Hidden {
+function build(doc: Text, ranges: Range[], pad: number, end: number): Hidden {
   return {
-    ranges, pad,
+    ranges, pad, end,
     // An empty line has nothing to cover, so it's collapsed by its class instead.
     deco: Decoration.set(ranges.map((r) => (r.from === r.to ? gone.range(r.from) : cover.range(r.from, r.to)))),
     atomic: RangeSet.of(ranges.filter((r) => r.from > 0 || r.to < doc.length).map((r) => solid.range(Math.max(0, r.from - 1), Math.min(doc.length, r.to + 1)))),
@@ -32,19 +33,21 @@ export function hiddenRanges(doc: Text, hidden: boolean[]): Range[] {
   }
   return out;
 }
-export const setHidden = StateEffect.define<{ hidden: boolean[]; pad: number }>();
+export const setHidden = StateEffect.define<{ hidden: boolean[]; pad: number; /** The branch's last line; without it, the page's. */ last?: number }>();
 export const hiddenField = StateField.define<Hidden>({
-  create: (s) => build(s.doc, [], 0),
+  create: (s) => build(s.doc, [], 0, s.doc.length),
   update(v, tr) {
-    for (const e of tr.effects) if (e.is(setHidden)) return build(tr.newDoc, hiddenRanges(tr.newDoc, e.value.hidden), e.value.pad);
-    if (!tr.docChanged || !v.ranges.length) return v;
+    for (const e of tr.effects) if (e.is(setHidden)) return build(tr.newDoc, hiddenRanges(tr.newDoc, e.value.hidden), e.value.pad, tr.newDoc.line(Math.max(1, Math.min(tr.newDoc.lines, (e.value.last ?? tr.newDoc.lines - 1) + 1))).to);
+    if (!tr.docChanged) return v;
+    const end = tr.changes.mapPos(v.end, 1); if (!v.ranges.length) return { ...v, end };
     const doc = tr.newDoc, ranges: Range[] = [];
-    for (const r of v.ranges) {
+    // What's hidden in the branch and what's hidden after it are two things: a line written between them shows.
+    for (const r of v.ranges.flatMap((r) => (r.from <= v.end && v.end < r.to ? [{ from: r.from, to: v.end }, { from: v.end + 1, to: r.to }] : [r]))) {
       if (tr.changes.touchesRange(r.from, r.to) === "cover" && r.to > r.from) continue;
       const a = doc.lineAt(tr.changes.mapPos(r.from, 1)).from, b = doc.lineAt(Math.max(a, tr.changes.mapPos(r.to, -1))).to, last = ranges[ranges.length - 1];
       if (last && a <= last.to + 1) last.to = Math.max(last.to, b); else ranges.push({ from: a, to: b });
     }
-    return build(doc, ranges, v.pad);
+    return build(doc, ranges, v.pad, end);
   },
   provide: (f) => [EditorView.decorations.from(f, (v) => v.deco), EditorView.atomicRanges.of((view) => view.state.field(f).atomic)],
 });
@@ -97,9 +100,9 @@ const guardEdits = EditorState.transactionFilter.of((tr) => {
       if (end > last.to) changes.push({ from: last.to, to: end, insert: "" });
       return;
     } else if (a === b && insert[0] === "\n") {
-      // A new line after a folded one goes after what's folded under it.
-      const r = h.ranges.find((x) => x.from === a + 1);
-      if (r) { a = b = r.to; caret = a + insert.length; touched = true; }
+      // A new line after a folded one goes after what's folded under it, but never out of the zoomed branch.
+      const r = h.ranges.find((x) => x.from === a + 1), to = r ? Math.min(r.to, h.end) : a;
+      if (to > a) { a = b = to; caret = a + insert.length; touched = true; }
     }
     if (a !== from || b !== to) touched = true;
     changes.push({ from: a, to: b, insert });

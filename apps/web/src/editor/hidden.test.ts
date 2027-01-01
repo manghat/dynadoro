@@ -21,3 +21,13 @@ it("no edit brings a hidden line into view, or loses one", () => {
   }
   expect(bad, first).toBe(0);
 });
+it("a new line on a zoomed branch's last line stays in the branch, folded or not", () => {
+  const enter = (lines: string[], hidden: number[], on: number, last: number) => {
+    let s = EditorState.create({ doc: lines.join("\n"), extensions: hiding(() => false) }); const at = s.doc.line(on + 1).to;
+    s = s.update({ effects: setHidden.of({ hidden: lines.map((_, i) => hidden.includes(i)), pad: 2, last }) }).state;
+    s = s.update({ changes: { from: at, insert: "\n  " }, selection: { anchor: at + 3 } }).state; expect(s.field(hiddenField).ranges.some((r) => s.selection.main.head >= r.from && s.selection.main.head <= r.to)).toBe(false); return `${s.sliceDoc(0, s.selection.main.head)}|${s.sliceDoc(s.selection.main.head)}`;
+  };
+  expect(enter(["A", "  a", "B", "C"], [0, 2, 3], 1, 1)).toBe("A\n  a\n  |\nB\nC");
+  expect(enter(["A", "  a", "    b", "B", "C"], [0, 2, 3, 4], 1, 2)).toBe("A\n  a\n    b\n  |\nB\nC");
+  expect(enter(["A", "  a", "    b", "  c", "B"], [0, 2, 4], 1, 3)).toBe("A\n  a\n    b\n  |\n  c\nB");
+});
