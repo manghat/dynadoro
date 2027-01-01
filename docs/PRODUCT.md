@@ -340,7 +340,7 @@ Owner: "View only version of the link. Zoomed in view only: if I have opened a p
 - Each link ends by itself: ending the view-only one leaves the editable one, and the other way round. A line that's deleted takes its link with it, and the app says so.
 - The page's Share menu lists the lines shared by themselves, so none is forgotten.
 
-## Editing one line together (built, Jan 2027)
+## Editing one line together (built on a branch Jan 2027, not released)
 Owner, on hearing that Edit together covered whole pages only: "No we need the real deal." A menu item that shares the whole page from inside a bullet was turned down. How it works: docs/SYNC.md, "Editing one line together".
 
 - **Edit together is about what's open**, like the rest of Share. With a line open, the link gives that line and what's under it, and nothing else of the page.

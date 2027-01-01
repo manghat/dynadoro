@@ -50,7 +50,7 @@ test("a line edited together: both write, each caret stays, and the rest of the 
     await expect.poll(() => textOf(p, "MVP"), slow).toBe(want); await expect.poll(() => textOf(page, "MVP"), slow).toBe(PAGE.replace(/MVP[^]*list - 1/, want));
     expect(await everything(p)).not.toMatch(REST);
     // The page lists it; ending it leaves both with what they have.
-    await menu(page); await pick(page, "Stop sharing"); await expect(page.getByText("No longer shared.")).toBeVisible(); await expect(p.getByText("That live link has ended. Your copy of the page stays.")).toBeVisible(slow);
+    await menu(page); await pick(page, isPhone(page) ? "Stop sharing The live link" : "Stop sharing"); await expect(page.getByText("No longer shared.")).toBeVisible(); await expect(p.getByText("That live link has ended. Your copy of the page stays.")).toBeVisible(slow);
     expect(await textOf(p, "MVP")).toBe(want); expect(await textOf(page, "MVP")).toContain("Their step");
   } finally { await c.close(); await page.goto("about:blank"); await server.close(); }
 });

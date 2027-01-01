@@ -104,7 +104,7 @@ A view-only page isn't one of the viewer's pages. It's read into memory and show
 It shows only what's true for someone else. Pomodoros logged aren't shared, and start times would come from the viewer's clock, so neither is shown, and `?` questions that need them have no answer.
 
 ## Editing one line together
-Agreed as brief 29 (Jan 2027). Open a line, Share → Edit together: whoever has the link edits that line and what's under it. Nothing else on the page reaches them, and what they write lands only inside it.
+Agreed as brief 29 (Jan 2027). **Built on a branch, not released:** see "Not safe with an older Mac on the account". Open a line, Share → Edit together: whoever has the link edits that line and what's under it. Nothing else on the page reaches them, and what they write lands only inside it.
 
 ### Which source decides
 **A shared line's room hangs off one place only.** Its words enter the owner's side at one point and leave from the same point, so an edit has one way in and can't meet itself coming round another way. That point is the line's *keeper*:
@@ -170,10 +170,22 @@ Their page's name follows the line's title, with the next words sent. Renaming t
 
 When it isn't certain which line is the shared one, nothing is sent or taken in (see "Following the line"). That includes a page both sides changed where the line can't be found on one of them: merging it whole could have put a line from the rest of the page in under it.
 
+### Not safe with an older Mac on the account
+This is why it isn't released. Versions without this feature (2.10 and earlier) merge the page whole and don't know where the shared line ends. When one of them is on the owner's account:
+
+- **Something private can be shared.** The line is moved on that Mac while another device writes in the same place: what was written can land under the shared line, and the next newer device sends it.
+- **Lines can leave the shared part.** A line written straight after the shared one can land among the lines just added under it. What's below it is then outside: still on the owner's page, gone from the other person's. In the random test, 8 of 250 runs failed this way or by doubling a line.
+
+Newer devices can't put it right afterwards: it looks the same as the owner splitting the line, or moving something into it, on purpose.
+
+Idea, not built: versions up to 2.10 drop any part of the account they don't know. A mark written beside the pages would be missing after one of them writes, so a newer device could pause the line, both ways, before sending anything.
+
 ### Known limits
-- A line one person deletes while two others each change it differently can come back as both. Links to a whole page do the same (1 in 150 runs of the random test).
-- A Mac on 2.9.4 that writes in a line while another device moves it merges the page whole: the new line can land where the shared one was, or an edited line be there twice.
 - On a page that's shared whole too, only one of the owner's devices keeps the line. If that device is gone for good, end the link and make a new one.
+
+### Two rules the random test taught
+- What came from the account is noted as agreed before anything is waited for. Otherwise an app closed in between takes those words for its own, and they double.
+- After a merge, nothing may be under the marker that stands for a shared line (`clear` in `mergeAround`). Otherwise a line from the rest of the page is shared by mistake.
 
 Tests: "edited together" in `tests/sync.test.mjs` (random edits, and case by case; `RUNS`, `SEED` and `TRACE=1` help with a failure) and `apps/web/e2e/edit-together.spec.ts`.
 
@@ -213,6 +225,7 @@ Edits go out 0.9s after a pause in the typing, or every 4s without one. On a pag
 The 45s rule lets a pause made on another device arrive before this one rings. With the Mac window hidden and nothing running, the menu bar panel can be up to 2 minutes behind another device.
 
 ## When edits overlap
+- A line moved on one side and changed on the other is one line, in its new place, with the change (`moves` in `web/sync/merge.js`; after 2.10). Only when its name is on the page once.
 - Two changes to one line join if they're in different places (words, or the estimate). If one side is the other with more typed, the longer one stays. The same words changed two ways: both lines are kept.
 - What arrived becomes "last agreed" the moment it's in the app, even if this device's own send is then refused. Otherwise the other person's words look like this device's edit on the next try, and come back as a second line.
 - A page with a live link also syncs through the account. The link decides its words, also while it can't be reached (they wait on the device). The account carries a copy, put there only by the device that wrote them, and never over words the link hasn't had. If that server is down, a shared page's words don't move between your own devices either, until it's back.
@@ -241,7 +254,7 @@ The 45s rule lets a pause made on another device arrive before this one rings. W
 - Site copy that says "No account, no network" changes to say both are optional.
 
 ## State of the build (Dec 2026)
-Built: merge (`web/sync/merge.js`), client and encryption (`web/sync/client.js`), server (`server/`), offline web app (`web/sw.js`), live links, view-only links, editing one line together, Google sign-in, sync of pages, settings, timer and wins, quiet on devices you aren't using, a privacy page. Tests: `node --test tests/sync.test.mjs` (files), and with `STORE=redis` in front (the Vercel function on Redis).
+Built: merge (`web/sync/merge.js`), client and encryption (`web/sync/client.js`), server (`server/`), offline web app (`web/sw.js`), live links, view-only links, Google sign-in, sync of pages, settings, timer and wins, quiet on devices you aren't using, a privacy page. Tests: `node --test tests/sync.test.mjs` (files), and with `STORE=redis` in front (the Vercel function on Redis).
 
 Hosting is on Vercel (owner, Dec 2026): `api/index.mjs` with Upstash Redis (`server/redis.mjs`), at `https://www.dynadoro.app`.
 
