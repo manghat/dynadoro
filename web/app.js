@@ -54,7 +54,10 @@ Marketing and planning - 3
     // always waits for you; 'away' starts it on its own unless you've stepped away from the Mac; 'auto' never waits.
     startNext: 'ask',
     // The plans ⇧⌘T can send a line to (Settings → Writing): { name, id once the page exists }.
-    planFor: [{ name: 'Today' }, { name: 'Tomorrow' }, { name: 'Someday' }],
+    planFor: [{ name: 'Today' }, { name: 'Someday' }],
+    // Dates (docs/PRODUCT.md, "Dates"): what a day holds in pomodoros, the days off (0 is Sunday), days set apart
+    // ({ '2027-01-15': 3 }), and the view Ahead opens with.
+    dayRoom: 5, daysOff: [0, 6], roomOn: {}, aheadView: 'runway',
     // Starter tags (Settings → Tags; docs/PRODUCT.md "Tags and links"): offered when you type #, listed faintly in the
     // sidebar until used (unless tagStarters is off), and tinted. `color` names a --tc-* ink in styles.css.
     tags: [
@@ -92,6 +95,12 @@ Marketing and planning - 3
       s.settings = { ...DEFAULT_SETTINGS, ...s.settings };
       // A confirmed start is the default (owner, Dec 2026). Builds before 2.x defaulted to 'away'; move those over once.
       if (!s.settings.startNextSet) { if (s.settings.startNext === 'away') s.settings.startNext = 'ask'; s.settings.startNextSet = true; }
+      // Dates took the Tomorrow list's place (owner, Jan 2027). One with something written on it stays until you take it off.
+      if (!s.settings.planForDates) {
+        const t = (x) => s.docs.find((d) => d && d.kind === 'plan' && (x.id ? d.id === x.id : String(d.name || '').trim().toLowerCase() === 'tomorrow'));
+        if (Array.isArray(s.settings.planFor)) s.settings.planFor = s.settings.planFor.filter((x) => { const d = x && x.name === 'Tomorrow' ? t(x) : null; return !(x && x.name === 'Tomorrow') || !!(d && String(d.text || '').trim()); });
+        s.settings.planForDates = true;
+      }
       s.onDisk = !!s.onDisk; if (typeof s.folder !== 'string' || !s.folder) s.folder = null;
       s.unsynced = Array.isArray(s.unsynced) ? s.unsynced.filter((x) => typeof x === 'string') : [];
       s.docs = s.docs.filter((d) => d && typeof d === 'object');
@@ -323,6 +332,9 @@ Marketing and planning - 3
     return out;
   }
   const writeDates = (d) => `${d.when ? ` !${d.when}` : ''}${d.time ? ` !${d.time}` : ''}${d.every ? ` !every ${d.every}` : ''}${d.by ? ` !by ${d.by}` : ''}`;
+  // Today where you are, as a date reads on a line; and a line on a day plan that's for a later day, so not in today's run.
+  const todayISO = () => new Date().toLocaleDateString('en-CA');
+  const isLater = (l) => !!(l.dates && l.dates.when && l.dates.when > todayISO());
   // Changes the size at the end of a line, leaving the dates after it alone.
   const onSize = (raw, fn) => { const [body, tail] = cutDates(raw); return fn(body) + tail; };
   function taskMatch(line) {
@@ -807,7 +819,7 @@ Marketing and planning - 3
     const L = parseLines(doc.text, 'plan'), rg = scopeRange(L, scope); if (!rg) return [];
     const cut = rg[2] != null && rg[0] !== rg[2] ? L[rg[2]].depth : 0; // the path keeps the zoomed branch's own name
     const head = from && L.find((l) => l.type === 'task' && l.key === from.key), skip = from && !head ? new Set(from.skip) : null;
-    const items = L.filter((l) => l.type === 'task' && !l.done && inRange(rg, l.line) && (!head || l.line >= head.line) && (!skip || !skip.has(l.key)))
+    const items = L.filter((l) => l.type === 'task' && !l.done && !isLater(l) && inRange(rg, l.line) && (!head || l.line >= head.line) && (!skip || !skip.has(l.key)))
       .map(({ key, title, note, mins, isBreak, line, path, parent, count, focus }) => ({ key, title, note, mins, isBreak, line, path: path.slice(cut), up: parent, count, focus }));
     planPomos(items, pin);
     // `ends`: the branches inside the run that this block finishes, outermost first.
@@ -870,8 +882,10 @@ Marketing and planning - 3
     const lead = (f) => raws[f].match(/^[ \t]*/)[0];
     // A Markdown checkbox (`- [ ] `) is ticked in place; any other line gets a ✓ in front.
     const box = (f, ch) => { const w = lead(f), m = raws[f].slice(w.length).match(MD_BOX_RE); if (!m) return false; const at = w.length + m[0].indexOf('[') + 1; raws[f] = raws[f].slice(0, at) + ch + raws[f].slice(at + 1); delta.set(f, 0); return true; };
-    const on = (f) => { if (L[f].own || box(f, 'x')) return; const w = lead(f); raws[f] = w + '✓ ' + raws[f].slice(w.length); delta.set(f, 2); };
-    const off = (f) => { if (!L[f].own || delta.has(f) || box(f, ' ')) return; const w = lead(f), m = raws[f].slice(w.length).match(DONE_RE); raws[f] = w + raws[f].slice(w.length + m[0].length); delta.set(f, -m[0].length); };
+    // A line that repeats goes to its next day when it's checked off, and back to today when it's unchecked.
+    const turn = (f, done) => { const to = DynaDates.turn(L[f].dates, done, DynaDates.day(todayISO())); if (to) raws[f] = cutDates(raws[f])[0].trimEnd() + writeDates(to); };
+    const on = (f) => { if (L[f].own) return; turn(f, true); if (box(f, 'x')) return; const w = lead(f); raws[f] = w + '✓ ' + raws[f].slice(w.length); delta.set(f, 2); };
+    const off = (f) => { if (!L[f].own || delta.has(f)) return; turn(f, false); if (box(f, ' ')) return; const w = lead(f), m = raws[f].slice(w.length).match(DONE_RE); raws[f] = w + raws[f].slice(w.length + m[0].length); delta.set(f, -m[0].length); };
     if (!fs.every((f) => L[f].done)) { fs.forEach(on); return { text: raws.join('\n'), delta }; }
     const path = new Set(fs), above = new Set();
     fs.forEach((f) => { for (let a = L[f].parent; a >= 0; a = L[a].parent) { path.add(a); above.add(a); } });
@@ -5155,7 +5169,7 @@ Marketing and planning - 3
 
   // tests/outline.html loads the app with ?test and checks the roll-up through these (no effect otherwise).
   if (/[?&]test\b/.test(location.search)) {
-    window.TempoTest = { state: () => S, onDocText, planFor, plannedSteps, parseLines, cutDates, readDates, writeDates, hlLine, writeUnits, measure, pomoSegs, rollup, projectStats, planSnapshot, planSchedule, ledgerRows, answerQ, zoomSummary,
+    window.TempoTest = { state: () => S, onDocText, planFor, plannedSteps, parseLines, cutDates, readDates, writeDates, todayISO, hlLine, writeUnits, measure, pomoSegs, rollup, projectStats, planSnapshot, planSchedule, ledgerRows, answerQ, zoomSummary,
       dockHTML, budgetMarks, hlLine, hlSub, toggleChecks, moveBlock, carryKeys, doneBranches, lineMarks, renderAll: () => renderAll(),
       tokenAt, resolveLink, tagIndex, tagged, litLines, backlinks, linkTextFor, tagSuggestions, starterTags, tagsHTML: () => tagsHTML(),
       editors, curDoc: () => curDoc(), select: (id) => select(id),

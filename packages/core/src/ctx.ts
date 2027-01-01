@@ -8,6 +8,8 @@ export interface Base {
   run: LiveRun | null;
   host: CoreHost;
   now(): number;
+  /** Today where the person is, as dates are written: '2027-01-15'. */
+  today(): string;
   uid(): string;
   /** Something changed: bump the version and tell whoever is watching. */
   commit(why?: "local" | "sync" | "tick"): void;

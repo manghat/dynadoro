@@ -5,6 +5,9 @@ export { tidyFolders, type Folders } from "./folders";
 import type { AppState, Core, CoreHost } from "./types";
 import type { Base, LiveRun } from "./ctx";
 import { makeAnswers } from "./answers";
+import { Days } from "./dates";
+import { pageDue, withDue } from "./markdown";
+import { cutDates, readDates, writeDates } from "./text";
 import { makeClock } from "./clock";
 import { makeCommands } from "./commands";
 import { makeLinks } from "./links";
@@ -36,7 +39,7 @@ export function assemble(saved: unknown, host: CoreHost) {
     S: migrateFrom(copy(saved), { now, uid }),
     get run() { return this.S.run as LiveRun | null; },
     set run(r) { this.S.run = r as AppState["run"]; },
-    version: 0, host, now, uid,
+    version: 0, host, now, uid, today: () => new Date(now()).toLocaleDateString("en-CA", { timeZone: host.timeZone }),
     commit(why = "local") { this.version++; if (!depth) watchers.forEach((fn) => fn(why)); else if (why !== "tick" || !waiting) waiting = why; /* the clock moving on never hides what a person did */ },
     cue(cue, manual) { host.cue?.(cue, manual); },
     runEdited() {},
@@ -75,6 +78,11 @@ export function coreOf(c: Assembled): Core {
   // Time that passed while nobody was looking is caught up on by the first tick(), once the app is listening.
   if (c.run?.kind === "plan") c.syncRunFromDoc();
   const links = (doc: Parameters<Core["backlinks"]>[0]) => c.backlinks(doc).map((x) => ({ docId: x.doc.id, line: x.line.line }));
+  const today = () => { const x = c.planLists()[0]; return x ? c.listDoc(x) : null; };
+  const dates = Days.make({
+    today: () => Days.day(c.today()), pomo: () => c.S.settings.pomo, settings: () => c.S.settings, todayPlan: today, planned: c.plannedSteps,
+    pages: () => c.S.docs.map((doc) => ({ doc, lines: () => c.parseLines(doc.text, doc.kind) })), linked: (plan, l) => c.linkedStep(plan, l.name), due: pageDue, cutDates, readDates, writeDates, withDue,
+  });
   return {
     get state() { return c.S; },
     get version() { return c.version; },
@@ -114,7 +122,7 @@ export function coreOf(c: Assembled): Core {
       const r = c.resolveLink(link, from);
       return !r ? null : r.doc ? { docId: r.doc.id, line: r.line ? r.line.line : null } : { url: r.url };
     },
-    backlinks: links, find: c.find,
+    backlinks: links, find: c.find, dates,
     toMarkdown: (doc) => toMarkdown(doc),
     fromMarkdown(md, fileName) { const { tempo: _, id, ...page } = fromMarkdown(md, fileName); return id ? { ...page, id } : page; },
   };
@@ -124,6 +132,7 @@ export { isSample } from "./state";
 // What the editor needs to know about sublines (docs/PRODUCT.md "Sublines").
 export { itemOf, subEnd } from "./outline";
 export { pageDue, withDue } from "./markdown";
+export { Days, type Dated, type Day, type DaysHost, type Engine, type Look, type Typed } from "./dates";
 export { SUB_RE, codeFences, cutDates, onSize, readDates, writeDates, type Dates } from "./text";
 
 /** Older shapes to today's, exactly as the shipped app does it. */

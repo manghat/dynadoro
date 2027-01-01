@@ -177,6 +177,8 @@ export function makeCommands(c: Base & Parse & Rollup & Outline & Clock & Plan &
       case "delete": return remove(cmd.docId);
       case "undelete": return undelete();
       case "set": Object.assign(S.settings, cmd.settings); return done();
+      case "pages": cmd.edits.forEach((e) => { const p = docById(e.docId); if (!p) return; if (e.meta) { p.meta = e.meta; p.updated = c.now(); } if (e.text !== p.text) onDocText(p, e.text); }); return done();
+      case "comeRound": cmd.pages.forEach((e) => { const p = docById(e.docId); if (!p) return; e.keys.forEach((k) => { delete p.progress[k]; }); onDocText(p, e.text); }); return cmd.pages.length ? done() : NO;
       default: return NO;
     }
   }

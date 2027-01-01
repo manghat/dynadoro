@@ -61,7 +61,7 @@ export function loadOracle(state: unknown = null, now = Date.UTC(2026, 11, 1, 9,
     const ctx = new Proxy(function () {}, { get: (t, k) => (k === Symbol.toPrimitive ? () => 0 : ctx), apply: () => ctx, set: () => true });
     HTMLCanvasElement.prototype.getContext = () => ctx;
   })()`);
-  for (const f of ["sync/merge.js", "sync/client.js", "fx.js"]) dom.window.eval(read(f));
+  for (const f of ["sync/merge.js", "sync/client.js", "fx.js", ...(process.env.OLD_WEB ? [] : ["dates/core.js"])]) dom.window.eval(read(f));
   // Sync's way in has no test hook: hand it over from the copy we run, leaving the file alone.
   const app = read("app.js"), door = "const Sync = DynaSync.createSync({";
   if (app.split(door).length !== 2) throw new Error("the old app's sync has moved; see oracle.ts");

@@ -104,7 +104,9 @@ export type Command =
   // pages
   | { do: "select"; docId: string } | { do: "newDoc"; kind: Kind; name?: string; text?: string }
   | { do: "rename"; docId: string; name: string } | { do: "delete"; docId: string } | { do: "undelete" }
-  | { do: "set"; settings: Partial<Settings> };
+  | { do: "set"; settings: Partial<Settings> }
+  // dates (docs/PRODUCT.md "Dates"): new words or details for several pages at once; and repeating lines whose day has come
+  | { do: "pages"; edits: { docId: string; text: string; meta?: string[] }[] } | { do: "comeRound"; pages: { docId: string; text: string; keys: LineKey[] }[] };
 export interface CommandResult { ok: boolean; /** say this to the person */ note?: string; docId?: string; line?: number; /** ask again to confirm (e.g. switching a running timer) */ confirm?: boolean }
 
 // ─── The run, for a card, a pill, a title or a notification ───
@@ -176,6 +178,8 @@ export interface Core {
   resolve(link: string, from: Doc): { docId: string; line: number | null } | { url: string } | null;
   backlinks(doc: Doc): { docId: string; line: number }[];
   find(q: string, docId?: string): Hit[];
+  /** What each day holds, what's due and whether it fits. Call `index()` before reading from it. */
+  readonly dates: import("./dates").Engine;
 
   toMarkdown(doc: Doc): string;
   fromMarkdown(md: string, fileName: string): Partial<Doc>;
