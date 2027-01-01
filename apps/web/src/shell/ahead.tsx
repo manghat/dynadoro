@@ -10,7 +10,7 @@ export function AheadView() {
     const ui = s.dates.ui!; ui.ahead(box.current); s.settle(); return () => ui.ahead(null);
   }, [s, here]);
   return <>
-    <section ref={box} aria-label="Ahead" className="mx-auto w-full max-w-[1280px] px-[clamp(16px,3vw,40px)] pt-3 phone:px-4.5" />
+    <div className="mx-auto w-full max-w-[1280px] px-[clamp(16px,3vw,40px)] pt-3 phone:px-4.5"><section ref={box} aria-label="Ahead" className="relative" /></div>
     {!here && !!failed && <div className="px-[clamp(16px,3vw,40px)]"><p className="pb-3 text-muted">Ahead didn’t open. Check your connection.</p><Button onClick={() => void s.dates.load()}>Try again</Button></div>}
     <div className="h-[calc(var(--bar-bottom)+40px)]" />
   </>;
