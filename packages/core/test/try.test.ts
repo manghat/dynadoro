@@ -35,6 +35,11 @@ test("a line with a length ticks once the typing pauses; an edit that adds none 
   o.T.onDocText(d, d.text + "\nReply to Sam"); o.T.onDocText(d, d.text + " - 10"); expect(mine(o)!.did).toEqual([]);
   o.setNow(NOW + 2700); o.runTimers(1200); expect(mine(o)!.did).toEqual(["write"]); expect(items(o)[0]).toBe("write+"); o.close();
 });
+test("a sample written over ticks, and so does a page cleared for your own; taking a line away doesn't", () => {
+  const after = (f: (t: string) => string) => { const o = first(), d = o.T.curDoc(); o.T.onDocText(d, f(d.text)); o.setNow(NOW + 1300); o.runTimers(1200); const did = mine(o)!.did; o.close(); return did; };
+  expect(after((t) => t.replace("Work on proposal", "Email Priya"))).toEqual(["write"]); expect(after(() => "Email Priya - 15")).toEqual(["write"]);
+  expect(after((t) => t.replace("Create a new pitch - 30\n", ""))).toEqual([]); expect(after((t) => `${t}\nEmail Priya`)).toEqual([]);
+});
 test("starting, finishing early and the menu bar panel tick", () => {
   const o = first(); o.T.timerCommand("start"); expect(mine(o)!.did).toEqual(["start"]);
   o.setNow(NOW + 60_000); o.T.timerCommand("done"); expect(mine(o)!.did).toEqual(["start", "done"]);

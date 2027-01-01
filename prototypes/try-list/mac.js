@@ -5,7 +5,7 @@
   let S = null, was = null, page = '', typed = 0, dialed = false, jumped = false;
   const empty = () => { const d = S && S.docs.find((x) => x.id === S.current); return d && !d.text.trim(); };
   const say = (t) => { let n = $('#note'); if (!n) { n = document.createElement('div'); n.id = 'note'; n.className = 'toast'; document.body.append(n); } n.innerHTML = '<div class="note-in"><span></span></div>'; n.querySelector('span').textContent = t; n.classList.add('on'); setTimeout(() => n.classList.remove('on'), 3200); };
-  const sized = (d) => d.text.split('\n').filter((x) => /\S\s+[-–:]\s+\d/.test(x)).length, plans = (s) => s.docs.filter((d) => d.kind === 'plan'), projects = (s) => s.docs.filter((d) => d.kind === 'project');
+  const plans = (s) => s.docs.filter((d) => d.kind === 'plan'), projects = (s) => s.docs.filter((d) => d.kind === 'project');
   const nested = (s) => projects(s).reduce((n, d) => n + d.text.split('\n').filter((x, i, a) => /^\s+\S.*\s[-–:]\s+\d/.test(x) || (/^\s+$/.test(x) && i && a[i - 1].trim())).length, 0);
   const sum = (o) => Object.values(o || {}).reduce((a, b) => a + b, 0), links = (s) => plans(s).reduce((n, d) => n + d.text.split('[[').length - 1, 0);
   const T = makeTry({ el, say,
@@ -32,7 +32,7 @@
     was = S; S = JSON.parse(e.detail);
     if (!was) { page = S.current; if (as === 'new') T.visit('day'); if (as === 'update') T.offer('folders'); return; }
     const a = was, s = S, old = (d) => a.docs.find((x) => x.id === d.id);
-    if (plans(s).some((d) => old(d) && sized(d) > sized(old(d))) && links(s) === links(a)) { const n = ++pend; (function soon() { setTimeout(() => (n !== pend ? 0 : Date.now() - typed < 1200 ? soon() : T.tick('write')), 300); })(); }
+    const mine = (x) => (x.tryDay && x.tryDay.did) || []; if (mine(s).includes('write') && !mine(a).includes('write')) T.tick('write'); // the app's own tick
     if (s.run && (!a.run || a.run.startedAt !== s.run.startedAt)) T.tick('start');
     if (s.wins.n > ((a.wins || {}).n || 0)) T.tick('done');
     if (dialed && s.docs.some((d) => old(d) && old(d).text !== d.text)) { dialed = false; T.tick('turn'); }
@@ -47,7 +47,6 @@
     if (as === 'folders' && s.docs.length >= 8 && a.docs.length < 8) T.visit('folders');
     if (s.current !== page) { page = s.current; moment(); }
   });
-  let pend = 0;
   document.addEventListener('beforeinput', () => { typed = Date.now(); }, true);
   document.addEventListener('input', (e) => { typed = Date.now(); if (e.target.id === 'sideJump' && e.target.value) jumped = true; }, true);
   new MutationObserver(() => { if (document.body.classList.contains('lg-dialing')) dialed = true; }).observe(document.body, { attributes: true, attributeFilter: ['class'] });

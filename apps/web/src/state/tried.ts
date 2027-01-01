@@ -40,8 +40,10 @@ export const tried = {
  *  drag and the swipes are told by the editor, which is the only one that knows. */
 export function watchTried(core: Core): () => void {
   if (!now) return () => {};
-  const timed = (id: string) => { const d = core.doc(id); return d ? core.lines(d).filter((l) => l.type === "task").length : 0; };
-  const all = () => new Map(core.state.docs.map((d) => [d.id, { text: d.text, n: timed(d.id) }]));
+  const timed = (id: string) => { const d = core.doc(id); return d ? core.lines(d).filter((l) => l.type === "task").map((l) => l.name) : []; };
+  // A line with a length is theirs: a new one, or a sample written over. A changed number isn't.
+  const wrote = (names: string[], before: string[]) => names.length > before.length || names.some((n) => !before.includes(n));
+  const all = () => new Map(core.state.docs.map((d) => [d.id, { text: d.text, names: timed(d.id) }]));
   let was = all(), run = core.state.run?.startedAt, wins = { ...core.state.wins }, pause: ReturnType<typeof setTimeout> | undefined;
   const off = core.subscribe((why) => {
     if (why === "tick" || !now) return;
@@ -52,10 +54,10 @@ export function watchTried(core: Core): () => void {
     if (now.did.includes("write")) return;
     if (!mine) { if (!pause) was = all(); return; }
     if (!d) return;
-    const w = was.get(d.id); if (!w) { was.set(d.id, { text: d.text, n: timed(d.id) }); return; }
+    const w = was.get(d.id); if (!w) { was.set(d.id, { text: d.text, names: timed(d.id) }); return; }
     if (d.text === w.text) return;
     w.text = d.text; clearTimeout(pause);
-    pause = setTimeout(() => { pause = undefined; if (timed(d.id) > w.n) tried.tick("write"); was = all(); }, PAUSE);
+    pause = setTimeout(() => { pause = undefined; if (wrote(timed(d.id), w.names)) tried.tick("write"); was = all(); }, PAUSE);
   });
   return () => { off(); clearTimeout(pause); };
 }

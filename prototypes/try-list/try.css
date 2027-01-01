@@ -1,5 +1,11 @@
 /* Throwaway. The list (.try), and the prototype's own bar (.tb). */
-.trial { display: none !important; }
+/* The app has the first-day list itself since 1f86699: its own stays out, or there are two. */
+.trial, #sideTry { display: none !important; }
+/* Colour names from before "One look" (4e8289f), which this prototype and the dates copy still use. */
+:root { --focus-a: var(--accent); --focus-b: var(--accent); --focus-ink: var(--accent-ink); --break-a: var(--rest); --break-ink: var(--rest-ink);
+  --panel: var(--fill-1); --panel-hi: var(--fill-2); --line-hi: var(--line-2); --select: var(--accent-2);
+  --ink: 255 246 232; --rule: 255 240 220; --shade: 0 0 0; --shade-k: 1; --shadow: 0 0 0; --shadow-k: 1; }
+:root[data-theme="light"] { --ink: 92 64 34; --rule: 92 64 34; --shade: 120 86 46; --shade-k: .2; --shadow: 80 52 24; --shadow-k: .4; }
 .try { flex: none; padding: 12px 4px 10px 10px; border-top: 1px solid var(--line); }
 .try[hidden] { display: none; }
 .try-h { display: flex; align-items: center; justify-content: space-between; min-height: 22px; margin-bottom: 4px; font-size: 12px; font-weight: 600; color: var(--muted); }

@@ -1175,13 +1175,17 @@ Marketing and planning - 3
     const t = tryState(); if (!t || t.did.includes(k)) return;
     t.did.push(k); save(); if (!IS_POP) renderTry();
   }
-  // A line with a length is new on the page, once the typing has paused. Called before the page takes the new text.
+  // A line with a length is theirs, once the typing has paused: a new one, or a sample written over. A changed number
+  // isn't. Called before the page takes the new text.
   let tryT = 0, tryWas = null;
-  const timedLines = (d) => parseLines(d.text, d.kind).filter((l) => l.type === 'task').length;
+  const timedNames = (d) => parseLines(d.text, d.kind).filter((l) => l.type === 'task').map((l) => l.name);
   function tryWrote(doc) {
     const t = tryState(); if (!t || t.did.includes('write')) return;
-    if (!tryWas || tryWas.id !== doc.id) tryWas = { id: doc.id, n: timedLines(doc) };
-    clearTimeout(tryT); tryT = setTimeout(() => { const was = tryWas, d = was && docById(was.id); tryWas = null; if (d && timedLines(d) > was.n) tryTick('write'); }, 1200);
+    if (!tryWas || tryWas.id !== doc.id) tryWas = { id: doc.id, names: timedNames(doc) };
+    clearTimeout(tryT); tryT = setTimeout(() => {
+      const was = tryWas, d = was && docById(was.id); tryWas = null; if (!d) return;
+      const names = timedNames(d); if (names.length > was.names.length || names.some((n) => !was.names.includes(n))) tryTick('write');
+    }, 1200);
   }
   function renderTry() {
     const el = $('#sideTry'); if (!el) return;

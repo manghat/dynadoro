@@ -23,6 +23,12 @@ test("what's done here ticks, what sync brings doesn't", async () => {
   c.dispatch({ do: "start", docId: id }); expect(tried.get()!.did).toEqual(["write", "start"]);
   vi.advanceTimersByTime(60_000); c.dispatch({ do: "done" }); expect(tried.get()!.did).toEqual(["write", "start", "done"]);
 });
+test("a sample written over ticks, and so does a page cleared for your own", async () => {
+  for (const f of [(t: string) => t.replace(/^.* - /, "Email Priya - "), () => "Email Priya - 15"]) {
+    kept.clear(); const { tried, watchTried } = await load(); tried.begin(); const c = core(), id = c.state.current, off = watchTried(c);
+    c.dispatch({ do: "text", docId: id, text: f(c.doc(id)!.text) }); vi.advanceTimersByTime(1300); expect(tried.get()!.did).toEqual(["write"]); off();
+  }
+});
 test("on a phone checking a line off ticks only as the swipe", async () => {
   touch = true; const { tried, watchTried } = await load(); tried.begin(); const c = core(); watchTried(c);
   c.dispatch({ do: "start", docId: c.state.current }); vi.advanceTimersByTime(60_000); c.dispatch({ do: "done" }); expect(tried.get()!.did).toEqual(["start"]);

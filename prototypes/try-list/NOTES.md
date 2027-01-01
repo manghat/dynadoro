@@ -15,4 +15,4 @@ Run `python3 -m http.server 4230 -d .` from the repo root, then open `http://loc
 
 Pages are kept in memory: nothing else saved in the browser is read or changed. Start over reloads.
 
-**Not like the real thing:** ticks are read off the app's saved state, so they land a moment late. The menu bar panel can't open in a browser. Each experience starts afresh: what you did in one isn't known in the next.
+**Not like the real thing:** ticks are read off the app's saved state, so they land a moment late. The app has the first-day list itself now: it's hidden here, so the one you see is the prototype's, with your edited words. Writing a line ticks when the app's own list does. The menu bar panel can't open in a browser. Each experience starts afresh: what you did in one isn't known in the next.
