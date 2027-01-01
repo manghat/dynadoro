@@ -8,8 +8,10 @@ import type { Tabs } from "../../state/tabs";
 import { FIRST_PAGE } from "../../shell/first-page";
 import { firstVisit, isSample } from "../first";
 import { createSyncControl } from "../sync";
+import { tried } from "@/state/tried";
 
 vi.stubGlobal("document", { hidden: false });
+const kept = new Map<string, string>(); vi.stubGlobal("localStorage", { getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => { kept.set(k, v); }, removeItem: (k: string) => { kept.delete(k); } });
 let server: TestServer; const ends: (() => void)[] = [];
 afterEach(async () => { for (const f of ends.splice(0)) f(); await server.close(); });
 function device(net?: typeof fetch) {
@@ -87,4 +89,9 @@ test("running here, one on the account ended since", async () => {
   const a = device(); a.core.dispatch({ do: "text", docId: a.core.state.current, text: "Theirs - 20" }); a.start(); await nap(5); a.core.dispatch({ do: "end" }); if (a.core.state.run) a.core.dispatch({ do: "end" });
   const key = await a.signIn(); await b.signIn(key); await b.sync.round(); await a.sync.round();
   for (const d of [a, b]) expect(d.core.state.run).toMatchObject({ docId: run.docId, phase: "running", segStart: run.segStart });
+});
+test("things to try: making an account keeps the list, joining one that has pages ends it, and the account never carries it", async () => {
+  tried.begin(); tried.tick("start"); const { a, key } = await account("Theirs - 20"); await a.sync.round(); expect(tried.get()).toEqual({ did: ["start"], away: false });
+  const b = device(); await b.signIn(key); expect(tried.get()).toBeNull(); expect(kept.size).toBe(0);
+  await b.sync.round(); await a.sync.round(); for (const d of [a, b]) expect(Object.keys(d.core.state.settings).filter((k) => /try/i.test(k))).toEqual([]);
 });

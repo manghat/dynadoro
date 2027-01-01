@@ -25,6 +25,7 @@ In a plain browser both work (two tabs sync via the `storage` event); sound and 
   folders,               // every folder in order, empty ones too ("Clients", "Clients/Northwind"); null until there has been one (see Folders)
   unmade: [path],        // folders not on disk yet
   side: { shut, w },     // this window's sidebar: folded folders and its width. Never syncs (pins do: settings.pins)
+  tryDay: { did: [item], away },  // someone new's "Things to try" (below). Missing: never shown. Never syncs
   unsynced: [docId],     // pages sent to native whose write isn't confirmed yet
   settings: { pomo, short, long, longEvery, autoBreak, sound, ambience, volume, warn, barStyle, barTitle, guide, …, sideHidden, focusMode,
               earlyFinish: 'won'|'roll' },   // what checking off the running step early does
@@ -231,6 +232,11 @@ Swift → web: `Tempo.presence(idleSeconds)` (Intentional starts), `Tempo.comman
 - **Grab a number**: `startDial` … `endDial` in `makeLedger`; `stepNumber` holds the steps.
 - **A page as a link**: `packPage` / `unpackPage`. JSON `[kind, name, text]`, deflated, base64url, in `#p=`; the first character says how it's packed (1 deflated, 0 plain). Unpacking stops at `SHARE_MAX` bytes. `dynadoro://open?p=…` reaches `application(_:open:)`, which lets through only base64url characters and holds links until the page is ready. The site must be deployed for links to open.
 - Bridge messages: `copy { text }`, `haptic`.
+
+## Things to try (`// ─── Things to try ───`)
+A short list above Settings for someone new, and nobody else. `S.tryDay` is made in one place (`tryStart`): a first launch with no saved state, no page files, a readable pages folder and no account. Without it there is no list and no way back to one, so an updated Mac never shows it. `tryNever` takes it away for good when it turns out there are pages elsewhere: joining an account that has some (`joined` in `web/sync/client.js`), an account still waiting for its recovery key, or a page Dynadoro wrote somewhere else turning up in the folder or an import.
+It is kept out of `settings` on purpose: those go to the account, and every device that joined would pass for someone new. Versions up to 2.11 keep the field and ignore it.
+Ticks come from the result, not the route: `onDocText` (after 1.2s of quiet), `afterStart`, `winTally`, `endDial`, `popShown`. Finished, the list goes at the next launch. Put away, it's in the `?` guide. The words are `TRY_DAY`; the web app has the same in `apps/web/src/shell/try-list.tsx`, so change both.
 
 ## Updates (`// MARK: - Updates` in `main.swift`)
 The feed is GitHub's `releases/latest` for `manghat/dynadoro` (the releases `release.sh` makes; the repo was `manghat/tempo` until 2.7, and GitHub redirects the old name). Native owns the whole flow; the web view just shows it (`renderUpdate()` in Settings → Updates, `.side-update` in the sidebar) and sends `update` messages.

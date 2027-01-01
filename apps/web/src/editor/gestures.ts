@@ -8,6 +8,7 @@ import { check, numberOn } from "./commands";
 import type { Controller } from "./controller";
 import { BOX_RE, leadOf } from "./text";
 import { subEnd } from "@dynadoro/core";
+import { tried } from "@/state/tried";
 import { Transaction } from "@codemirror/state";
 
 export interface Swipe { line: number; dx: number; open: boolean; past: boolean }
@@ -132,7 +133,7 @@ export function gestures(c: Controller, page: HTMLElement, onSwipe: (s: Swipe | 
     else if (was === "dial") { e.preventDefault(); d?.release(); }
     else if (was === "swipe" && sw) {
       e.preventDefault(); const s = sw;
-      if (s.dx <= -PAST) show({ ...s, open: true, dx: -SWIPE_W }); else { show(null); if (s.past && s.dx > 0) check(c, [s.line]); }
+      if (s.dx <= -PAST) { show({ ...s, open: true, dx: -SWIPE_W }); tried.tick("left"); } else { show(null); if (s.past && s.dx > 0) { const was = c.page(view.state).lines[s.line]?.done; check(c, [s.line]); if (!was) tried.tick("done"); } }
     }
     reset();
   };

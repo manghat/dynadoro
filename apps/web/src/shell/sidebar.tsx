@@ -6,6 +6,7 @@ import { PanelLeft, Plus, Settings as Gear } from "lucide-react";
 import { Clock } from "./clock";
 import { keyFor, pageKey } from "./keys";
 import { useCore, useShell } from "./shell";
+import { TryList } from "./try-list";
 import { toggleSide } from "./use-keys";
 
 export const sideOrder = (core: Core): Doc[] => [...core.state.docs.filter((d) => d.kind === "plan"), ...core.state.docs.filter((d) => d.kind === "project")];
@@ -74,6 +75,7 @@ export function Sidebar({ rail }: { rail: boolean }) {
           {[...tags.used, ...tags.spare].map((t) => <TagRow key={t.tag} {...t} on={here.k === "tag" && here.tag === t.tag} />)}
         </>}
       </div>
+      <TryList />
       <div className="shrink-0 border-t border-line p-2.5">
         <button type="button" title={`Settings  ${keyFor("settings")}`} aria-current={settings ? "page" : undefined} onClick={() => (settings ? s.closePlace() : s.openSettings())} className="flex w-full items-center gap-3 rounded-md px-2.5 py-1.5 text-[13px] font-medium text-muted transition-colors hover:bg-panel hover:text-ink aria-[current]:text-ink touch:min-h-11 [&[aria-current]>svg]:text-focus-ink"><Gear size={17} strokeWidth={1.7} className="mx-0.5" />Settings</button>
       </div>

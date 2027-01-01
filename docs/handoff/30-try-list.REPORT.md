@@ -4,7 +4,9 @@
 
 **Decided by the owner (1 Jan 2027):** the first-day list, in the sidebar above Settings, after trying the mockup. Ahead gets a list of its own.
 
-Nothing in the app changed. Every list can be tried in `prototypes/try-list/` (`NOTES.md` says how to open it). **The words there are the current ones**: its Lists page edits them and copies the final lists for a build agent. Pictures from the first mockup: [first day](../../prototypes/try-list/day.png), [on a phone](../../prototypes/try-list/phone.png).
+**Built (1 Jan 2027, on `ux/try-list`, over 2.11):** the first-day list, in the Mac app and the web app. See "What was built" at the end. First project, dates and Ahead are not built.
+
+Every list can be tried in `prototypes/try-list/` (`NOTES.md` says how to open it). **The words there are the current ones**: its Lists page edits them and copies the final lists for a build agent. Pictures from the first mockup: [first day](../../prototypes/try-list/day.png), [on a phone](../../prototypes/try-list/phone.png).
 
 ## 1. What teaches today
 
@@ -153,3 +155,31 @@ Another device's changes don't go through these, so they won't tick anything. Th
 - **Not tried:** the panel item, the installed Mac app, a real phone (the phone page is a stand-in, driven with a mouse), VoiceOver. What a new person "never finds" is my reading of the app, not watched people.
 - The phone picture is drawn by hand, not the web app.
 - The browser tool that clicks around refuses pages on this Mac, so I used its one-shot commands. The entry for this project in `~/.claude.json` lacks `--allow-private-networks`, which your global one has.
+
+## What was built: the first-day list
+
+**Where:** above Settings in the Mac app and the web app, and a card under the page on a phone, with the phone wording. ✕ puts it away; it comes back from the `?` guide (Mac) or *How this works* (web).
+
+**Who never sees it:**
+
+| | |
+|---|---|
+| An updated Mac, or a web visitor with pages | The list only exists if a first launch made it. Nothing adds it later |
+| A new Mac on the same pages folder | The folder has page files, so it isn't a first launch. Also if the folder can't be read, or files are still downloading |
+| A second device that signs in | It goes as the device joins the account, or as soon as the account asks for a recovery key |
+
+**One gap:** a second device looks new until it signs in or its pages arrive, so the list shows until then. Nothing on the device can tell the difference.
+
+**Saved fields.** Section 5 suggested settings that sync. I didn't do that: it's what made the second-device trap. Instead each device keeps its own: `tryDay` at the top level of the Mac's `state.json`, and `dynadoro.try` in localStorage on the web. Neither goes to the account. I ran 2.11 on a state with `tryDay`: it keeps the field, shows nothing and doesn't send it. No migration is needed, as a missing field means no list. The cost: ticks don't follow you to another device.
+
+**Different from the report**
+- Someone who never had the list has no *Things to try* under `?` either, as the lead asked that they never see it.
+- Not in the Mac's Help menu: no Swift changed.
+- A tablet, or a desk window under 1080px, has only the web sidebar's rail, so no list.
+- The words go by mouse or finger, not width: a narrow window on a desk keeps the keys.
+
+**Shared code touched:** `web/sync/client.js` has one optional callback, `joined`. `sidebar.tsx` has one line and its import.
+
+**Tested:** the Mac page run headless as if inside its shell (`packages/core/test/try.test.ts`), the web logic, joining through the real sync server, and the browser suite at desk and phone size. The guards were broken on purpose to see those tests fail. The web app's first load is 273.6 KB of JavaScript (the limit is 280).
+
+**Not tested:** the built Mac app, so the real ⌃⌥Space panel, WebKit, and two real Macs on one iCloud folder; a real phone; Safari; VoiceOver; the light theme by eye. `./build.sh` wasn't run.

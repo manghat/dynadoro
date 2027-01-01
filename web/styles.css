@@ -544,6 +544,23 @@ body:not(.native) .settings-page .set-group > .native-only:first-child + .set-ro
 }
 @media (max-width: 780px) {  .side-foot { bottom: -24px; padding-bottom: 26px; background: linear-gradient(transparent, var(--surface) 10px); } }
 
+/* Things to try: on someone's first days, above Settings. */
+.try { flex: none; padding: 10px 6px 8px 8px; border-top: 1px solid var(--line); }
+.try[hidden], body.side-hidden .try, body.map .try { display: none; }
+.try-h { display: flex; align-items: center; justify-content: space-between; min-height: 22px; margin-bottom: 2px; font-size: var(--s2); font-weight: 600; color: var(--muted); }
+.try-x { flex: none; width: 22px; height: 22px; display: grid; place-items: center; border-radius: var(--r1); color: var(--muted); opacity: 0; transition: opacity var(--fast); }
+.try-x svg { width: 12px; height: 12px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; }
+.try:hover .try-x, .try-x:focus-visible { opacity: 1; } .try-x:hover { color: var(--text); background: var(--fill-2); }
+.try-i { display: grid; grid-template-columns: 12px minmax(0, 1fr); gap: 9px; width: 100%; padding: 4px 0; text-align: left; font-size: var(--s3); line-height: 1.4; color: var(--text-2); }
+.try-i:hover { color: var(--text); }
+.try-i i { width: 12px; height: 12px; margin-top: 3px; border-radius: 50%; border: 1.4px solid var(--line-3); }
+.try-i code { font: 500 var(--s2)/1 "JetBrains Mono", var(--mono); color: var(--accent-ink); white-space: nowrap; }
+.try-i b { font-weight: 600; color: var(--accent-ink); white-space: nowrap; }
+.try-i.did { color: var(--muted); } .try-i.did code, .try-i.did b { color: inherit; }
+.try-i.did i { background: var(--rest); border-color: var(--rest); }
+.try-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.try-back { margin-left: auto; margin-right: 10px; font-size: var(--s3); font-weight: 600; color: var(--accent-ink); } .try-back:hover { color: var(--text); }
+
 /* ───────────────────────── The sidebar: folders and pages ───────────────────────── */
 :root { --side-w: 264px; }
 .side-main { flex: 1; min-height: 0; display: flex; flex-direction: column; }
