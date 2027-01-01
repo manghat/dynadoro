@@ -40,6 +40,17 @@ export function pageNumber(e: Press, mac = isMac) {
 }
 export const pageKey = (n: number) => (inTab ? (isMac ? `⌃${n}` : `Alt+${n}`) : isMac ? `⌘${n}` : `Ctrl+${n}`);
 
+const SAID: Record<string, string> = { "⌘": "cmd command", "⌥": "option alt", "⇧": "shift", "⌃": "ctrl control", "↵": "enter return", "↑": "up arrow", "↓": "down arrow" };
+/** What a search of the list finds: words of what a key does or of its section, the keys as drawn (⇧⌘F, Ctrl+F), or as said (cmd shift f).
+ * The Mac app has the same (findKeys in web/app.js). */
+export function findKeys(list: ReturnType<typeof KEY_LIST>, q: string) {
+  const words = q.toLowerCase().split(/\s+/).flatMap((w) => (/^[a-z]+(\+.)+/.test(w) ? w.split("+") : [w])).filter(Boolean); if (!words.length) return list;
+  return list.map(([title, rows]): (typeof list)[number] => [title, rows.filter(([key, what]) => {
+    const drawn = key.toLowerCase(), last = drawn.split(/\s+/).map((c) => c.replace(/[⌘⌥⇧⌃]/g, "").replace(/^.*\+(?=.)/, "")), said = `${title} ${what} ${[...key].map((c) => SAID[c] ?? "").join(" ")}`.toLowerCase();
+    return words.every((w) => (/^[a-z0-9]$/.test(w) ? last.includes(w) || (words.length === 1 && said.split(/[^\p{L}\p{N}]+/u).some((x) => x.startsWith(w))) : drawn.includes(w) || said.includes(w)));
+  })]).filter(([, rows]) => rows.length);
+}
+
 const k = (c: string) => pretty(c);
 export const KEY_LIST = (): [string, [string, string][]][] => [
   ["Timer", [[keyFor("start"), "Start the line under the caret"], [keyFor("toggle"), "Pause or resume"], [keyFor("done"), "Done: check off the running step"], [keyFor("skip"), "Finish the block"], [keyFor("add5"), "Add 5 minutes"], [keyFor("end"), "End the timer"], [keyFor("show"), "Go to the running line"], [keyFor("mini"), "Mini timer"]]],

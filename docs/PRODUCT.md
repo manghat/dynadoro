@@ -38,6 +38,14 @@ Chosen by the owner after comparing three prototypes (`prototypes/index.html`: A
 - Sound: four synthesised packs (bowl, kalimba, glass, tide). Entering focus falls and settles; leaving rises and opens. Ambience fades in after a focus block starts and thins out in its last 10s. Soft heads-up one minute before a block ends.
 - ~~Timer view stays calm: ring, title, the task's notes, and a 3-line excerpt of the page.~~ Reversed in Dec 2026: there is no timer view any more (see "The page is the timer"). Panels use a simple ring mark, no emoji. The mini timer keeps the task's name and drops the breadcrumb.
 
+## One look (Jan 2027)
+The owner: "we might have kept building and not really consolidated everything together … make it minimal, modern and sleek", with full creative freedom.
+- **Flat and quiet.** One accent, no gradients or glows. Warm dark and warm paper stay.
+- **One of each**: one kind of heading over a list, one look for what's chosen, one height for sidebar rows, one set of sizes and corners (docs/ARCHITECTURE.md, "Styles").
+- **Fewer boxes.** Settings is headings and rows, not cards. The panel's page isn't a box inside the panel.
+- **Lit once.** A pinned page you're on is filled in the tree and only bold among the pins.
+- **Themes are ready underneath, not offered yet.** Seven colours make one; what choosing one would need is in docs/ARCHITECTURE.md, "Themes".
+
 ## The page is the timer (decided Dec 2026)
 The owner asked: "I am thinking of getting rid of the timer page altogether and have all the functionality driven from the notes page and keyboard shortcuts." This reverses "Timer view stays calm" above. The full-screen timer (ring, eyebrow, breadcrumb, notes, 3-line peek, edit drawer, ready and done screens) is gone. What it gave a person, and where that lives now:
 - **"I'm doing this one thing now."** The running line is the hero: it counts down and fills, and when a block starts its band and the dock breathe out once (the old ring's jump) and the line scrolls into view, unless you're typing elsewhere on the page. **Focus mode** (⇧⌘F, F when not typing, or clicking the countdown on the running line) dims everything except the running step, the notes under it and the lines it sits under. Chosen over zooming in: zoom is saved view state that also decides what Start runs, and it would have to hop to each next block; dimming keeps the page still and the rest one glance away. Focus mode follows the run from block to block. Settings → Timer → *Focus mode when a run starts*: As last time (the default: whatever ⇧⌘F last set), Always, Never (owner: "make it configurable").
@@ -115,7 +123,7 @@ The owner: the panel's text "isn't really showing up in a useful manner" (deep l
 - **Run card**: the task's name gets two lines; the page name (already on the tab) gave way to "until 3:58". The full path is the name's tooltip.
 
 ## Keyboard shortcuts list (built, Dec 2026)
-The owner asked for a list of keys and a key for it. **⌘/** opens it (from the panel too, which hands it to the window), as do Help → Keyboard Shortcuts and the View menu's last item. Esc or a click outside closes it. It's `KEYS` in app.js: keep it in step when a key changes.
+The owner asked for a list of keys and a key for it. **⌘/** opens it (from the panel too, which hands it to the window), as do Help → Keyboard Shortcuts and the View menu's last item. Esc or a click outside closes it. A search on top (Jan 2027, both apps) finds a key by what it does, as it's drawn (⇧⌘F) or as it's said (cmd shift f); the list scrolls down, never sideways. It's `KEYS` in app.js: keep it in step when a key changes.
 
 ## Collapsible sidebar (decided Dec 2026)
 The owner asked: "let's make the sidebar collapsible." ⌘\ (and ⌃⌘S, the macOS convention), View → Hide Sidebar, or the button at the window's top-left. Remembered in settings (`sideHidden`). Collapsed, it becomes a **slim rail** rather than nothing (since Jan 2027 of pinned pages, see "Folders and the map"; before that, of every page): the rings still show which pages exist, which one is current, which one is running (pulsing dot) and how far each has come, and hovering one gives its name, progress and ⌘ number. Hiding it fully would make ⌘1–9 guesswork and hide where the running page is. The width animates in 0.2s (instant with Reduce Motion) and the caret's line is held in place while the page re-wraps. Below 780px it hides by itself and slides over the page when asked (Esc, the scrim or picking a page closes it), like macOS apps do.
@@ -179,9 +187,15 @@ For a power user who manages many lists and plans across all of them. Three prot
   - **Drag** a page or folder between rows (left or right chooses how deep), onto a folder, or onto the pins. Several at once with ⇧ or ⌘ click. The line shows where it will really land.
   - **⌘J jumps** by any words of a name or its folders. "Clients / Northwind / Mailer" with ⇧↵ makes the page and the folders it needs.
   - **Undo** (the note, or ⌘Z in the sidebar) for every move, rename and delete, and only that: what came after it stays. A deleted folder or page is a click away from coming back, so it isn't asked about first.
-  - Every key is in the shortcuts list (⌘/), "In the sidebar". Folded folders and the width belong to each Mac and don't sync; pins do.
-  - Left for the map: dropping a project on a day to plan its next step, and setting a folder aside.
-- **The map** (next): the same tree pulled wide, with each project's next step, when it's planned, when it was last touched and the pomodoros left, beside Today, Tomorrow and Someday.
+  - Every key is in the shortcuts list (⌘/), "In the sidebar". A bare letter there is still the page's (F, E): only ⌘J goes to the jump box. Folded folders and the width belong to each Mac and don't sync; pins do.
+- **The map** (built, Jan 2027): the same tree pulled wide, with each project's next step, when it's planned, when it was last touched and the pomodoros left, beside the lists from Settings, Writing (Today, Tomorrow, Someday). ⇧⌘\, View → Map, the arrows by "Pages", or drag the sidebar's edge far right.
+  - **It's a look, not a place**: going anywhere (a page, a line, a search, Settings), Esc or Done brings the page back. It isn't remembered, and Back doesn't stop at it.
+  - **Drop a project on a list** to plan its next step that isn't planned yet; drop a step, or a line from another list, to plan or move that one. 1, 2 and 3 do it for the selected projects. It's the same linked line ⇧⌘T writes, and each can be undone as long as the list hasn't changed since.
+  - **A click anywhere on a project shows its steps**, like a folder, and an arrow says so (the owner: only the small "+8" opened it, and that was easily missed). "Show all steps" opens every one. The page itself is Open on the row, ↵ or a double-click. What you opened stays open until you quit.
+  - **Nothing planned** and **Gone quiet** (not touched for 14 days) narrow it to projects with something left.
+  - The bright part of a bar is what's on the first two lists. Plans on the lists aren't rows in the tree; any other plan is.
+  - **Setting a folder aside** dims it and takes it out of every total above it. It syncs (`settings.aside`), and nothing on disk changes.
+  - Needs a window wider than 780px.
 - The web app gets the new sidebar after the Mac app.
 
 ## Pages as Markdown files (built, Dec 2026)
