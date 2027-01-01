@@ -13,6 +13,8 @@ export interface Doc {
   folded: Record<LineKey, boolean>;
   zoom: LineKey | null;
   created: number | null; updated?: number;
+  /** The folder it's in ("Clients/Northwind"); '' at the top level. */
+  dir: string;
   file: string | null; meta: string[];
 }
 export interface StarterTag { name: string; hint: string; color: string }
@@ -41,7 +43,9 @@ export interface Run {
 }
 export interface AppState {
   v: number; current: string; docs: Doc[]; settings: Settings; pomoStreak: number; run: Run | null;
-  wins: { day: string; n: number }; onDisk: boolean; folder: string | null; unsynced: string[]; [more: string]: unknown;
+  wins: { day: string; n: number }; onDisk: boolean; folder: string | null; unsynced: string[];
+  /** Every folder in order, empty ones too; null until there has been one. `unmade`: not on disk yet (Mac app). */
+  folders: string[] | null; unmade: string[]; [more: string]: unknown;
 }
 
 // ─── Parsing ───

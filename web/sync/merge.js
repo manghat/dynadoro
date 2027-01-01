@@ -218,6 +218,32 @@
     return out;
   }
 
+  // ─── Folders ───
+  // { list: [path], at: { page id: path } }: every folder in order ("Clients", "Clients/Northwind"), and the folder each
+  // page is in (none: the top level). They travel in the account's settings, not on the pages: an app from before folders
+  // passes settings on as they are, but would take a field it doesn't know off every page it sends.
+  const okDir = (p) => (typeof p === 'string' ? p.normalize('NFC').split('/').filter((x) => x && x[0] !== '.' && !/[\u0000-\u001f\u007f]/.test(x)).slice(0, 12).join('/') : '');
+  // Safe paths only, every parent listed, and one spelling for names that differ only by case (one folder on a Mac).
+  // The same input gives the same answer on every device, and tidying twice changes nothing.
+  function tidyFolders(f) {
+    const seen = new Map(), list = [], at = {};
+    const add = (p) => okDir(p).split('/').filter(Boolean).reduce((up, x) => {
+      const path = up ? `${up}/${x}` : x, k = path.toLowerCase();
+      if (!seen.has(k)) { seen.set(k, path); list.push(path); }
+      return seen.get(k);
+    }, '');
+    ((f && f.list) || []).forEach(add);
+    Object.keys((f && f.at) || {}).sort().forEach((id) => { const p = add(f.at[id]); if (p) at[id] = p; });
+    return { list, at };
+  }
+  // A folder deleted on one side comes back if the other side put a page in it meanwhile.
+  function mergeFolders(base, mine, theirs, pages) {
+    const b = (base && base.list) || [], m = mine && mine.list, t = theirs && theirs.list;
+    const at = !mine ? theirs.at : !theirs ? mine.at : mergeMap(base && base.at, mine.at, theirs.at);
+    const list = !m ? t : !t ? m : (same(m, b) ? [...t, ...m] : [...m, ...t]).filter((x) => (m.includes(x) && t.includes(x)) || !b.includes(x));
+    return tidyFolders({ list, at: Object.fromEntries(Object.entries(at || {}).filter(([id]) => pages[id])) });
+  }
+
   // ─── The whole account ───
   // { pages: { id: page }, order: [id], settings, wins: { day, n }, pomoStreak, run: { v, at }, links: { id: link } }
   function mergeVault(base, mine, theirs) {
@@ -230,6 +256,8 @@
     for (const id of [...(first[0] || []), ...(first[1] || []), ...Object.keys(pages)]) if (pages[id] && !order.includes(id)) order.push(id);
     const out = { pages, order };
     if (mine.settings || theirs.settings) out.settings = mergeMap(b.settings, mine.settings, theirs.settings);
+    const fm = mine.settings && mine.settings.folders, ft = theirs.settings && theirs.settings.folders;
+    if (fm || ft) out.settings.folders = mergeFolders(b.settings && b.settings.folders, fm, ft, pages);
     if (mine.links || theirs.links) out.links = mergeMap(b.links, mine.links, theirs.links);
     if (mine.wins || theirs.wins) {
       const m = mine.wins || { day: '', n: 0 }, t = theirs.wins || { day: '', n: 0 };
@@ -245,7 +273,7 @@
     return out;
   }
 
-  const api = { stable, same, score, align, mergeLine, mergeText, followLine, followCol, mergeMap, mergePage, mergeVault };
+  const api = { stable, same, score, align, mergeLine, mergeText, followLine, followCol, mergeMap, mergePage, mergeVault, tidyFolders };
   if (typeof module === 'object' && module.exports) module.exports = api;
   else root.DynaMerge = api;
 })(typeof self !== 'undefined' ? self : globalThis);

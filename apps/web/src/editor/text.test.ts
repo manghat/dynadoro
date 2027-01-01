@@ -22,7 +22,7 @@ describe("the difference between two pages", () => {
   });
 });
 describe("where a dragged line may land", () => {
-  const core = createCore({ v: 4, docs: [], settings: {} }, { now: () => 0 }), L = (text: string) => core.lines({ id: "x", kind: "project", text, name: "", progress: {}, took: {}, folded: {}, zoom: null, created: 0, file: null, meta: [] } as Doc);
+  const core = createCore({ v: 4, docs: [], settings: {} }, { now: () => 0 }), L = (text: string) => core.lines({ id: "x", kind: "project", text, name: "", progress: {}, took: {}, folded: {}, zoom: null, created: 0, dir: "", file: null, meta: [] } as Doc);
   it("is never deeper than one under the line above", () => expect(dropDepths(L("A\n  b\nC"), [[2, 2]], 2, 1, 0).map((d) => d.depth)).toEqual([0, 1, 2]));
   it("never adopts the line below", () => expect(dropDepths(L("A\n  b\n  c\nD"), [[3, 3]], 2, 1, 0).map((d) => d.depth)).toEqual([1, 2]));
 });

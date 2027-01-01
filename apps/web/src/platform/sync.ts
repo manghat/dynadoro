@@ -57,8 +57,10 @@ export interface SyncControl {
 
 const syncPage = (d: Doc): Json => copy({ kind: d.kind, name: d.name, text: d.text, progress: d.progress, took: d.took || {}, folded: d.folded, zoom: d.zoom || null, meta: d.meta, created: d.created });
 const pageFields = (p: Json): Partial<Doc> => copy({ kind: p.kind, name: p.name, text: p.text, progress: p.progress, took: p.took || {}, folded: p.folded, zoom: p.zoom, meta: p.meta, ...(p.created != null ? { created: p.created } : {}) }) as Partial<Doc>;
+/** Every folder, and which one each page is in. They travel in the settings (docs/SYNC.md "Folders"). */
+const places = (s: AppState) => Merge.tidyFolders({ list: s.folders ?? [], at: Object.fromEntries(s.docs.filter((d) => d.dir).map((d) => [d.id, d.dir])) });
 const uid = () => Math.random().toString(36).slice(2, 10);
-const blank = (kind: unknown): Doc => ({ id: uid(), kind: kind === "project" ? "project" : "plan", name: "", text: "", progress: {}, took: {}, folded: {}, zoom: null, created: Date.now(), file: null, meta: [] });
+const blank = (kind: unknown): Doc => ({ id: uid(), kind: kind === "project" ? "project" : "plan", name: "", text: "", progress: {}, took: {}, folded: {}, zoom: null, created: Date.now(), dir: "", file: null, meta: [] });
 
 interface RunMark { v: AppState["run"]; at?: number }
 export function createSyncControl(o: SyncParts): SyncControl {
@@ -71,7 +73,7 @@ export function createSyncControl(o: SyncParts): SyncControl {
     pages: () => Object.fromEntries(core.state.docs.map((d) => [d.id, syncPage(d)])),
     order: () => core.state.docs.map((d) => d.id),
     extras: () => ({
-      settings: copy(Object.fromEntries(Object.entries(core.state.settings).filter(([k]) => !LOCAL.has(k)))),
+      settings: { ...copy(Object.fromEntries(Object.entries(core.state.settings).filter(([k]) => !LOCAL.has(k)))), ...(core.state.folders ? { folders: places(core.state) } : {}) },
       wins: copy(core.state.wins) as unknown as Json, pomoStreak: core.state.pomoStreak || 0, run: copy(core.state.run),
     }),
     apply(vault) {
@@ -84,7 +86,11 @@ export function createSyncControl(o: SyncParts): SyncControl {
           p.zoom = core.zoomAfter(d, p.text as string); // what's open here stays open
           return Merge.same(syncPage(d), p) ? d : Object.assign(d, pageFields(p));
         });
-        for (const [k, x] of Object.entries(v.settings ?? {})) if (!LOCAL.has(k)) s.settings[k] = copy(x);
+        for (const [k, x] of Object.entries(v.settings ?? {})) if (k !== "folders" && !LOCAL.has(k)) s.settings[k] = copy(x);
+        if (v.settings?.folders) {
+          const f = Merge.tidyFolders(v.settings.folders);
+          s.folders = f.list; s.docs.forEach((d) => { d.dir = f.at[d.id] || ""; });
+        }
         if (v.wins) s.wins = copy(v.wins);
         if (v.pomoStreak !== undefined) s.pomoStreak = v.pomoStreak;
         if (v.run) s.run = copy(v.run.v) || null;

@@ -22,10 +22,13 @@ export interface Oracle {
   press(act: string): void;
   /** The sounds it has played, by cue, since the last call. */
   cues(): string[];
+  /** As the Mac app: what it has posted to the shell since the last call, and the shell's answers (Tempo.disk). */
+  posted(): Record<string, any>[];
+  disk(msg: unknown): void;
   close(): void;
 }
 
-export function loadOracle(state: unknown = null, now = Date.UTC(2026, 11, 1, 9, 0, 0)): Oracle {
+export function loadOracle(state: unknown = null, now = Date.UTC(2026, 11, 1, 9, 0, 0), mac: unknown = null): Oracle {
   const html = read("index.html").replace(/<script[\s\S]*?<\/script>/g, "").replace(/<link[^>]*>/g, "");
   const quiet = new VirtualConsole();
   const errors: unknown[] = [];
@@ -33,6 +36,9 @@ export function loadOracle(state: unknown = null, now = Date.UTC(2026, 11, 1, 9,
   const dom = new JSDOM(html, { url: "http://localhost/web/?test", runScripts: "outside-only", pretendToBeVisual: false, virtualConsole: quiet });
   const w = dom.window as unknown as Record<string, any>;
   w.__now = now;
+  // `mac`: run inside the Mac shell, with this as the pages folder it found at launch.
+  const sent: string[] = [];
+  if (mac) { w.__post = (s: string) => sent.push(s); dom.window.eval("window.webkit = { messageHandlers: { tempo: { postMessage: (m) => __post(JSON.stringify(m)) } } }"); w.__TEMPO_DISK__ = dom.window.eval(`(${JSON.stringify(mac)})`); if (state) w.__TEMPO_STATE__ = dom.window.eval(`(${JSON.stringify(state)})`); }
   if (state) w.localStorage.setItem("tempo.v2", JSON.stringify(state));
   dom.window.eval(`(() => {
     const Real = Date;
@@ -67,6 +73,8 @@ export function loadOracle(state: unknown = null, now = Date.UTC(2026, 11, 1, 9,
       for (const [id, t] of all) if (t.ms === ms && t.at > w.__now) w.__later.set(id, t); else if (t.ms === ms) t.fn(); },
     press(act) { const b = w.document.createElement("button"); b.dataset.act = act; w.document.body.append(b); b.click(); b.remove(); },
     cues: () => w.__cues.splice(0),
+    posted: () => sent.splice(0).map((s) => JSON.parse(s)),
+    disk: (m) => w.Tempo.disk(dom.window.eval(`(${JSON.stringify(m)})`)),
     close: () => dom.window.close(),
   };
 }

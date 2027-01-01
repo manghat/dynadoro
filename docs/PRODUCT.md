@@ -169,6 +169,14 @@ The owner asked for "a web version of the app … where data is stored in local 
 ## Updates (built, Nov 2026)
 Installed copies check GitHub releases once a day and offer a one-click update that keeps pages and any running timer. Installing is always the user's choice: no silent updates. The check can be turned off, and it is the app's only network request unless you use sync or a live link. No Sparkle and no update server: the GitHub release that `release.sh` already makes is the feed. Copies on 2.0 have no updater, so they need one manual reinstall (the install line or `brew upgrade`).
 
+## Folders and the map (decided 1 Jan 2027)
+For a power user who manages many lists and plans across all of them. Three prototypes were shown; the owner chose C, the Map.
+- **Folders are real folders** in the pages folder, visible in Finder. Built underneath, with no way to make one in the app yet (`docs/ARCHITECTURE.md`, "Folders").
+- **Only folders hold pages.** Pages inside pages are left out.
+- **The sidebar** (next): at its everyday width a tree of folders and pages, with pinned pages on top, dragging, ⌘J to jump, and undo. The slim rail and ⌘1–9 show pinned pages only.
+- **The map** (after that): the same tree pulled wide, with each project's next step, when it's planned, when it was last touched and the pomodoros left, beside Today, Tomorrow and Someday.
+- The web app gets the new sidebar after the Mac app.
+
 ## Pages as Markdown files (built, Dec 2026)
 The owner asked: "We should be able to export and import as markdown files (and everything should be saved ideally as markdown files)." Design and rules: `docs/ARCHITECTURE.md`, "Pages on disk". Decisions:
 - Each page is a `.md` file in iCloud Drive's `Dynadoro` folder, so pages sync to the owner's other Macs (owner's call, Dec 2026); `~/Documents/Dynadoro/` when iCloud Drive is off. Pages from 2.2 move there on first launch, and a folder still called `Tempo` (the app's name until 2.7) is renamed to `Dynadoro`. Settings → Pages shows the folder, opens it in Finder, and can move it. The files are the source of truth for pages; `state.json` keeps settings, the running timer and a safety copy of the pages.

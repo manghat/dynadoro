@@ -1,6 +1,7 @@
 // Dynadoro's thinking, with no screen attached: the parser, roll-up, answers and the timer. See docs/WEBAPP.md.
 // Each file below adds its functions to one shared context (ctx.ts), so a part can only use the parts before it.
 export * from "./types";
+export { tidyFolders, type Folders } from "./folders";
 import type { AppState, Core, CoreHost } from "./types";
 import type { Base, LiveRun } from "./ctx";
 import { makeAnswers } from "./answers";

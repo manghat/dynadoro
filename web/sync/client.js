@@ -206,7 +206,9 @@
       const pages = { ...mine.pages }; drop.forEach((id) => delete pages[id]);
       const local = { ...mine, pages, order: mine.order.filter((id) => pages[id]) };
       if (stays && drop.includes(mine.run.v.docId)) local.run = { ...mine.run, v: { ...mine.run.v, docId: twin(mine.run.v.docId) } };
-      return { local, base: { pages: {}, settings: mine.settings, run: stays ? theirs.run : mine.run, wins: mine.wins, pomoStreak: mine.pomoStreak, links: {} } };
+      // Folders join up rather than one side's winning: this device's pages keep the place they had.
+      const { folders, ...settings } = mine.settings || {};
+      return { local, base: { pages: {}, settings, run: stays ? theirs.run : mine.run, wins: mine.wins, pomoStreak: mine.pomoStreak, links: {} } };
     }
 
     // A page with a live link reaches this account's devices twice: through the link, and in here. Merging it on both

@@ -12,6 +12,7 @@ export interface MergeApi {
   mergeText(base: string, mine: string, theirs: string): string;
   mergeMap(base: Json | undefined, mine: Json | undefined, theirs: Json | undefined): Json;
   mergeVault(base: Json | null, mine: Json, theirs: Json | null): Json;
+  tidyFolders(f: unknown): { list: string[]; at: Record<string, string> };
 }
 export interface SyncHost {
   pages(): Record<string, Json>; order(): string[]; extras(): { settings: Json; wins: Json; pomoStreak: number; run: unknown };
