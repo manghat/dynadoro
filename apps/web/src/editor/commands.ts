@@ -3,7 +3,7 @@
 import { deleteLineBoundaryBackward, isolateHistory, redo, undo } from "@codemirror/commands";
 import { EditorSelection, Transaction, type ChangeSpec, type EditorState } from "@codemirror/state";
 import { EditorView, type KeyBinding } from "@codemirror/view";
-import { SUB_RE, itemOf, subEnd, type Kind, type Line } from "@dynadoro/core";
+import { SUB_RE, itemOf, onSize, subEnd, type Kind, type Line } from "@dynadoro/core";
 import { deleteChar } from "./basekeys";
 import type { Controller } from "./controller";
 import { hiddenAt, hiddenField, neighbour, shownSpan, structural, subMark, textStart } from "./hidden";
@@ -303,7 +303,7 @@ export function withUnits(c: Controller, text: string, from: Kind, to: Kind): st
   const L = c.core.lines({ ...c.doc, id: "", kind: from, text });
   return text.split("\n").map((raw, i) => {
     if (L[i]?.type !== "task" && L[i]?.type !== "group") return raw;
-    const a = defaultUnit(from, !!L[i].isBreak); return a === defaultUnit(to, !!L[i].isBreak) ? raw : raw.replace(/(\d+(?:\.\d+)?)(\.?\s*)$/, `$1${a}$2`);
+    const a = defaultUnit(from, !!L[i].isBreak); return a === defaultUnit(to, !!L[i].isBreak) ? raw : onSize(raw, (s) => s.replace(/(\d+(?:\.\d+)?)(\.?\s*)$/, `$1${a}$2`));
   }).join("\n");
 }
 export const clipboard = (c: Controller) => {

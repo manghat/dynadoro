@@ -6,7 +6,7 @@
 import type { Kind, Token } from "./types";
 import type { PLine } from "./ctx";
 import type { Links } from "./links";
-import { BREAK_RE, BULLET_RE, MDLINK_RE, MD_BOX_RE, MD_CODE_RE, MD_EMPH, SUB_RE, TAG_RE, TAIL_RE, URL_RE, WIKI_RE, isComment, isQuestion, leadOf, linkSpans, taskMatch } from "./text";
+import { BREAK_RE, BULLET_RE, MDLINK_RE, MD_BOX_RE, MD_CODE_RE, MD_EMPH, SUB_RE, TAG_RE, TAIL_RE, URL_RE, WIKI_RE, DATE_TOK, cutDates, isComment, isQuestion, leadOf, linkSpans, taskMatch } from "./text";
 
 const web = (u: string) => (/^www\./i.test(u) ? "https://" + u : u);
 type Span = [from: number, to: number];
@@ -60,7 +60,7 @@ export function makeTokens({ resolveLink }: Links) {
     }
     // The text from `at` on: a mark at its start, then the rest as a line of its own.
     function read(at: number) {
-      const rest = raw.slice(at), t = rest.trim(), end = raw.length;
+      let rest = raw.slice(at), end = raw.length; const t = rest.trim();
       if (!t) return;
       const a = at + leadOf(rest).length, body = raw.slice(a);
       if (isQuestion(t)) return add(at, end, "hl-q");
@@ -84,6 +84,9 @@ export function makeTokens({ resolveLink }: Links) {
       if (li) { add(a, a + li[1]!.length, /\d/.test(li[1]!) ? "md-num" : "md-li"); return read(a + li[0].length); }
       const dm = body.match(/^(✓|✔|\[x\])(\s*)/i);
       if (dm) { const x = a + dm[0].length; add(a, a + dm[1]!.length, "hl-check"); add(x, end, "hl-done"); return read(x); }
+      // Dates at the end of a line are chips of their own, after everything the line says.
+      const [said, dates] = cutDates(rest);
+      if (dates) { for (const d of dates.matchAll(new RegExp(DATE_TOK, "gi"))) { const x = at + said.length + d.index; add(x, x + d[0].length, "hl-date"); } rest = said; end = at + said.length; }
       const m = taskMatch(rest.replace(BULLET_RE, "").trim()) && rest.match(TAIL_RE);
       if (!m || !m[1]!.trim()) { add(at, end, "hl-note"); return inline(at, end); }
       const brk = BREAK_RE.test(rest), num = at + m[1]!.length, had = out.length + 1;

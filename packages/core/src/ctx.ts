@@ -21,6 +21,8 @@ export interface PLine extends Line {
   /** Code blocks: the line's part in it, the line that opens it, its language, marks and the code beside them. */
   fence?: "open" | "body" | "close"; at?: number; lang?: string; one?: boolean; marks?: number; code?: string;
   heading?: number;
+  /** Dates at the end of the line: the day to do it, the day it's due, a time, how it repeats. Not part of its name. */
+  dates?: import("./text").Dates;
   /** Has a step somewhere under it. */
   branch?: boolean;
   /** A project parent's own number is in minutes. */

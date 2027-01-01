@@ -294,7 +294,39 @@ Marketing and planning - 3
   // A subline (docs/PRODUCT.md, "Sublines"): `//> text`, indented, right under its item or another of its sublines. Anywhere
   // else it's the quiet comment it always was, which is also how versions without sublines read it.
   const SUB_RE = /^\/\/>(?: |$)/;
+  // ─── Dates (docs/PRODUCT.md, "Dates") ───
+  // A line can end in dates: `!2027-01-15` the day to do it, `!by 2027-01-15` the day it's due, `!14:00` a time, `!every fri`
+  // how it comes back. They go after the size and aren't part of the line's name, so changing a date never changes its key
+  // (logged pomodoros, folds and links stay). Anything else after a `!` is just text, and so is a day that doesn't exist.
+  const EVERY = 'day|weekday|week|month|\\d{1,2} (?:days|weeks|months)|mon|tue|wed|thu|fri|sat|sun|\\d{1,2}(?:st|nd|rd|th)';
+  const DATE_TOK = `!(?:(by )?(\\d{4}-\\d\\d-\\d\\d)|(\\d\\d:\\d\\d)|every (${EVERY}))`;
+  const DATE_END_RE = new RegExp(`\\s+${DATE_TOK}\\s*$`, 'i');
+  const realDay = (d) => { const t = new Date(`${d}T00:00:00Z`); return !isNaN(+t) && t.toISOString().slice(0, 10) === d; };
+  const realTime = (t) => +t.slice(0, 2) < 24 && +t.slice(3) < 60;
+  // A line as [what it says, its dates as typed]: 'Copy - 2 !2027-01-15' → ['Copy - 2', ' !2027-01-15'].
+  function cutDates(s) {
+    if (!s.includes('!')) return [s, ''];
+    let end = s.length;
+    for (;;) {
+      const m = s.slice(0, end).match(DATE_END_RE);
+      if (!m || !s.slice(0, m.index).trim() || (m[2] && !realDay(m[2])) || (m[3] && !realTime(m[3]))) break;
+      end = m.index;
+    }
+    return [s.slice(0, end), s.slice(end)];
+  }
+  // The dates in a line's tail. The last of each kind counts.
+  function readDates(tail) {
+    const out = {};
+    for (const m of tail.matchAll(new RegExp(DATE_TOK, 'gi'))) {
+      if (m[2]) out[m[1] ? 'by' : 'when'] = m[2]; else if (m[3]) out.time = m[3]; else out.every = m[4].toLowerCase();
+    }
+    return out;
+  }
+  const writeDates = (d) => `${d.when ? ` !${d.when}` : ''}${d.time ? ` !${d.time}` : ''}${d.every ? ` !every ${d.every}` : ''}${d.by ? ` !by ${d.by}` : ''}`;
+  // Changes the size at the end of a line, leaving the dates after it alone.
+  const onSize = (raw, fn) => { const [body, tail] = cutDates(raw); return fn(body) + tail; };
   function taskMatch(line) {
+    line = cutDates(line)[0];
     const m = line.match(SEP_RE) || line.match(UNIT_RE);
     return m && m[1].trim() && !/^[-–—:|=@]+$/.test(m[1].trim()) ? m : null;
   }
@@ -365,7 +397,8 @@ Marketing and planning - 3
       if (isQuestion(t)) return Object.assign(l, { type: 'q', q: t.slice(1).trim().toLowerCase(), name: t.toLowerCase(), title: t });
       // `- [x] ` is checked like `✓ `; `- [ ] ` is a checkbox not ticked yet. Either way the box isn't part of the name.
       const box = t.match(MD_BOX_RE);
-      const own = box ? box[1] !== ' ' : DONE_RE.test(t), line = (box ? t.slice(box[0].length) : t.replace(DONE_RE, '').replace(BULLET_RE, '')).trim();
+      const own = box ? box[1] !== ' ' : DONE_RE.test(t), [line, dates] = cutDates((box ? t.slice(box[0].length) : t.replace(DONE_RE, '').replace(BULLET_RE, '')).trim());
+      if (dates) l.dates = readDates(dates);
       // A separator still waiting for its number ("Development - ") isn't part of the name.
       const label = line.replace(/\s+[-–—:|=@]+$/, '') || line;
       Object.assign(l, { own, type: 'note', name: label.toLowerCase(), title: cap(plainText(label)) });
@@ -975,7 +1008,7 @@ Marketing and planning - 3
       const core = t.replace(DONE_RE, '').replace(BULLET_RE, '').trim(), m = taskMatch(core);
       const brk = BREAK_RE.test(core);
       if (!m || m[3] || defaultUnit(from, brk) === defaultUnit(to, brk)) return raw;
-      return raw.replace(/(\d+(?:\.\d+)?)(\.?\s*)$/, `$1${defaultUnit(from, brk)}$2`);
+      return onSize(raw, (s) => s.replace(/(\d+(?:\.\d+)?)(\.?\s*)$/, `$1${defaultUnit(from, brk)}$2`));
     }).join('\n');
   }
   // The clipboard remembers which kind of page a copy came from (a private type, plus this window's memory of it).
@@ -1053,15 +1086,18 @@ Marketing and planning - 3
     if (li) return `${esc(ws)}<span class="${/\d/.test(li[1]) ? 'md-num' : 'md-li'}">${esc(li[1])}</span>${esc(li[2])}${hlLine(body.slice(li[0].length), kind, estimate)}`;
     const dm = body.match(/^(✓|✔|\[x\])(\s*)/i);
     if (dm) return `${esc(ws)}<span class="hl-check">${esc(dm[1])}</span>${esc(dm[2])}<span class="hl-done">${hlLine(body.slice(dm[0].length), kind, estimate)}</span>`;
+    // Dates at the end of a line are chips of their own, after everything the line says.
+    const [said, dates] = cutDates(raw), after = dates.replace(new RegExp(DATE_TOK, 'gi'), '<span class="hl-date">$&</span>');
+    raw = said;
     const tm = taskMatch(raw.replace(BULLET_RE, '').trim());
     const m = tm && raw.match(TAIL_RE);
-    if (!m || !m[1].trim()) return `<span class="hl-note">${mdInline(raw)}</span>`;
+    if (!m || !m[1].trim()) return `<span class="hl-note">${mdInline(raw)}</span>${after}`;
     const brk = BREAK_RE.test(raw), cls = brk ? 'hl-break' : 'hl-task';
     const pre = mdInline(m[1])
       .replace(/\(([^)]*)\)/g, '<span class="hl-paren">($1)</span>')
       .replace(/([-–—:|=@])(\s*)$/, '<span class="hl-sep">$1</span>$2');
     const est = estimate ? ` hl-est${estimate === 'over' ? ' over' : ''}` : '';
-    return `<span class="${cls}">${pre}${numHTML(m[2], kind, est, brk)}</span>`;
+    return `<span class="${cls}">${pre}${numHTML(m[2], kind, est, brk)}</span>${after}`;
   }
   // A line in a code block: plain text in the code font. Its ``` marks show (quietly) only while the caret is in the block.
   function codeHTML(raw, l) {
@@ -2263,8 +2299,8 @@ Marketing and planning - 3
     const lines = doc.text.split('\n');
     // A line in minutes gets ten more minutes (as a plan's "+10 min"); a line in pomodoros keeps the unit it was written in.
     const mins = task.count == null, next = mins ? Math.max(task.mins, doc.progress[key] || 0) + 10 : Math.max(task.count, doc.progress[key] || 0) + 1;
-    lines[task.line] = mins ? lines[task.line].replace(new RegExp(`(\\d+(?:\\.\\d+)?)\\s*(?:${UNIT})?\\.?(\\s*)$`, 'iu'), `${Math.round(next)}m$2`)
-      : lines[task.line].replace(new RegExp(`(\\d+(?:\\.\\d+)?)(\\s*(?:${UNIT})?\\.?\\s*)$`, 'iu'), `${next}$2`);
+    lines[task.line] = onSize(lines[task.line], (s) => (mins ? s.replace(new RegExp(`(\\d+(?:\\.\\d+)?)\\s*(?:${UNIT})?\\.?(\\s*)$`, 'iu'), `${Math.round(next)}m$2`)
+      : s.replace(new RegExp(`(\\d+(?:\\.\\d+)?)(\\s*(?:${UNIT})?\\.?\\s*)$`, 'iu'), `${next}$2`)));
     const text = lines.join('\n');
     // An editor showing this page re-reads it and keeps the caret where it was.
     onDocText(doc, text);
@@ -5064,7 +5100,7 @@ Marketing and planning - 3
 
   // tests/outline.html loads the app with ?test and checks the roll-up through these (no effect otherwise).
   if (/[?&]test\b/.test(location.search)) {
-    window.TempoTest = { state: () => S, onDocText, planFor, plannedSteps, parseLines, writeUnits, measure, pomoSegs, rollup, projectStats, planSnapshot, planSchedule, ledgerRows, answerQ, zoomSummary,
+    window.TempoTest = { state: () => S, onDocText, planFor, plannedSteps, parseLines, cutDates, readDates, writeDates, hlLine, writeUnits, measure, pomoSegs, rollup, projectStats, planSnapshot, planSchedule, ledgerRows, answerQ, zoomSummary,
       dockHTML, budgetMarks, hlLine, hlSub, toggleChecks, moveBlock, carryKeys, doneBranches, lineMarks, renderAll: () => renderAll(),
       tokenAt, resolveLink, tagIndex, tagged, litLines, backlinks, linkTextFor, tagSuggestions, starterTags, tagsHTML: () => tagsHTML(),
       editors, curDoc: () => curDoc(), select: (id) => select(id),

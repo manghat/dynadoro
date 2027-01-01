@@ -20,6 +20,8 @@ const ODD = ["# later", "## Heading **b**", "// quiet", "#idea", "---", "> quote
 
 const SUBS = ["//> call Sam first", "//> buy milk - 20 #work", "//> **b** [[Launch]]", "//> ", "//>", "//> ? left", "//> ```", "//>x"], NO_SUBS = process.env.SUBS === "0";
 
+const DATES = [" !2027-01-15", " !by 2027-02-01", " !14:00", " !every fri", " !every 2 weeks", " !2027-01-15 !by 2027-02-01", " !2027-01-15 !every 1st", " !2027-02-30", " !25:00", " !soon", "!2027-01-15", " !2027-01-15 then more"], NO_DATES = process.env.DATES === "0";
+
 function line(r: Rand, asked: boolean) {
   const x = r.next();
   if (x < 0.07) return "";
@@ -29,11 +31,13 @@ function line(r: Rand, asked: boolean) {
   return `${r.chance(0.2) ? "✓ " : ""}${words}${r.chance(0.15) ? r.pick([" #deep", " #work/clients", " #x"]) : ""}${r.pick(TAILS)}`;
 }
 export function pageText(r: Rand, max = 14, asked = true): string {
-  const out: string[] = [], subs = NO_SUBS ? null : rng(r.peek()); let depth = 0;
+  const out: string[] = [], subs = NO_SUBS ? null : rng(r.peek()), dates = NO_DATES ? null : rng(r.peek() ^ 0x2f6e2b1); let depth = 0;
   for (let i = 1 + r.int(max); i > 0; i--) {
     depth = Math.max(0, Math.min(5, depth + r.pick([-2, -1, -1, 0, 0, 0, 1, 1])));
     if (!out.length) depth = 0;
-    const t = line(r, asked);
+    let t = line(r, asked);
+    // Dates at the end of some lines, real and not. DATES=0 leaves them out (and the same pages otherwise).
+    if (t && dates?.chance(0.2)) t += dates.pick(DATES);
     out.push(t && (r.chance(0.04) ? "\t".repeat(depth) : " ".repeat(depth * 2 + (r.chance(0.04) ? 1 : 0))) + t);
     // Sublines, right under a line or somewhere they don't belong. SUBS=0 leaves them out (and the same pages otherwise).
     if (subs) for (let k = subs.chance(0.18) ? 1 + subs.int(2) : 0; k > 0; k--) out.push(" ".repeat(depth * 2 + subs.pick([2, 2, 2, 4, 0])) + subs.pick(SUBS));

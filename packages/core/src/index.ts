@@ -123,7 +123,7 @@ export function coreOf(c: Assembled): Core {
 export { isSample } from "./state";
 // What the editor needs to know about sublines (docs/PRODUCT.md "Sublines").
 export { itemOf, subEnd } from "./outline";
-export { SUB_RE, codeFences } from "./text";
+export { SUB_RE, codeFences, cutDates, onSize, readDates, writeDates, type Dates } from "./text";
 
 /** Older shapes to today's, exactly as the shipped app does it. */
 export function migrate(saved: unknown): AppState {
