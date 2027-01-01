@@ -1,6 +1,8 @@
 # 30 · Things to try: report
 
-**In short:** build two lists, *first day* and *first project*. They teach what a new person is least likely to find, and a phone gets its own wording of the first. Put them in the sidebar above Settings, one at a time, only for people who are new. When dates ship, they bring the third list.
+**In short:** build two lists, *first day* and *first project*. They teach what a new person is least likely to find, and a phone gets its own wording of the first. Put them in the sidebar above Settings, one at a time, only for people who are new. When dates ship, they bring the third list, and Ahead its own.
+
+**Decided by the owner (1 Jan 2027):** the first-day list, in the sidebar above Settings, after trying the mockup. Ahead gets a list of its own.
 
 Nothing in the app changed. There's a mockup in `prototypes/try-list/`, which is the real app page with the list added (`NOTES.md` says how to open it): [first day](../../prototypes/try-list/day.png), [on a phone](../../prototypes/try-list/phone.png).
 
@@ -55,10 +57,18 @@ Keys are the Mac's. The web app should print whichever key works in that browser
 On a phone `split` is hidden, so: *Indent a line to make it a step of the one above*. Planning is *Swipe a step left, then Plan for*.
 
 ### 3. Dates, when they ship
-**Sets it off:** the first `!` typed, or the first visit to Ahead. People updating get the one-line offer (section 4). The prototype has nine items; I'd keep five:
-*Put the caret on a line, type `!`, then `wed`* · *Type `!by 20 jan` for a deadline* · *⇧↓ over a few lines, then `!`* · *Press on a date and drag up or down* · *Lay out a whole project*.
+**Sets it off:** the first `!` typed. People updating get the one-line offer (section 4). The prototype has nine items; I'd keep four here:
+*Put the caret on a line, type `!`, then `wed`* · *Type `!by 20 jan` for a deadline* · *⇧↓ over a few lines, then `!`* · *Press on a date and drag up or down*.
 
-Each is done when that change is kept. Leave out *Take what came due today*: it can only be done on a day when something is due, and its button is there then. The Ahead items wait until you've picked a view.
+Each is done when that change is kept. Leave out *Take what came due today*: it can only be done on a day when something is due, and its button is there then.
+
+**Ahead, a list of its own.** Sets it off: the first visit to Ahead. It ships with Ahead, and the exact words wait for the view you pick (Days, Week or Runway), as each is dragged differently.
+
+| Words, for now | Done when |
+|---|---|
+| Drag a step to another day | a drag changes its date |
+| Drag a flag to another day (Runway only) | a drag moves a deadline |
+| Lay out a whole project | the suggested days are kept. It starts on a project page, and Ahead shows the result |
 
 ### 4. Gestures, for someone who already has pages
 **Sets it off:** the first visit on a phone by someone whose account already has pages. Three items: the two swipes and the held number. Same words and checks as the first-day list, so it costs little once that exists.
@@ -131,7 +141,7 @@ Another device's changes don't go through these, so they won't tick anything. Th
 
 ## 6. Questions for you
 
-1. **Is the sidebar the right place?** I'd say yes. It's where your prototype has it, it's off the page, and there was room in a 700 px window. It is new chrome, though, which you've been removing.
+1. ~~Is the sidebar the right place?~~ **Yes** (owner, 1 Jan 2027).
 2. **Should a new person see it open, or as one line to click?** Open. The people who need it most won't click.
 3. **Should people who already use Dynadoro hear about the first two lists?** No. They can find them under `?`.
 4. **Should the Mac's first page become the web app's?** Yes, separately. It explains itself, and the list then only has to cover what a page can't say. *Launch* should stay, as the project list uses it.
