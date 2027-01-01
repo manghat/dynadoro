@@ -14,6 +14,8 @@ const make = (text: string, kind: "plan" | "project" = "project") => {
 test("a first visit gives the pages and settings the shipped app gives", () => {
   const o = loadOracle(null, NOW), was = JSON.parse(JSON.stringify(o.T.state())), mine = JSON.parse(JSON.stringify(migrate(null)));
   const tidy = (s: AppState) => ({ ...s, current: "", docs: s.docs.map((d) => ({ ...d, id: "", created: 0, updated: 0 })) });
+  // "Things to try" is kept apart from the pages on the web (apps/web/src/state/tried.ts).
+  expect(was.tryDay).toEqual({ did: [], away: false }); delete was.tryDay;
   expect(tidy(mine)).toEqual(tidy(was)); o.close();
 });
 test("older shapes come up to date the way the shipped app does it", () => {

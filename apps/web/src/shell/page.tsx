@@ -11,6 +11,7 @@ import { pageName } from "./places";
 import { Actions } from "./run-card";
 import { useCore, useShell } from "./shell";
 import { useSize, useTouch } from "./size";
+import { TryList } from "./try-list";
 
 const PageMenus = later(() => import("./menus").then((m) => m.PageMenus)), ShareMenu = later(() => import("./menus").then((m) => m.ShareMenu));
 
@@ -61,6 +62,7 @@ export function PageView({ id, at, tag }: { id: string; at?: string; tag?: strin
         <Actions r={ended} className="mt-2.5" />
       </section>}
       <Backlinks doc={doc} />
+      {phone && <TryList card />}
       {(core.state.settings.guide || empty) && <Guide kind={doc.kind} closable={!empty} />}
       <div className="h-[calc(var(--bar-bottom)+30vh)]" onPointerDown={(e) => { if (e.pointerType === "mouse") { e.preventDefault(); s.ledger.current?.focus("end"); } }} />
     </article>
