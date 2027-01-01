@@ -118,7 +118,7 @@ The owner: the panel's text "isn't really showing up in a useful manner" (deep l
 The owner asked for a list of keys and a key for it. **⌘/** opens it (from the panel too, which hands it to the window), as do Help → Keyboard Shortcuts and the View menu's last item. Esc or a click outside closes it. It's `KEYS` in app.js: keep it in step when a key changes.
 
 ## Collapsible sidebar (decided Dec 2026)
-The owner asked: "let's make the sidebar collapsible." ⌘\ (and ⌃⌘S, the macOS convention), View → Hide Sidebar, or the button at the window's top-left. Remembered in settings (`sideHidden`). Collapsed, it becomes a **slim rail of page rings** rather than nothing: the rings still show which pages exist, which one is current, which one is running (pulsing dot) and how far each has come, and hovering one gives its name, progress and ⌘ number. Hiding it fully would make ⌘1–9 guesswork and hide where the running page is. The width animates in 0.2s (instant with Reduce Motion) and the caret's line is held in place while the page re-wraps. Below 780px it hides by itself and slides over the page when asked (Esc, the scrim or picking a page closes it), like macOS apps do.
+The owner asked: "let's make the sidebar collapsible." ⌘\ (and ⌃⌘S, the macOS convention), View → Hide Sidebar, or the button at the window's top-left. Remembered in settings (`sideHidden`). Collapsed, it becomes a **slim rail** rather than nothing (since Jan 2027 of pinned pages, see "Folders and the map"; before that, of every page): the rings still show which pages exist, which one is current, which one is running (pulsing dot) and how far each has come, and hovering one gives its name, progress and ⌘ number. Hiding it fully would make ⌘1–9 guesswork and hide where the running page is. The width animates in 0.2s (instant with Reduce Motion) and the caret's line is held in place while the page re-wraps. Below 780px it hides by itself and slides over the page when asked (Esc, the scrim or picking a page closes it), like macOS apps do.
 
 ## Outlining (built, Nov 2026)
 Dynalist-style depth inside the same ledger. Full design and the psychology behind it: `docs/OUTLINE.md`. Decisions:
@@ -171,10 +171,17 @@ Installed copies check GitHub releases once a day and offer a one-click update t
 
 ## Folders and the map (decided 1 Jan 2027)
 For a power user who manages many lists and plans across all of them. Three prototypes were shown; the owner chose C, the Map.
-- **Folders are real folders** in the pages folder, visible in Finder. Built underneath, with no way to make one in the app yet (`docs/ARCHITECTURE.md`, "Folders").
+- **Folders are real folders** in the pages folder, visible in Finder (`docs/ARCHITECTURE.md`, "Folders").
 - **Only folders hold pages.** Pages inside pages are left out.
-- **The sidebar** (next): at its everyday width a tree of folders and pages, with pinned pages on top, dragging, ⌘J to jump, and undo. The slim rail and ⌘1–9 show pinned pages only.
-- **The map** (after that): the same tree pulled wide, with each project's next step, when it's planned, when it was last touched and the pomodoros left, beside Today, Tomorrow and Someday.
+- **The sidebar** (built, Jan 2027): a tree of folders and pages, one line each. At every level folders come first, then pages: that's an order real folders can keep.
+  - A folder's number is the pomodoros left in its projects. Plans don't count: they schedule the same work. A folded folder shows a dot when the open page is in it, and the countdown when the running one is.
+  - **Pinned pages** sit on top. The slim rail shows those (and the open and the running page), and ⌘1–9 go to them. Until you pin or unpin something yourself, your plans are the pinned pages.
+  - **Drag** a page or folder between rows (left or right chooses how deep), onto a folder, or onto the pins. Several at once with ⇧ or ⌘ click. The line shows where it will really land.
+  - **⌘J jumps** by any words of a name or its folders. "Clients / Northwind / Mailer" with ⇧↵ makes the page and the folders it needs.
+  - **Undo** (the note, or ⌘Z in the sidebar) for every move, rename and delete, and only that: what came after it stays. A deleted folder or page is a click away from coming back, so it isn't asked about first.
+  - Every key is in the shortcuts list (⌘/), "In the sidebar". Folded folders and the width belong to each Mac and don't sync; pins do.
+  - Left for the map: dropping a project on a day to plan its next step, and setting a folder aside.
+- **The map** (next): the same tree pulled wide, with each project's next step, when it's planned, when it was last touched and the pomodoros left, beside Today, Tomorrow and Someday.
 - The web app gets the new sidebar after the Mac app.
 
 ## Pages as Markdown files (built, Dec 2026)

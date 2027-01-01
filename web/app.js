@@ -1118,7 +1118,6 @@ Marketing and planning - 3
   const docById = (id) => S.docs.find((d) => d.id === id);
   const curDoc = () => docById(S.current) || S.docs[0];
   const docName = (d) => d.name || (d.kind === 'plan' ? 'Untitled plan' : 'Untitled project');
-  const sidebarOrder = () => [...S.docs.filter((d) => d.kind === 'plan'), ...S.docs.filter((d) => d.kind === 'project')];
 
   function select(id) {
     if (!docById(id)) return;
@@ -1127,11 +1126,12 @@ Marketing and planning - 3
     if (find && find.all) find = null; else if (find && id !== S.current) { find.cur = -1; find.from = null; }
     S.current = id; save(); renderAll();
   }
-  function newDoc(kind) {
-    const d = blankDoc(kind);
+  // In the folder you're in, unless told otherwise.
+  function newDoc(kind, dir = curDoc().dir || '', name = '') {
+    const d = { ...blankDoc(kind, name), dir };
     S.docs.push(d); S.current = d.id; settingsOn = false; save();
     renderAll();
-    setTimeout(() => { const n = $(IS_POP ? '#pName' : '#docName'); if (n) n.focus(); }, 60);
+    if (!name) setTimeout(() => { const n = $(IS_POP ? '#pName' : '#docName'); if (n) n.focus(); }, 60);
   }
   function deleteDoc(id) {
     const i = S.docs.findIndex((d) => d.id === id); if (i < 0) return;
@@ -1915,6 +1915,7 @@ Marketing and planning - 3
     if (!from || !to || from === to || (under(to, from) && to !== from)) return null;
     const parent = dirOf(to); if (parent) { const p = folderAt(parent); if (!p) return null; to = p + to.slice(parent.length); }
     if (to.toLowerCase() !== from.toLowerCase()) to = freeFolder(to);
+    if (S.side && Array.isArray(S.side.shut)) S.side = { ...S.side, shut: S.side.shut.map((x) => rebase(x, from, to)) };
     S.folders = S.folders.map((x) => rebase(x, from, to)); S.docs.forEach((d) => { d.dir = rebase(d.dir || '', from, to); });
     if (onDiskNow() && [...diskDirs].some((x) => under(x, from))) { // as if it's done: another move before the save builds on this one
       dirRenames.push({ from, to });
@@ -3120,6 +3121,8 @@ Marketing and planning - 3
       // Edit → Find (the page usually handles the keys itself first).
       if (c === 'find' || c === 'findAll') return openFind(c === 'findAll');
       if (c === 'findNext' || c === 'findPrev') return findStep(c === 'findNext' ? 1 : -1);
+      if (c === 'jump') { if (!IS_POP) openJump(); return; }
+      if (c === 'newFolder') { if (!IS_POP) newFolder(homeDir()); return; }
       if (c === 'back' || c === 'forward') return navGo(c === 'back' ? -1 : 1);
       if (c === 'zoomIn' || c === 'zoomOut' || c === 'zoomReset') { if (!IS_POP) pageZoom(c === 'zoomIn' ? 1 : c === 'zoomOut' ? -1 : 0); return; }
       cmd(c);
@@ -5448,7 +5451,8 @@ Marketing and planning - 3
       : `<span class="rcp-dot"></span><span class="rcp-t">${r.held ? `${esc(seg.title)} is ready` : 'Ready for the next one'}</span>${where}`;
     renderTick();
   }
-  if (!IS_POP) addEventListener('scroll', () => requestAnimationFrame(renderChip), { passive: true });
+  const markScrolled = () => document.body.classList.toggle('scrolled', scrollY > 2);
+  if (!IS_POP) addEventListener('scroll', () => { markScrolled(); requestAnimationFrame(renderChip); }, { passive: true });
 
   // The menu bar panel's summary and start button (the main window's are under the title and on the lines).
   function dockHTML(d, withRun) {
@@ -5504,41 +5508,353 @@ Marketing and planning - 3
       tags.map(([t, n]) => { const s = starterOf(t); return row(t, n, '', `#${t}${s && s.hint ? ` · ${s.hint}` : ''}`); }).join('')}${
       spare.map((s) => row(s.name, 0, ' starter', `#${s.name}${s.hint ? ` · ${s.hint}` : ''}. Type it on any line to use it`)).join('')}</div>`;
   }
-  function renderSide() {
-    const C = 2 * Math.PI * 8, order = sidebarOrder();
-    const item = (d) => {
-      const r = S.run, live = !!r && r.docId === d.id && r.phase !== 'done';
-      let frac = 0, sub;
-      if (d.kind === 'plan') {
-        // What Start would run, so it matches the dock.
-        const v = planSnapshot(d, null);
-        if (live && r.kind === 'plan') { frac = r.index / Math.max(1, r.items.length); sub = `Block ${r.index + 1} of ${r.items.length}`; }
-        else sub = v.length ? `${fmtDur(v.reduce((a, x) => a + x.mins, 0))} · ${plural(v.length, 'block')}` : 'Empty';
-      } else {
-        const st = projectStats(d);
-        frac = st.f ? st.fc / st.f : 0;
-        sub = !st.any ? 'Empty' : `${pageFrac(st).join(' of ')}${wholeP(st.fc) && wholeP(st.f) ? ` pomodoro${Math.round(st.f / S.settings.pomo) === 1 ? '' : 's'}` : ''}`;
-      }
-      // The tooltip is what the collapsed rail shows: the name, where it stands and its ⌘ number.
-      const n = order.indexOf(d) + 1;
-      return `<button class="side-item ${live ? 'live' : ''}" data-doc="${d.id}" aria-current="${!tagView && !settingsOn && d.id === S.current}" title="${esc(docName(d))} · ${esc(sub)}${n <= 9 ? `  ⌘${n}` : ''}">
-        <span class="side-ring"><svg class="mini-ring" viewBox="0 0 20 20"><circle class="mr-track" cx="10" cy="10" r="8"/><circle class="mr-prog ${frac ? '' : 'zero'}" cx="10" cy="10" r="8" stroke-dasharray="${C}" stroke-dashoffset="${C * (1 - frac)}"/></svg></span>
-        <span class="side-text"><span class="side-name">${esc(docName(d))}</span><span class="side-sub">${esc(sub)}</span></span>
-        <span class="side-meta">${live && isActive(r) ? `<span data-live="clock">${fmtClock(remainingMs())}</span>` : ''}</span></button>`;
-    };
-    const plans = S.docs.filter((d) => d.kind === 'plan'), projects = S.docs.filter((d) => d.kind === 'project');
-    setHTML('#sideList',
-      `<div class="side-label"><span>Plans</span><button class="side-add" data-act="newPlan" title="New plan  ⌘N" aria-label="New plan">+<span class="lbl">Plan</span></button></div>
-      ${plans.map(item).join('') || '<button class="side-empty" data-act="newPlan">+ New plan</button>'}
-      <div class="side-label"><span>Projects</span><button class="side-add" data-act="newProject" title="New project  ⇧⌘N" aria-label="New project">+<span class="lbl">Project</span></button></div>
-      ${projects.map(item).join('') || '<button class="side-empty" data-act="newProject">+ New project</button>'}
-      ${tagsHTML()}
-      ${UPD && (UPD.status === 'available' || UPD.status === 'downloading') ? `<button class="side-update" data-act="settings"><span>Dynadoro ${esc(UPD.latest)} is ready</span><b>Update</b></button>` : ''}`);
+  // ─── The sidebar: folders and pages (docs/PRODUCT.md, "Folders and the map") ───
+  // Folders first, then pages, at every level: S.folders and S.docs hold the order. Pinned pages sit on top, and ⌘1–9 and
+  // the folded rail show those. What this window alone knows (folded folders, the width) is in S.side and never syncs.
+  const side = { sel: new Set(), at: null, anchor: null, only: null, ed: null, q: '', hits: [], hi: 0, jumping: false, cur: null, lately: [], rows: [], drag: null, undo: [], draggedAt: 0 };
+  const F = 'f/'; // a folder's row id is this and its path; a page's is the page's id
+  const leafOf = (p) => p.slice(p.lastIndexOf('/') + 1), within = (dir, name) => (dir ? `${dir}/${name}` : name);
+  const node = (id) => { if (!id) return null; if (id.startsWith(F)) { const path = folderAt(id.slice(2)); return path ? { id: F + path, path } : null; } const doc = docById(id); return doc ? { id, doc } : null; };
+  const nodeName = (n) => (n.doc ? docName(n.doc) : leafOf(n.path)), nodeDir = (n) => (n.doc ? n.doc.dir || '' : dirOf(n.path));
+  const nodeIn = (n, path) => (n.doc ? under(n.doc.dir || '', path) : under(n.path, path));
+  const foldersIn = (dir) => (S.folders || []).filter((p) => dirOf(p) === dir), pagesIn = (dir) => S.docs.filter((d) => (d.dir || '') === dir);
+  const childrenOf = (dir) => [...foldersIn(dir).map((path) => ({ id: F + path, path })), ...pagesIn(dir).map((doc) => ({ id: doc.id, doc }))];
+  const isShut = (path) => !!(S.side && Array.isArray(S.side.shut) && S.side.shut.includes(path));
+  function setShut(paths, on) { const s = new Set((S.side && S.side.shut) || []); paths.forEach((p) => (on ? s.add(p) : s.delete(p))); S.side = { ...(S.side || {}), shut: [...s].filter(folderAt) }; save(); }
+  const parentsOf = (dir) => dir.split('/').filter(Boolean).map((_, i, a) => a.slice(0, i + 1).join('/'));
+  function revealDir(dir) { const ps = parentsOf(dir).filter(isShut); if (ps.length) setShut(ps, false); if (side.only && !under(dir, side.only)) side.only = null; }
+  // Until you pin or unpin something yourself, your plans are the pinned pages.
+  const pinIds = () => (Array.isArray(S.settings.pins) ? S.settings.pins.filter(docById) : S.docs.filter((d) => d.kind === 'plan').slice(0, 9).map((d) => d.id));
+  const pomosOf = (m) => Math.ceil(m / S.settings.pomo - 1e-6);
+
+  // ── Changing it. Every move, rename and delete can be undone: ⌘Z in the sidebar, or Undo in the note. ──
+  const sideSnap = () => ({ ids: S.docs.map((d) => d.id), docs: S.docs.slice(), dirs: new Map(S.docs.map((d) => [d.id, d.dir || ''])), folders: (S.folders || []).slice(), current: S.current, run: S.run });
+  // `fn` returns the folder moves it made ([from, to]), or false when nothing happened.
+  function sideOp(fn, say) {
+    const before = sideSnap(), moved = fn(); if (moved === false) return false;
+    side.undo.push({ before, after: sideSnap(), moved: moved || [] }); if (side.undo.length > 40) side.undo.shift();
+    commit(); if (say) sayNote(say, 'Undo', sideUndo, 7000); return true;
+  }
+  function sideUndo() {
+    const u = side.undo.pop(); if (!u) return; const { before: b, after: a } = u;
+    u.moved.slice().reverse().forEach(([from, to]) => { if (folderAt(to)) moveFolder(to, from); });
+    const kept = new Set(a.ids), back = b.docs.filter((d) => !kept.has(d.id) && !docById(d.id));
+    back.forEach((d) => { d.file = null; S.docs.push(d); }); // its file is in the Trash: it's written again
+    S.docs.forEach((d) => { if (b.dirs.has(d.id) && b.dirs.get(d.id) !== a.dirs.get(d.id)) d.dir = b.dirs.get(d.id); });
+    const at = new Map(b.ids.map((id, i) => [id, i])), place = (d) => (at.has(d.id) ? at.get(d.id) : 1e9);
+    S.docs = S.docs.map((d, i) => [d, i]).sort((x, y) => place(x[0]) - place(y[0]) || x[1] - y[1]).map((x) => x[0]);
+    const was = new Set(a.folders); // folders that came since, here or from another device, stay
+    if (S.folders || b.folders.length) S.folders = [...new Set([...b.folders, ...(S.folders || []).filter((x) => !was.has(x))])];
+    if (back.some((d) => d.id === b.current)) S.current = b.current;
+    if (!S.run && b.run && back.some((d) => d.id === b.run.docId)) S.run = b.run;
+    settleDocs(); const el = $('#note'); if (el) el.classList.remove('on'); commit();
+  }
+  // The order of the folders inside `dir`; everything else keeps its own.
+  function orderFolders(dir, order) { const out = []; (function go(p) { (p === dir ? order : foldersIn(p)).forEach((x) => { out.push(x); go(x); }); })(''); S.folders = out; }
+  // `after`: the page or folder it lands under; null, first; 'end', last. Folders stay above pages.
+  function placeNodes(nodes, dir, after) {
+    nodes = nodes.filter((n) => !(n.path && under(dir, n.path))); if (!nodes.length) return false;
+    const moved = [], went = nodes.filter((n) => n.path).map((n) => {
+      if (dirOf(n.path) === dir) return n.path;
+      const to = moveFolder(n.path, within(dir, leafOf(n.path))); if (to) moved.push([n.path, to]); return to;
+    }).filter(Boolean), pages = nodes.filter((n) => n.doc).map((n) => docById(n.doc.id)).filter(Boolean);
+    if (went.length) {
+      const rest = foldersIn(dir).filter((p) => !went.includes(p)), i = !after ? 0 : after.path && rest.includes(after.path) ? rest.indexOf(after.path) + 1 : rest.length;
+      orderFolders(dir, [...rest.slice(0, i), ...went, ...rest.slice(i)]);
+    }
+    if (pages.length) {
+      const rest = S.docs.filter((d) => !pages.includes(d)), first = rest.findIndex((d) => (d.dir || '') === dir);
+      const i = after === 'end' ? rest.length : after && after.doc ? rest.findIndex((d) => d.id === after.doc.id) + 1 : first < 0 ? rest.length : first;
+      pages.forEach((d) => { d.dir = dir; }); S.docs = [...rest.slice(0, i), ...pages, ...rest.slice(i)];
+    }
+    tidyPlaces(); revealDir(dir); side.sel = new Set([...went.map((p) => F + p), ...pages.map((d) => d.id)]); side.at = side.anchor = [...side.sel][0]; return moved;
+  }
+  const manyName = (nodes) => (nodes.length === 1 ? nodeName(nodes[0]) : plural(nodes.length, 'item'));
+  const moveNodes = (nodes, dir, after, quiet) => sideOp(() => placeNodes(nodes, dir, after), quiet ? '' : `Moved ${manyName(nodes)} to ${dir ? leafOf(dir) : 'the top level'}`);
+  function removeNodes(nodes) {
+    if (!nodes.length) return;
+    const gone = S.docs.filter((d) => nodes.some((n) => (n.doc ? n.doc.id === d.id : under(d.dir || '', n.path)))), ids = new Set(gone.map((d) => d.id));
+    const i = side.rows.findIndex((n) => nodes.some((x) => x.id === n.id)), near = [...side.rows.slice(Math.max(0, i)), ...side.rows.slice(0, Math.max(0, i)).reverse()].find((n) => n.doc && !ids.has(n.doc.id));
+    const inside = nodes.length === 1 && nodes[0].path && gone.length ? ` and its ${plural(gone.length, 'page')}` : '';
+    sideOp(() => {
+      gone.forEach((d) => { if (S.run && S.run.docId === d.id) S.run = null; forgetFile(d, true); });
+      S.docs = S.docs.filter((d) => !ids.has(d.id)); if (S.folders) S.folders = S.folders.filter((p) => !nodes.some((n) => n.path && under(p, n.path)));
+      if (ids.has(S.current) && near) S.current = near.doc.id;
+      settleDocs(); pickRow(S.current);
+    }, `Deleted ${manyName(nodes)}${inside}`);
+  }
+  function setPins(ids) { S.settings.pins = [...new Set(ids)]; commit(); }
+  const homeDir = () => side.only || curDoc().dir || '';
+  function newFolder(dir, nodes) {
+    if (!sideShown()) toggleSide(true); endJump(true); revealDir(dir); const path = addFolder('New folder', dir);
+    if (nodes) moveNodes(nodes, path, 'end', true);
+    editRow(node(F + path), !nodes);
+  }
+  function makePage(kind, dir) { endJump(true); revealDir(dir); newDoc(kind, dir); }
+
+  // ── Names, in place ──
+  function editRow(n, fresh) { if (!n) return; side.ed = null; pickRow(n.id); side.ed = { id: n.id, fresh }; renderSide(true); const i = $('#sideTree .edit'); if (i) { i.focus(); i.select(); } }
+  function endEdit(cancel) {
+    const e = side.ed, i = $('#sideTree .edit'); if (!e) return; side.ed = null; const n = node(e.id), v = i ? i.value.trim() : '';
+    if (!n) return renderSide();
+    if (cancel && e.fresh && n.path && !childrenOf(n.path).length) { deleteFolder(n.path); return; }
+    if (cancel || !v || v === nodeName(n)) return renderSide();
+    if (n.doc) { n.doc.name = v.slice(0, 60); n.doc.updated = Date.now(); commit(); return; }
+    sideOp(() => { const to = moveFolder(n.path, within(dirOf(n.path), folderName(v))); if (!to) return false; pickRow(F + to); return [[n.path, to]]; });
+    renderSide();
   }
 
-  // The sidebar folds away (⌘\, ⌃⌘S, View → Hide Sidebar, or the button by the traffic lights) into a rail of page
-  // rings: the page gets the width, and you still see which pages exist, which one is running and how far each has
-  // come, with ⌘1–9 on each ring's tooltip. Below 780px it hides by itself and opens over the page when asked.
+  // ── Jump (⌘J): finds a page or folder by any words of its name or folders, or makes one ──
+  const jumpWords = () => side.q.toLowerCase().split(/[\s/]+/).filter(Boolean);
+  function jumpFind() {
+    const w = jumpWords(); side.hits = []; side.hi = 0; if (!w.length) return;
+    let best = -1;
+    (function go(dir) { childrenOf(dir).forEach((n) => {
+      const own = nodeName(n).toLowerCase(), full = `${nodeDir(n)} ${own}`.toLowerCase();
+      if (w.every((x) => full.includes(x)) && w.some((x) => own.includes(x))) {
+        const s = (own.startsWith(w[0]) ? 4 : own.split(/[^\p{L}\p{N}]+/u).some((p) => p.startsWith(w[0])) ? 2 : 0) + w.filter((x) => own.includes(x)).length + (n.doc ? 0.5 : 0);
+        if (s > best) { best = s; side.hi = side.hits.length; } side.hits.push(n);
+      }
+      if (n.path) go(n.path);
+    }); })('');
+  }
+  const jumpParts = () => side.q.split('/').map((x) => x.trim()).filter(Boolean);
+  // "Clients / Northwind / Mailer" makes the folders it needs on the way.
+  function jumpMake() {
+    const parts = jumpParts(), name = parts.pop(); if (!name) return;
+    let dir = parts.length ? '' : homeDir(); parts.forEach((x) => { const p = within(dir, folderName(x)); dir = folderAt(p) || addFolder(x, dir); });
+    endJump(true); revealDir(dir); newDoc('project', dir, name); homeEd.focusEnd();
+  }
+  function endJump(quiet) { const i = $('#sideJump'); side.q = ''; side.hits = []; side.jumping = false; if (i) { i.value = ''; i.blur(); } if (!quiet) renderSide(); }
+  function openJump() { if (!sideShown()) toggleSide(true); const i = $('#sideJump'); i.focus(); i.select(); }
+  const markHits = (s) => { const w = jumpWords(); if (!w.length) return esc(s); const re = new RegExp(`(${w.map((x) => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')})`, 'ig'); return s.split(re).map((x, i) => (i % 2 ? `<mark>${esc(x)}</mark>` : esc(x))).join(''); };
+
+  // ── Drawing ──
+  const SI = {
+    chev: '<svg class="chev" viewBox="0 0 10 10"><path d="M3 1.2 7 5 3 8.8"/></svg>',
+    plan: '<svg class="pplan" viewBox="0 0 14 14"><rect x="1.5" y="2" width="11" height="10.5" rx="2.6"/><path d="M1.5 5.4h11"/></svg>',
+    plus: '<svg viewBox="0 0 16 16"><path d="M8 3.5v9M3.5 8h9"/></svg>', more: '<svg viewBox="0 0 16 16"><path d="M3.6 8h.01M8 8h.01M12.4 8h.01" stroke-width="2.2"/></svg>',
+    fold: '<svg viewBox="0 0 16 16"><path d="M5 2.5 8 5.5l3-3M5 13.5l3-3 3 3"/></svg>',
+  };
+  const rowRing = (f) => { const c = 2 * Math.PI * 6; return `<svg class="pring" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6"/>${f > 0 ? `<circle class="on" cx="8" cy="8" r="6" stroke-dasharray="${c}" stroke-dashoffset="${c * (1 - Math.min(1, f))}"/>` : ''}</svg>`; };
+  function pickRow(id, add) { if (!add) side.sel = new Set(); if (id) side.sel.add(id); side.at = id; if (!add) side.anchor = id; }
+  // What's selected, without what's already inside a selected folder, in the order you see it.
+  const picked = () => { const all = side.rows.filter((n) => side.sel.has(n.id)); return all.filter((n) => !all.some((f) => f !== n && f.path && nodeIn(n, f.path))); };
+  function renderSide(force) {
+    if (IS_POP || ((side.ed || side.drag) && !force)) return;
+    if (S.current !== side.cur) {
+      if (side.cur) side.lately = [side.cur, ...side.lately.filter((x) => x !== side.cur && x !== S.current)].slice(0, 8);
+      side.cur = S.current; revealDir(curDoc().dir || ''); pickRow(S.current); side.scroll = true;
+    }
+    if (side.only && !folderAt(side.only)) side.only = null;
+    const r = S.run, liveId = r && r.phase !== 'done' ? r.docId : null, liveDoc = liveId && docById(liveId), memo = new Map();
+    const stat = (d) => { let s = memo.get(d.id); if (!s) { s = d.kind === 'project' ? projectStats(d) : { mins: planSnapshot(d, null).reduce((a, x) => a + x.mins, 0) }; memo.set(d.id, s); } return s; };
+    const sum = (path) => S.docs.filter((d) => d.kind === 'project' && under(d.dir || '', path)).reduce((a, d) => { const s = stat(d); a.left += s.fleft || 0; a.size += s.f || 0; a.n++; return a; }, { left: 0, size: 0, n: 0 });
+    const clock = '<span class="num clock" data-live="clock"></span>';
+    const facts = (n) => { // the number at the end of the row, and the tooltip
+      const live = liveDoc && isActive(r) && (n.doc ? n.doc.id === liveId : isShut(n.path) && under(liveDoc.dir || '', n.path));
+      if (n.doc && n.doc.kind === 'plan') { const m = stat(n.doc).mins; return { num: live ? clock : `<span class="num">${m ? fmtDur(m) : ''}</span>`, tip: m ? fmtDur(m) : 'Empty' }; }
+      const s = n.doc ? { left: stat(n.doc).fleft || 0, size: stat(n.doc).f || 0 } : sum(n.path), p = pomosOf(s.left);
+      return { num: live ? clock : s.size && !p ? '<span class="num ok">✓</span>' : `<span class="num">${p || ''}</span>`, tip: `${n.path && s.n ? `${plural(s.n, 'project')}, ` : ''}${p ? `${plural(p, 'pomodoro')} left` : s.size ? 'all done' : 'nothing estimated yet'}` };
+    };
+    const glyph = (n) => (n.path ? SI.chev : n.doc.kind === 'plan' ? SI.plan : rowRing(stat(n.doc).f ? stat(n.doc).fc / stat(n.doc).f : 0));
+    const here = !tagView && !settingsOn, pins = pinIds();
+    const row = (n, d, o = {}) => {
+      const open = n.path && !isShut(n.path), cur = here && n.id === S.current, f = facts(n), ed = side.ed && side.ed.id === n.id && !o.pin;
+      const live = liveId && (n.id === liveId || (n.path && !open && under(liveDoc ? liveDoc.dir || '' : '', n.path))), holds = n.path && !open && here && under(curDoc().dir || '', n.path);
+      const k = pins.indexOf(n.id) + 1, where = o.where && nodeDir(n);
+      return `<div class="sr ${n.path ? 'folder' : 'page'}${open ? ' open' : ''}${cur ? ' cur' : ''}${!o.pin && side.sel.has(n.id) ? ' sel' : ''}${!o.pin && side.at === n.id ? ' at' : ''}${live ? ' live' : ''}${holds ? ' holds' : ''}" data-n="${esc(n.id)}" data-d="${d}"${o.pin ? ' data-pin="1"' : ` role="treeitem" aria-level="${d + 1}" aria-selected="${side.sel.has(n.id)}"${n.path ? ` aria-expanded="${!!open}"` : ''}`} style="--d:${d}" title="${esc(nodeName(n))} · ${esc(f.tip)}${k && k < 10 ? `  ⌘${k}` : ''}">
+        <span class="g">${glyph(n)}</span>${ed ? `<input class="edit" value="${esc(nodeName(n))}" maxlength="60" aria-label="Name" spellcheck="false" autocomplete="off">` : `<span class="nm">${o.hit ? markHits(nodeName(n)) : esc(nodeName(n))}${where ? `<small>${esc(where.replace(/\//g, ' / '))}</small>` : ''}</span>`}${f.num}<span class="acts">${n.path ? `<button data-side="newIn" tabindex="-1" title="New in ${esc(nodeName(n))}" aria-label="New in ${esc(nodeName(n))}">${SI.plus}</button>` : ''}<button data-side="menu" tabindex="-1" title="More" aria-label="More">${SI.more}</button></span></div>`;
+    };
+    let html = ''; side.rows = [];
+    const add = (n, d, o) => { side.rows.push(n); html += row(n, d, o); };
+    const recent = side.jumping && !side.q ? side.lately.map(node).filter(Boolean).slice(0, 6) : [];
+    if (side.q) {
+      side.hits = side.hits.map((n) => node(n.id)).filter(Boolean);
+      const parts = jumpParts(), name = parts.pop() || side.q, dir = parts.length ? parts.join(' / ') : homeDir().replace(/\//g, ' / ');
+      side.hits.forEach((n) => add(n, 0, { hit: true, where: true }));
+      html += `<div class="sr make" data-make style="--d:0"><span class="g">${SI.plus}</span><span class="nm">New project “${esc(name)}”${dir ? `<small>in ${esc(dir)}</small>` : ''}</span></div>`;
+    } else if (recent.length) { side.hits = recent; html = '<div class="side-say">Where you were</div>'; recent.forEach((n) => add(n, 0, { where: true })); }
+    else {
+      if (side.jumping) side.hits = [];
+      (function go(dir, d) { childrenOf(dir).forEach((n) => {
+        add(n, d); if (!n.path || isShut(n.path)) return;
+        if (childrenOf(n.path).length) go(n.path, d + 1); else html += `<div class="side-say" style="margin-left:${26 + d * 16}px">Empty. Drag pages here</div>`;
+      }); })(side.only || '', 0);
+      if (!html) html = '<div class="side-say">Nothing here yet</div>';
+    }
+    setHTML('#sideTree', html);
+    if (side.jumping && (side.q || recent.length)) $$('#sideTree .sr').forEach((el, i) => { el.classList.toggle('sel', i === side.hi); el.classList.toggle('at', i === side.hi); el.classList.remove('cur'); });
+    const up = side.only ? [...parentsOf(dirOf(side.only)).map((p) => `<button data-only="${esc(p)}">${esc(leafOf(p))}</button>`), `<b>${esc(leafOf(side.only))}</b>`].map((x) => ` / ${x}`).join('') : '';
+    setHTML('#sideHead', `<span class="where">${side.only ? `<button data-only="">Pages</button>${up}` : 'Pages'}</span>${(S.folders || []).length ? `<button data-side="foldAll" title="Fold or unfold every folder" aria-label="Fold or unfold every folder">${SI.fold}</button>` : ''}<button data-side="new" title="New page or folder" aria-label="New page or folder" aria-haspopup="true">${SI.plus}</button>`);
+    setHTML('#sidePins', pins.map((id) => row(node(id), 0, { pin: true })).join('') || '<div class="side-say">Drag pages here to keep them at hand.</div>');
+    $('#sidePins').hidden = side.jumping && !!(side.q || recent.length);
+    setHTML('#sideTags', side.q || recent.length ? '' : tagsHTML());
+    setHTML('#sideUpd', UPD && (UPD.status === 'available' || UPD.status === 'downloading') ? `<button class="side-update" data-act="settings"><span>Dynadoro ${esc(UPD.latest)} is ready</span><b>Update</b></button>` : '');
+    setHTML('#sideRail', [...new Set([...pins, S.current, liveId])].map(node).filter((n) => n && n.doc).map((n) => { const k = pins.indexOf(n.id) + 1; return `<button data-n="${n.id}" class="${here && n.id === S.current ? 'cur' : ''}${n.id === liveId ? ' live' : ''}" title="${esc(nodeName(n))} · ${esc(facts(n).tip)}${k && k < 10 ? `  ⌘${k}` : ''}" aria-label="${esc(nodeName(n))}"><span class="g">${glyph(n)}${k && k < 10 && n.id !== liveId ? `<i class="${n.doc.kind}">${k}</i>` : ''}</span></button>`; }).join(''));
+    if (side.scroll) { side.scroll = false; showRow(); }
+  }
+  const showRow = () => { const el = $('#sideTree .sr.at'); if (el && !el.closest('[inert]')) { const b = $('#sideScroll'), r = el.getBoundingClientRect(), s = b.getBoundingClientRect(); if (r.top < s.top) b.scrollTop -= s.top - r.top + 8; else if (r.bottom > s.bottom) b.scrollTop += r.bottom - s.bottom + 8; } };
+  const focusTree = () => $('#sideTree').focus({ preventScroll: true });
+  function openRow(n) { if (narrowMQ.matches) toggleSide(false); select(n.doc.id); pickRow(n.id); renderSide(); }
+  function foldRow(n, deep) { const on = !isShut(n.path); setShut(deep ? (S.folders || []).filter((p) => under(p, n.path)) : [n.path], on); renderSide(); }
+  function showOnly(path) { side.only = path || null; if (path) setShut([path], false); pickRow(null); renderSide(); focusTree(); }
+
+  // ── Menus ──
+  function sideMenu(items, x, y) {
+    closeSideMenu(); const m = document.createElement('div'); m.className = 'side-menu'; m.setAttribute('role', 'menu');
+    m.innerHTML = items.map((i, k) => (i ? `<button role="menuitem" data-m="${k}">${esc(i[0])}<span>${i[1]}</span></button>` : '<hr>')).join(''); document.body.append(m);
+    m.style.left = `${Math.max(8, Math.min(x, innerWidth - m.offsetWidth - 8))}px`; m.style.top = `${Math.max(8, Math.min(y, innerHeight - m.offsetHeight - 8))}px`; m.querySelector('button').focus();
+    m.addEventListener('click', (e) => { e.stopPropagation(); const b = e.target.closest('[data-m]'); if (b) { closeSideMenu(); items[+b.dataset.m][2](); } });
+    m.addEventListener('keydown', (e) => {
+      const bs = [...m.querySelectorAll('button')], i = bs.indexOf(document.activeElement);
+      if (e.key === 'Escape' || e.key === 'Tab') { e.preventDefault(); closeSideMenu(); focusTree(); } else if (/^Arrow(Up|Down)$/.test(e.key)) { e.preventDefault(); bs[(i + (e.key === 'ArrowDown' ? 1 : -1) + bs.length) % bs.length].focus(); }
+      if (!e.metaKey) e.stopPropagation();
+    });
+  }
+  const closeSideMenu = () => { const m = $('.side-menu'); if (m) m.remove(); };
+  const newItems = (dir) => [['New project', '⇧⌘N', () => makePage('project', dir)], ['New plan', '⌘N', () => makePage('plan', dir)], ['New folder', '⌥⌘N', () => newFolder(dir)]];
+  function rowMenu(n, x, y) {
+    if (!side.sel.has(n.id)) pickRow(n.id); renderSide(); const many = picked();
+    if (many.length > 1) return sideMenu([['Move into a new folder', '', () => newFolder(nodeDir(many[0]), many)], null, [`Delete ${many.length} items`, '⌫', () => removeNodes(many)]], x, y);
+    const pins = pinIds(), pinned = pins.includes(n.id);
+    sideMenu([...(n.path ? [...newItems(n.path), null, ['Show only this', '⌘.', () => showOnly(n.path)]] : [[pinned ? 'Unpin' : 'Pin to the top', '', () => setPins(pinned ? pins.filter((x) => x !== n.id) : [...pins, n.id])]]),
+      ...(nodeDir(n) ? [['Move to the top level', '', () => moveNodes([n], '', 'end')]] : []), null, ['Rename', 'F2', () => editRow(n)], ['Delete', '⌫', () => removeNodes([n])]], x, y);
+  }
+
+  // ── Dragging ──
+  function sideDrop(x, y) {
+    const g = side.drag, pinBox = $('#sidePins').getBoundingClientRect(), box = $('#sideTree').getBoundingClientRect(), mid = (r) => (r.top + r.bottom) / 2;
+    if (!$('#sidePins').hidden && y >= pinBox.top - 4 && y < pinBox.bottom && x < pinBox.right + 30) return g.nodes.every((n) => n.doc) ? { el: $('#sidePins'), pin: [...$$('#sidePins .sr')].filter((el) => mid(el.getBoundingClientRect()) < y).length, say: 'Keep at the top' } : null;
+    if (g.pin || x < box.left - 40 || x > box.right + 40) return null;
+    const rows = [...$$('#sideTree .sr[data-n]')].map((el) => ({ el, n: node(el.dataset.n), d: +el.dataset.d, rc: el.getBoundingClientRect() })).filter((r) => r.n && !g.nodes.some((m) => m.id === r.n.id || (m.path && nodeIn(r.n, m.path))));
+    const o = rows.find((r) => y >= r.rc.top && y < r.rc.bottom);
+    if (o && o.n.path) { const f = (y - o.rc.top) / o.rc.height; if (f > 0.25 && f < 0.75) return { el: o.el, dir: o.n.path, after: 'end', spring: isShut(o.n.path) && o.n.path, say: `Into ${nodeName(o.n)}` }; }
+    const i = rows.filter((r) => mid(r.rc) < y).length, prev = rows[i - 1], next = rows[i], root = side.only || '';
+    const hi = prev ? prev.d + (prev.n.path && !isShut(prev.n.path) ? 1 : 0) : 0, lo = Math.min(hi, next ? next.d : 0), d = Math.min(hi, Math.max(lo, Math.round((x - box.left - 14) / 16)));
+    let dir = root, after = null;
+    if (prev) { if (d > prev.d) dir = prev.n.path; else { after = prev.n; for (let k = prev.d; k > d; k--) after = node(F + nodeDir(after)); dir = nodeDir(after); } }
+    // The line shows where it will really be: folders stay above pages.
+    const inDir = rows.filter((r) => nodeDir(r.n) === dir), fs = inDir.filter((r) => r.n.path), pages = g.nodes.some((n) => n.doc);
+    let yy = next ? next.rc.top : prev ? prev.rc.bottom : box.top;
+    if (fs.length && (pages ? !(after && after.doc) : after && after.doc)) { const last = fs[fs.length - 1].n.path, k = rows.filter((r) => nodeIn(r.n, last)).pop(); yy = k.rc.bottom; }
+    return { line: { y: yy - box.top, d }, dir, after, say: dir ? `Into ${leafOf(dir)}` : 'To the top level' };
+  }
+  const clearDrop = () => { $$('#side .into').forEach((el) => el.classList.remove('into')); $$('.drop-line').forEach((l) => l.remove()); };
+  const dimMoving = () => $$('#sideTree .sr[data-n]').forEach((el) => { const n = node(el.dataset.n); el.classList.toggle('moving', !!n && !side.drag.pin && side.drag.nodes.some((m) => m.id === n.id || (m.path && nodeIn(n, m.path)))); });
+  function dragOver(e) {
+    const g = side.drag, x = e.clientX, y = e.clientY; clearDrop(); const t = g.to = sideDrop(x, y);
+    if (t && t.el) t.el.classList.add('into');
+    if (t && t.line) { const l = document.createElement('div'); l.className = 'drop-line'; l.style.cssText = `top:${t.line.y - 1}px;left:${8 + t.line.d * 16}px`; $('#sideTree').append(l); }
+    g.ghost.innerHTML = `${esc(g.label)}${t ? `<small>${esc(t.say)}</small>` : ''}`; g.ghost.style.transform = `translate(${x + 14}px, ${y + 8}px)`;
+    const sp = (t && t.spring) || null; // rest on a folded folder and it opens
+    if (g.spring !== sp) { clearTimeout(g.springT); g.spring = sp; if (sp) g.springT = setTimeout(() => { if (side.drag !== g) return; setShut([sp], false); renderSide(true); dimMoving(); }, 600); }
+    const b = $('#sideScroll').getBoundingClientRect(); g.edge = y > b.bottom - 30 ? 9 : y < b.top + 20 && y > b.top - 16 ? -9 : 0;
+  }
+  function dragBegin(el, e) {
+    const n = node(el.dataset.n); if (!n) return; const pin = !!el.dataset.pin; if (pin || !side.sel.has(n.id)) pickRow(n.id);
+    const nodes = pin ? [n] : picked(), ghost = document.createElement('div'); ghost.className = 'side-ghost'; document.body.append(ghost); document.body.classList.add('side-dragging');
+    side.drag = { nodes, pin, ghost, label: manyName(nodes) }; renderSide(true); dimMoving();
+    side.drag.tick = setInterval(() => { if (side.drag && side.drag.edge) $('#sideScroll').scrollTop += side.drag.edge; }, 16); dragOver(e);
+  }
+  function dragFinish(drop) {
+    const g = side.drag, t = g.to; clearInterval(g.tick); clearTimeout(g.springT); g.ghost.remove(); document.body.classList.remove('side-dragging'); clearDrop(); side.drag = null; side.draggedAt = Date.now();
+    $$('#sideTree .moving').forEach((el) => el.classList.remove('moving'));
+    if (!drop || !t) return renderSide();
+    if (t.pin != null) { const pins = pinIds(), ids = g.nodes.map((n) => n.doc.id), b = pins.slice(0, t.pin).filter((x) => !ids.includes(x)); return setPins([...b, ...ids, ...pins]); }
+    moveNodes(g.nodes, t.dir, t.after, g.nodes.every((n) => nodeDir(n) === t.dir)); focusTree();
+  }
+
+  // ── Hands ──
+  // ⌥⇧↑/↓ past the one above or below, at the end of a folder out of it; Tab into the folder above, ⇧Tab out.
+  function nudge(n, dir) {
+    const all = (n.path ? foldersIn(nodeDir(n)).map((p) => node(F + p)) : pagesIn(nodeDir(n)).map((d) => node(d.id))), i = all.findIndex((x) => x.id === n.id), at = nodeDir(n);
+    if (all[i + dir]) return moveNodes([n], at, dir > 0 ? all[i + 1] : all[i - 2] || null, true);
+    if (at && at !== side.only) moveNodes([n], dirOf(at), n.path && dir > 0 ? node(F + at) : n.path ? node(F + foldersIn(dirOf(at))[foldersIn(dirOf(at)).indexOf(at) - 1]) : null, true);
+  }
+  function sideRange(id) { const ix = (x) => side.rows.findIndex((n) => n.id === x), a = ix(side.anchor), b = ix(id); if (a < 0 || b < 0) return pickRow(id); side.sel = new Set(side.rows.slice(Math.min(a, b), Math.max(a, b) + 1).map((n) => n.id)); side.at = id; }
+  function treeKey(e) {
+    const i = side.rows.findIndex((n) => n.id === side.at), n = side.rows[i], stop = () => { e.preventDefault(); e.stopPropagation(); };
+    const to = (k) => { const v = side.rows[Math.min(side.rows.length - 1, Math.max(0, k))]; if (!v) return; if (e.shiftKey && side.anchor) sideRange(v.id); else pickRow(v.id); renderSide(); showRow(); };
+    if (e.altKey && e.shiftKey && /^Arrow(Up|Down)$/.test(e.key)) { stop(); if (n) nudge(n, e.key === 'ArrowUp' ? -1 : 1); return; }
+    if (e.metaKey && !e.shiftKey && !e.altKey && e.code === 'KeyZ') { stop(); return sideUndo(); }
+    if (e.metaKey && e.code === 'Period') { if (e.shiftKey && side.only) { stop(); return showOnly(dirOf(side.only)); } if (!e.shiftKey && n && n.path) { stop(); return showOnly(n.path); } return; }
+    if (e.metaKey || e.ctrlKey) return;
+    switch (e.key) {
+      case 'ArrowDown': stop(); return to(i + 1); case 'ArrowUp': stop(); return to(i < 0 ? 0 : i - 1); case 'Home': stop(); return to(0); case 'End': stop(); return to(side.rows.length - 1);
+      case 'ArrowRight': stop(); if (n && n.path) { if (isShut(n.path)) foldRow(n); else if (childrenOf(n.path).length) to(i + 1); } return;
+      case 'ArrowLeft': stop(); if (n && n.path && !isShut(n.path)) return foldRow(n); if (n && nodeDir(n) && nodeDir(n) !== side.only) to(side.rows.findIndex((x) => x.path === nodeDir(n))); return;
+      case 'Enter': stop(); if (!n) return; if (n.path) return foldRow(n); openRow(n); homeEd.focusEnd(); return;
+      case 'F2': stop(); return editRow(n);
+      case 'Tab': { if (!n) return; if (e.shiftKey) { const at = nodeDir(n); if (!at || at === side.only) return; stop(); moveNodes([n], dirOf(at), n.path ? node(F + at) : null, true); return; }
+        const fs = foldersIn(nodeDir(n)), p = n.path ? fs[fs.indexOf(n.path) - 1] : fs[fs.length - 1]; if (!p) return; stop(); moveNodes([n], p, 'end', true); return; }
+      case 'Backspace': case 'Delete': stop(); return removeNodes(picked());
+      case 'Escape': stop(); if (side.sel.size > 1) { pickRow(side.at); return renderSide(); } if (side.only) return showOnly(null); homeEd.focusEnd(); return;
+    }
+    if (e.key.length === 1 && e.key !== ' ' && !e.altKey) { stop(); const j = $('#sideJump'); j.focus(); j.value = e.key; j.dispatchEvent(new Event('input', { bubbles: true })); }
+  }
+  function jumpKey(e) {
+    const stop = () => { e.preventDefault(); e.stopPropagation(); }, last = side.hits.length - (side.q ? 0 : 1);
+    if (e.key === 'Escape') { stop(); endJump(); homeEd.focusEnd(); }
+    else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { stop(); side.hi = Math.max(0, Math.min(last, side.hi + (e.key === 'ArrowDown' ? 1 : -1))); renderSide(); showRow(); }
+    else if (e.key === 'Enter' && !e.isComposing && !e.metaKey) {
+      stop(); if (side.q && (e.shiftKey || side.hi >= side.hits.length)) return jumpMake(); const n = side.hits[side.hi]; if (n) jumpTo(n, true);
+    }
+  }
+  function jumpTo(n, write) { endJump(true); if (n.path) { revealDir(n.path); pickRow(n.id); renderSide(); showRow(); focusTree(); } else { openRow(n); if (write) homeEd.focusEnd(); else focusTree(); } }
+  function bindSide() {
+    const el = $('#side'), tree = $('#sideTree'), jump = $('#sideJump'), edge = $('#sideEdge');
+    el.addEventListener('pointerdown', (e) => {
+      const r = e.target.closest('.sr[data-n]'); if (!r || e.button || e.ctrlKey || e.pointerType === 'touch' || e.target.closest('button, input') || side.ed || side.jumping) return;
+      const move = (m) => { if (side.drag) dragOver(m); else if (Math.hypot(m.clientX - e.clientX, m.clientY - e.clientY) > 5) dragBegin(r, m); };
+      const end = (drop) => { removeEventListener('pointermove', move); removeEventListener('pointerup', up); removeEventListener('pointercancel', off); removeEventListener('blur', off); removeEventListener('keydown', key, true); if (side.drag) dragFinish(drop); };
+      const up = () => end(true), off = () => end(false), key = (k) => { if (k.key === 'Escape' && side.drag) { k.preventDefault(); k.stopPropagation(); end(false); } };
+      addEventListener('pointermove', move); addEventListener('pointerup', up); addEventListener('pointercancel', off); addEventListener('blur', off); addEventListener('keydown', key, true);
+    });
+    el.addEventListener('mousedown', (e) => { if (e.target.closest('.sr') && !e.target.closest('input')) { e.preventDefault(); endEdit(); } });
+    el.addEventListener('click', (e) => {
+      if (e.target.closest('input') || Date.now() - side.draggedAt < 80) return;
+      const b = e.target.closest('[data-side]'), only = e.target.closest('[data-only]'), r = e.target.closest('[data-n]'), n = r && node(r.dataset.n);
+      if (only) return showOnly(only.dataset.only); if (e.target.closest('[data-make]')) return jumpMake();
+      if (b) {
+        const rc = b.getBoundingClientRect(), k = b.dataset.side;
+        if (k === 'foldAll') { const all = S.folders || []; setShut(all, !all.every(isShut)); return renderSide(); }
+        if (k === 'new') return sideMenu(newItems(homeDir()), rc.left, rc.bottom + 4); if (!n) return;
+        return k === 'newIn' ? sideMenu(newItems(n.path), rc.left, rc.bottom + 4) : rowMenu(n, rc.left, rc.bottom + 4);
+      }
+      if (!n) return; if (side.jumping) return jumpTo(n, true);
+      if (!r.classList.contains('sr') || r.dataset.pin) return openRow(n);
+      if (e.metaKey) { if (side.sel.has(n.id) && side.sel.size > 1) { side.sel.delete(n.id); side.at = side.anchor = [...side.sel][0]; } else { pickRow(n.id, true); side.anchor = n.id; } renderSide(); return focusTree(); }
+      if (e.shiftKey) { sideRange(n.id); renderSide(); return focusTree(); }
+      pickRow(n.id); if (n.path) foldRow(n, e.altKey); else openRow(n); focusTree();
+    });
+    el.addEventListener('dblclick', (e) => { const r = e.target.closest('#sideTree .sr[data-n] .nm'); if (r && !side.jumping) { const n = node(r.parentNode.dataset.n); if (n) editRow(n); } });
+    el.addEventListener('contextmenu', (e) => { const r = e.target.closest('.sr[data-n]'), n = r && node(r.dataset.n); if (n && !e.target.closest('input')) { e.preventDefault(); rowMenu(n, e.clientX, e.clientY); } });
+    tree.addEventListener('keydown', (e) => {
+      if (e.target === tree) return treeKey(e);
+      if (!e.target.matches('.edit')) return;
+      if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); e.stopPropagation(); endEdit(); focusTree(); } else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); endEdit(true); focusTree(); } else if (!e.metaKey) e.stopPropagation();
+    });
+    tree.addEventListener('focusout', (e) => { if (e.target.matches('.edit')) setTimeout(() => { if (side.ed && !document.activeElement.matches('#sideTree .edit')) endEdit(); }, 0); });
+    jump.addEventListener('focus', () => { side.jumping = true; side.hi = 0; renderSide(); });
+    jump.addEventListener('blur', () => setTimeout(() => { if (side.jumping && document.activeElement !== jump && !side.q) endJump(); }, 150));
+    jump.addEventListener('input', () => { side.q = jump.value.trim() ? jump.value : ''; side.jumping = true; jumpFind(); renderSide(); });
+    jump.addEventListener('keydown', jumpKey);
+    addEventListener('pointerdown', (e) => { if (!e.target.closest('.side-menu')) closeSideMenu(); }, true); addEventListener('blur', closeSideMenu);
+    const setW = (w) => { S.side = { ...(S.side || {}), w }; applySide(); };
+    edge.addEventListener('dblclick', () => { setW(null); save(); });
+    edge.addEventListener('pointerdown', (e) => {
+      e.preventDefault(); const left = el.getBoundingClientRect().left; document.body.classList.add('side-sizing');
+      const move = (m) => setW(Math.round(Math.min(460, Math.max(208, m.clientX + 5 - left)))), up = () => { removeEventListener('pointermove', move); removeEventListener('pointerup', up); removeEventListener('blur', up); document.body.classList.remove('side-sizing'); save(); };
+      addEventListener('pointermove', move); addEventListener('pointerup', up); addEventListener('blur', up);
+    });
+  }
+
+  if (!IS_POP) bindSide();
+  if (window.TempoTest) Object.assign(window.TempoTest, { side, node, moveNodes, removeNodes, sideUndo, pinIds, childrenOf });
+
+  // The sidebar folds away (⌘\, ⌃⌘S, View → Hide Sidebar, or the button by the traffic lights) into a rail of your
+  // pinned pages, the one you're on and the one running: the page gets the width, and ⌘1–9 is on each one's tooltip. Below 780px it hides by itself and opens over the page when asked.
   const narrowMQ = matchMedia('(max-width: 780px)');
   let sentSide = null;
   const sideShown = () => (narrowMQ.matches ? document.body.classList.contains('side-over') : !S.settings.sideHidden);
@@ -5553,6 +5869,7 @@ Marketing and planning - 3
     if (IS_POP) return;
     const b = document.body;
     b.classList.toggle('side-hidden', !!S.settings.sideHidden);
+    if (S.side && S.side.w) document.documentElement.style.setProperty('--side-w', `${S.side.w}px`); else document.documentElement.style.removeProperty('--side-w');
     if (!narrowMQ.matches) b.classList.remove('side-over');
     const shown = sideShown(), btn = $('#sideBtn');
     btn.setAttribute('aria-expanded', String(shown));
@@ -6214,13 +6531,14 @@ Marketing and planning - 3
     ]],
     ['Outline', [['⌘.', 'Open the line as its own page'], ['⇧⌘.', 'Up a level'], ['⌥-click a bullet', 'Fold or unfold']]],
     ['Pages and moving around', [
-      ['⌘N', 'New plan'], ['⇧⌘N', 'New project'], ['⇧⌘C', 'Send a copy as a link (Mac app)'], ['⌘1 – ⌘9', 'Go to a page in the sidebar'], ['⌘[', 'Back'], ['⇧⌘]', 'Forward'],
+      ['⌘N', 'New plan'], ['⇧⌘N', 'New project'], ['⌥⌘N', 'New folder'], ['⌘J', 'Jump to a page or folder, or make one'], ['⇧⌘C', 'Send a copy as a link (Mac app)'], ['⌘1 – ⌘9', 'Go to a pinned page'], ['⌘[', 'Back'], ['⇧⌘]', 'Forward'],
       ['⌘F', 'Find on this page'], ['⌥⌘F', 'Search every page'], ['⌘G  ⇧⌘G', 'Next or previous match'],
     ]],
     ['View', [
       ['⌘\\  ⌃⌘S', 'Show or hide the sidebar'], ['⇧⌘F', 'Focus mode'], ['⇧⌘H', 'Hide done lines'], ['⌘+  ⌘-  ⌘0', 'Zoom in, out, actual size'],
       ['⌘,', 'Settings'], ['⌘/', 'This list'],
     ]],
+    ['In the sidebar', [['↑ ↓', 'Up and down'], ['← →', 'Fold, unfold'], ['↵', 'Open'], ['F2', 'Rename'], ['Tab  ⇧Tab', 'Into the folder above, out of it'], ['⌥⇧↑ ↓', 'Move up or down'], ['⌫', 'Delete'], ['⌘Z', 'Undo'], ['⌘.  ⇧⌘.', 'Show only this folder, go up']]],
     ['Not typing', [['Space', 'Pause or resume'], ['F', 'Focus mode'], ['E or ↵', 'Back to writing'], ['Esc', 'Close search, a filter or focus mode, or go up a level']]],
   ];
   function openKeys() {
@@ -6570,7 +6888,7 @@ Marketing and planning - 3
     },
     restartPlan: (b) => arm(b, 'Click again to restart', () => { const d = docById(b.dataset.docid); if (d) restartPlan(d.id, d.zoom); }),
     resetProg: (b) => arm(b, 'Click again to reset', () => { const d = docById(b.dataset.docid); if (d) { d.progress = {}; commit(); } }),
-    deleteDoc: (b) => arm(b, 'Delete?', () => deleteDoc(S.current)),
+    deleteDoc: (b) => arm(b, 'Delete?', () => (IS_POP ? deleteDoc(S.current) : removeNodes([node(S.current)]))),
     break: () => readyAction('break'),
     skipbreak: () => readyAction('skipbreak'),
     go: (b) => readyAction('go', b.dataset.key),
@@ -6671,6 +6989,8 @@ Marketing and planning - 3
       else if (mod && e.key.toLowerCase() === 'n') { e.preventDefault(); newDoc(e.shiftKey ? 'project' : 'plan'); }
       return;
     }
+    if (mod && e.altKey && !e.shiftKey && e.code === 'KeyN') { e.preventDefault(); newFolder(homeDir()); return; }
+    if (mod && !e.altKey && !e.shiftKey && e.code === 'KeyJ') { e.preventDefault(); openJump(); return; }
     if (mod && e.key.toLowerCase() === 'n') { e.preventDefault(); newDoc(e.shiftKey ? 'project' : 'plan'); return; }
     // Search: ⌘F this page (again: every page), ⌥⌘F every page, ⌘G / ⇧⌘G the next and previous match.
     if (mod && !e.shiftKey && e.code === 'KeyF') { e.preventDefault(); openFind(e.altKey || (!!find && document.activeElement === findInput && !find.all)); return; }
@@ -6678,7 +6998,7 @@ Marketing and planning - 3
     // The Mac app's File menu owns these; in a browser the keys do the same.
     if (!isNative && mod && !e.shiftKey && e.key.toLowerCase() === 'o') { e.preventDefault(); pickImport(); return; }
     if (!isNative && mod && e.shiftKey && e.key.toLowerCase() === 'e') { e.preventDefault(); exportPage(curDoc()); return; }
-    if (mod && /^[1-9]$/.test(e.key)) { const d = sidebarOrder()[+e.key - 1]; if (d) { e.preventDefault(); select(d.id); } return; }
+    if (mod && /^[1-9]$/.test(e.key)) { const id = pinIds()[+e.key - 1]; if (id) { e.preventDefault(); select(id); } return; }
     if (mod && e.key === ',') { e.preventDefault(); openSettings(); return; }
     if (mod && e.shiftKey && e.key.toLowerCase() === 'm') { e.preventDefault(); native({ type: 'pip' }); return; }
     // Zoom: in the Mac app (View menu keys reach the page first); a browser zooms by itself.

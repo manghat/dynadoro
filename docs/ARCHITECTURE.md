@@ -24,6 +24,7 @@ In a plain browser both work (two tabs sync via the `storage` event); sound and 
   folder,                // the pages folder if chosen in Settings, else null (the default: see Pages on disk)
   folders,               // every folder in order, empty ones too ("Clients", "Clients/Northwind"); null until there has been one (see Folders)
   unmade: [path],        // folders not on disk yet
+  side: { shut, w },     // this window's sidebar: folded folders and its width. Never syncs (pins do: settings.pins)
   unsynced: [docId],     // pages sent to native whose write isn't confirmed yet
   settings: { pomo, short, long, longEvery, autoBreak, sound, ambience, volume, warn, barStyle, barTitle, guide, …, sideHidden, focusMode,
               earlyFinish: 'won'|'roll' },   // what checking off the running step early does
@@ -116,6 +117,7 @@ A folder is a real folder inside the pages folder, as deep as 12. `d.dir` is the
 - **Other people's Markdown:** a file in a folder that Dynadoro didn't write becomes a page, but the file is left as it is until the page changes, moves, or its folder is renamed in the app. (At the top level it gets its front matter at once, as before.)
 - **Names:** `tidyFolders` in `web/sync/merge.js` (ported in `packages/core/src/folders.ts`) keeps paths safe, lists every parent, and makes names that differ only by capitals one folder.
 - **Versions before folders only see the top level.** To them a page moved into a folder is a page whose file is gone: they drop it, and a signed-in one drops it from the account too (on a newer Mac its file then goes to the Trash). Every Mac on the same pages folder or account needs this version before folders are used.
+- **The sidebar** (`// ─── The sidebar: folders and pages ───`) draws `S.folders` and `S.docs` in their own order. Its moves, renames and deletes go through `sideOp`, which keeps what was there before and after, so `sideUndo` puts back only what that step changed. `packages/core/test/sidebar.test.ts` drives it in jsdom; dragging needs real layout, so check it in a browser.
 - State from before folders has no `folders` key. Native backs it up as `state.backup-<date>-pre-folders.json` the first time.
 
 ### Migration (shape `v: 4`)

@@ -202,12 +202,26 @@ kbd {
     radial-gradient(60vw 40vh at 15% -10%, color-mix(in srgb, var(--focus-a) 7%, transparent), transparent 70%),
     radial-gradient(50vw 40vh at 100% 0%, color-mix(in srgb, var(--focus-b) 4.5%, transparent), transparent 70%);
 }
-/* A soft edge where the page slides under the bar. */
-.top::after { content: ""; position: absolute; left: 0; right: 0; top: 100%; height: 12px; pointer-events: none; background: linear-gradient(var(--bg), transparent); }
+/* Nothing hangs below the bar: a fade there washed over the title and the sidebar's first row. Once the page has
+   scrolled under it, a hairline says where the bar ends (Settings has its own, under its section nav). */
+.top::after { content: ""; position: absolute; left: var(--pad); right: var(--pad); bottom: 0; height: 1px; pointer-events: none; background: var(--line); opacity: 0; transition: opacity .15s; }
+body.scrolled:not(:has(.doc.setmode)) .top::after { opacity: 1; }
+/* Only the page moves, so the line stops at the sidebar. */
+@media (min-width: 781px) {
+  .top::after { left: calc(var(--pad) + var(--side-w) + clamp(14px, 2vw, 26px)); }
+  body.side-hidden .top::after { left: calc(var(--pad) + 40px + clamp(14px, 2vw, 26px)); }
+}
+/* The Mac window's title strip above the page is plain paper, so the glow starts from nothing there. */
+body.native .top {
+  background-image:
+    linear-gradient(var(--bg), transparent var(--top-h)),
+    radial-gradient(60vw 40vh at 15% -10%, color-mix(in srgb, var(--focus-a) 7%, transparent), transparent 70%),
+    radial-gradient(50vw 40vh at 100% 0%, color-mix(in srgb, var(--focus-b) 4.5%, transparent), transparent 70%);
+}
 :root { --top-h: 60px; }
 html { scroll-padding-top: calc(var(--top-h) + 12px); }
 /* Brand, then the sidebar toggle at the sidebar's right edge (in line with its + buttons). */
-.top-start { display: flex; align-items: center; justify-content: space-between; gap: 6px; width: 236px; margin-right: auto; transition: width .2s var(--ease); }
+.top-start { display: flex; align-items: center; justify-content: space-between; gap: 6px; width: var(--side-w); margin-right: auto; transition: width .2s var(--ease); }
 body.side-hidden .top-start { width: auto; }
 @media (max-width: 780px) { .top-start { width: auto; } }
 /* Back and forward sit just past the sidebar, at the page's left edge (like Finder), so the sidebar button stays at
@@ -238,7 +252,7 @@ body.side-hidden .nav-btns { margin: 0; }
 }
 
 .shell {
-  display: grid; grid-template-columns: 236px minmax(0, 1fr); gap: clamp(14px, 2vw, 26px);
+  display: grid; grid-template-columns: var(--side-w) minmax(0, 1fr); gap: clamp(14px, 2vw, 26px);
   max-width: 1560px; margin: 0 auto; padding: 0 var(--pad) 110px; align-items: start;
 }
 
@@ -247,8 +261,7 @@ body.side-hidden .nav-btns { margin: 0; }
 /* The sidebar holds still while the page scrolls: it's never taller than the window, and if its list is longer
    it scrolls on its own (no scrollbar, and the page doesn't move with it). */
 @media (min-width: 781px) {
-  .side { max-height: calc(100vh - var(--top-h)); overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none; padding-bottom: 12px; box-sizing: border-box; }
-  .side::-webkit-scrollbar { display: none; }
+  .side { max-height: calc(100vh - var(--top-h)); padding-bottom: 12px; box-sizing: border-box; }
 }
 .side-label {
   display: flex; justify-content: space-between; align-items: center;
@@ -261,27 +274,6 @@ body.side-hidden .nav-btns { margin: 0; }
   font: 500 16px/1 var(--sans); color: var(--muted); letter-spacing: 0; transition: background .2s, color .2s;
 }
 .side-add:hover { background: var(--panel-hi); color: var(--text); }
-.side-item {
-  display: grid; grid-template-columns: 20px minmax(0, 1fr) auto; align-items: center; gap: 11px;
-  padding: 9px 10px; border-radius: 12px; text-align: left; color: var(--text-2);
-  transition: background .2s, color .2s; position: relative;
-}
-.side-item:hover { background: var(--panel); }
-.side-item[aria-current="true"] { background: var(--panel-hi); color: var(--text); box-shadow: inset 0 0 0 1px var(--line); }
-.side-text { min-width: 0; display: flex; flex-direction: column; gap: 1px; }
-.side-name { font-weight: 560; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.side-sub { font-size: 11.5px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.side-meta { font: 500 12px/1 var(--sans); color: var(--muted); font-variant-numeric: tabular-nums; }
-.side-ring { position: relative; width: 20px; height: 20px; display: grid; place-items: center; }
-.mini-ring { width: 20px; height: 20px; transform: rotate(-90deg); }
-.mr-track { fill: none; stroke: rgb(var(--ink) / .1); stroke-width: 2.6; }
-.mr-prog { fill: none; stroke: var(--focus-b); stroke-width: 2.6; stroke-linecap: round; transition: stroke-dashoffset .6s var(--ease); }
-.side-item.live .side-ring::after {
-  content: ""; position: absolute; width: 7px; height: 7px; border-radius: 50%;
-  background: var(--focus-b); animation: pulse 2s infinite;
-}
-.side-empty { margin: 4px 10px; padding: 10px; border-radius: 12px; border: 1px dashed var(--line-hi); color: var(--muted); font-size: 13px; }
-.side-empty:hover { color: var(--text); border-color: color-mix(in srgb, var(--focus-b) 40%, transparent); }
 .side-update {
   margin: 14px 4px 0; padding: 9px 12px; border-radius: 12px; display: flex; justify-content: space-between; align-items: center; gap: 10px;
   background: color-mix(in srgb, var(--focus-b) 7%, transparent); border: 1px solid color-mix(in srgb, var(--focus-b) 25%, transparent); color: var(--text-2); font-size: 12.5px; text-align: left;
@@ -289,22 +281,11 @@ body.side-hidden .nav-btns { margin: 0; }
 .side-update b { color: var(--focus-ink); font-weight: 600; white-space: nowrap; }
 .side-update:hover { background: color-mix(in srgb, var(--focus-b) 12%, transparent); color: var(--text); }
 
-/* The sidebar folds into a rail of page rings (⌘\): the page gets the width, the rings keep where you are. */
+/* The sidebar folds into a rail (⌘\\): the page gets the width ("Folded", below). */
 .side-btn { margin-right: 0; }
 .side-btn .sb-fill { transition: opacity .2s; }
 .side-btn[aria-expanded="false"] .sb-fill { opacity: 0; }
 .shell { transition: grid-template-columns .2s var(--ease); }
-.side-ring::before { content: ""; position: absolute; inset: -7px; border-radius: 50%; transition: background .2s, box-shadow .2s; }
-.side-text, .side-meta, .side-label, .side-tags, .side-update, .side-empty { transition: opacity .16s var(--ease), visibility 0s; }
-@media (min-width: 781px) {
-  body.side-hidden .shell { grid-template-columns: 40px minmax(0, 1fr); }
-  body.side-hidden .side { overflow: hidden; }
-  body.side-hidden .side-item { min-width: 216px; background: none; box-shadow: none; }
-  body.side-hidden .side-text, body.side-hidden .side-meta, body.side-hidden .side-label, body.side-hidden .side-tags,
-  body.side-hidden .side-update, body.side-hidden .side-empty { opacity: 0; visibility: hidden; transition: opacity .12s, visibility 0s .2s; }
-  body.side-hidden .side-item:hover .side-ring::before { background: var(--panel-hi); }
-  body.side-hidden .side-item[aria-current="true"] .side-ring::before { background: var(--panel-hi); box-shadow: inset 0 0 0 1px var(--line-hi); }
-}
 /* Narrow windows: no room for it beside the page, so it hides and slides over the page when asked. */
 .side-scrim { display: none; }
 @media (max-width: 780px) {
@@ -596,7 +577,6 @@ body:not(.native) .settings-page .set-group > .native-only:first-child + .set-ro
 }
 
 /* The sidebar's foot: Settings, always there however long the list gets. A quiet line, as light as a tag row. */
-.side-list { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .side-foot { position: sticky; bottom: 0; margin-top: auto; padding: 8px 0 2px; background: linear-gradient(transparent, var(--bg) 10px); }
 .side-set {
   width: 100%; display: grid; grid-template-columns: 20px minmax(0, 1fr); align-items: center; gap: 11px;
@@ -612,7 +592,121 @@ body:not(.native) .settings-page .set-group > .native-only:first-child + .set-ro
   body.side-hidden .side-set { min-width: 216px; background: none; }
   body.side-hidden .side-set-lbl { opacity: 0; visibility: hidden; transition: opacity .12s, visibility 0s .2s; }
 }
-@media (max-width: 780px) { .side-foot { background: linear-gradient(transparent, var(--surface) 10px); } }
+@media (max-width: 780px) { .side-foot { bottom: -24px; padding-bottom: 26px; background: linear-gradient(transparent, var(--surface) 10px); } }
+
+/* ───────────────────────── The sidebar: folders and pages ───────────────────────── */
+:root { --side-w: 264px; }
+.side-main { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.side-scroll { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none; padding-bottom: 20px; }
+.side-scroll::-webkit-scrollbar { display: none; }
+.side-tree { position: relative; min-height: 40px; outline: none; }
+.side-jump { position: relative; flex: none; margin: 2px 0 8px; }
+.side-jump input {
+  width: 100%; height: 32px; box-sizing: border-box; padding: 0 38px 0 30px; border-radius: 9px; border: 1px solid transparent; outline: none;
+  background: rgb(var(--ink) / .05); color: var(--text); font: 450 13px/1 var(--sans); transition: border-color .15s, background .15s;
+}
+.side-jump input::placeholder { color: var(--muted); }
+.side-jump input:focus { border-color: color-mix(in srgb, var(--focus-b) 45%, transparent); background: rgb(var(--ink) / .03); }
+.side-jump svg { position: absolute; left: 9px; top: 9px; width: 14px; height: 14px; color: var(--muted); pointer-events: none; }
+.side-jump .key { position: absolute; right: 10px; top: 9px; font: 500 11px/14px var(--sans); color: var(--muted); pointer-events: none; }
+.side-jump input:focus ~ .key { opacity: 0; }
+/* A row: a folder or a page. One line each, so sixty of them stay readable. */
+.sr {
+  position: relative; display: flex; align-items: center; gap: 7px; height: 28px; padding: 0 8px 0 calc(6px + var(--d, 0) * 16px);
+  border-radius: 8px; color: var(--text-2); font-size: 13px; cursor: default; user-select: none; -webkit-user-select: none;
+}
+/* One hairline per level, under the arrow of the folder it belongs to. */
+.side-tree .sr::before {
+  content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: calc(var(--d, 0) * 16px); pointer-events: none;
+  background: repeating-linear-gradient(90deg, transparent 0 14px, rgb(var(--rule) / .1) 14px 15px, transparent 15px 16px);
+}
+.sr:hover { background: var(--panel); }
+.sr.sel { background: rgb(var(--ink) / .05); }
+.side-tree:focus .sr.sel { background: color-mix(in srgb, var(--focus-b) 13%, transparent); }
+.side-tree:focus .sr.at { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--focus-b) 45%, transparent); }
+.sr.cur { background: rgb(var(--ink) / .085); color: var(--text); }
+.sr .g, .side-rail .g { flex: none; position: relative; width: 17px; height: 17px; display: grid; place-items: center; color: var(--muted); }
+.sr .nm { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sr .nm small { margin-left: 7px; font-size: 11.5px; color: var(--muted); font-weight: 450; }
+.sr .nm mark { background: none; color: var(--focus-ink); font-weight: 600; }
+.sr.folder { color: var(--text); }
+.sr.folder .nm { font-weight: 590; letter-spacing: -.01em; }
+.sr .num { flex: none; font: 450 12px/1 var(--sans); font-variant-numeric: tabular-nums; color: var(--muted); }
+.sr .num.ok { color: var(--break-ink); }
+.sr .num.clock { color: var(--focus-ink); font-weight: 600; }
+.sr.make svg { width: 13px; height: 13px; fill: none; stroke: currentColor; stroke-width: 1.7; }
+.chev { width: 9px; height: 9px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; transition: transform .16s var(--ease); }
+.sr.open > .g .chev { transform: rotate(90deg); }
+/* A folded folder never hides where you are, or what's running. */
+.sr.holds .nm::after { content: ""; display: inline-block; width: 5px; height: 5px; margin-left: 7px; border-radius: 50%; background: var(--focus-ink); vertical-align: 2px; }
+.pring { width: 14px; height: 14px; transform: rotate(-90deg); }
+.pring circle { fill: none; stroke-width: 2.4; stroke: rgb(var(--ink) / .17); }
+.pring .on { stroke: var(--focus-b); stroke-linecap: round; }
+.pplan { width: 13px; height: 13px; fill: none; stroke: currentColor; stroke-width: 1.4; }
+.sr.page.live .g::after, .side-rail .live .g::after { content: ""; position: absolute; width: 5px; height: 5px; border-radius: 50%; background: var(--focus-b); animation: pulse 2s infinite; }
+.sr .acts { display: none; gap: 1px; margin-right: -4px; }
+.sr:hover .acts { display: flex; }
+.sr:hover .num:not(.clock) { display: none; }
+.sr .acts button, .side-head > button { width: 21px; height: 21px; display: grid; place-items: center; border-radius: 6px; color: var(--muted); }
+.sr .acts button:hover, .side-head > button:hover { background: rgb(var(--ink) / .1); color: var(--text); }
+.acts svg, .side-head svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.sr input.edit {
+  flex: 1; min-width: 0; height: 22px; box-sizing: border-box; margin: 0 0 0 -5px; padding: 0 4px; border: 1px solid color-mix(in srgb, var(--focus-b) 55%, transparent); border-radius: 6px;
+  background: var(--bg); color: var(--text); font: inherit; outline: none; user-select: text; -webkit-user-select: text;
+}
+.sr:has(.edit) .num, .sr:has(.edit) .acts { display: none; }
+.side-pins { flex: none; max-height: 40%; overflow-y: auto; scrollbar-width: none; padding-bottom: 8px; margin-bottom: 8px; border-bottom: 1px solid var(--line); }
+.side-pins[hidden] { display: none; }
+.side-head { flex: none; display: flex; align-items: center; gap: 1px; height: 26px; padding: 0 4px 0 8px; font: 500 12px/1 var(--sans); color: var(--muted); }
+.side-head .where { flex: 1; min-width: 0; line-height: 20px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.side-head .where button { padding: 3px 4px; margin: 0 -4px; font: inherit; color: inherit; }
+.side-head .where button:hover { color: var(--text); }
+.side-head .where b { color: var(--text); font-weight: 600; }
+.side-say { margin: 2px 8px; padding: 4px 0; color: var(--muted); font-size: 12.5px; line-height: 1.45; }
+#sideTags .side-tags { margin-top: 14px; }
+#sideUpd { flex: none; }
+/* Dragging */
+.drop-line { position: absolute; z-index: 5; right: 4px; height: 2px; border-radius: 2px; background: var(--focus-b); pointer-events: none; }
+.drop-line::before { content: ""; position: absolute; left: -3px; top: -2px; width: 6px; height: 6px; border-radius: 50%; background: var(--focus-b); }
+.sr.into { background: color-mix(in srgb, var(--focus-b) 16%, transparent) !important; box-shadow: inset 0 0 0 1.5px var(--focus-b) !important; }
+.side-pins.into { box-shadow: 0 2px 0 var(--focus-b); }
+.sr.moving { opacity: .35; }
+body.side-dragging, body.side-dragging * { cursor: grabbing !important; }
+.side-ghost {
+  position: fixed; z-index: 90; left: 0; top: 0; pointer-events: none; max-width: 300px; padding: 7px 11px; border-radius: 9px; font: 550 13px/1.3 var(--sans);
+  color: var(--text); background: rgb(var(--raised)); border: 1px solid var(--line-hi); box-shadow: 0 10px 28px -10px rgb(var(--shadow) / calc(.7 * var(--shadow-k)));
+}
+.side-ghost small { display: block; font: 450 11.5px/1.4 var(--sans); color: var(--muted); }
+.side-menu {
+  position: fixed; z-index: 95; min-width: 206px; padding: 5px; border-radius: 11px; background: rgb(var(--raised)); border: 1px solid var(--line-hi);
+  box-shadow: 0 18px 44px -16px rgb(var(--shadow) / calc(.8 * var(--shadow-k))); font-size: 13px;
+}
+.side-menu button { display: flex; width: 100%; justify-content: space-between; gap: 22px; padding: 6px 9px; border-radius: 7px; color: var(--text); text-align: left; }
+.side-menu button:hover, .side-menu button:focus-visible { background: color-mix(in srgb, var(--focus-b) 17%, transparent); outline: none; }
+.side-menu span { color: var(--muted); font-size: 12px; }
+.side-menu hr { border: 0; border-top: 1px solid var(--line); margin: 5px 4px; }
+/* Its edge: drag to resize, double-click for the usual width. */
+.side-edge { position: absolute; z-index: 6; top: 0; bottom: 0; right: -11px; width: 10px; cursor: col-resize; }
+.side-edge::after { content: ""; position: absolute; left: 4px; top: 0; bottom: 20px; width: 2px; border-radius: 2px; background: transparent; transition: background .15s; }
+.side-edge:hover::after, body.side-sizing .side-edge::after { background: color-mix(in srgb, var(--focus-b) 55%, transparent); }
+body.side-sizing { cursor: col-resize; } body.side-sizing .shell, body.side-sizing .top-start { transition: none; }
+/* Folded (⌘\): only the pages you keep at hand, the one you're on and the one running. */
+.side-rail { display: none; }
+@media (min-width: 781px) {
+  .side { height: calc(100vh - var(--top-h)); }
+  .side-foot { background: none; }
+  body.side-hidden .shell { grid-template-columns: 40px minmax(0, 1fr); }
+  body.side-hidden .side-main, body.side-hidden .side-edge { display: none; }
+  body.side-hidden .side-rail { flex: 1; min-height: 0; overflow-y: auto; scrollbar-width: none; display: flex; flex-direction: column; gap: 6px; padding: 4px 0; }
+}
+.side-rail button { flex: none; width: 34px; height: 34px; display: grid; place-items: center; border-radius: 10px; color: var(--muted); }
+.side-rail button:hover { background: var(--panel-hi); } .side-rail button.cur { background: rgb(var(--ink) / .085); }
+.side-rail .pring, .side-rail .pplan { width: 20px; height: 20px; }
+.side-rail .pring circle { stroke-width: 1.7; } .side-rail .pplan { stroke-width: 1.1; }
+.side-rail .g { width: 20px; height: 20px; }
+.side-rail i { position: absolute; inset: 0; display: grid; place-items: center; font: 650 9px/1 var(--sans); } .side-rail i.plan { top: 5px; }
+@media (max-width: 780px) { .side-edge { display: none; } .side-scroll { flex: none; overflow: visible; } .side-pins { max-height: none; } }
+@media (prefers-reduced-motion: reduce) { .chev { transition: none; } }
 
 /* ───────────────────────── View menu (the sliders, top right) ───────────────────────── */
 .view-wrap { position: relative; }
@@ -712,9 +806,6 @@ dialog::backdrop { background: var(--scrim); -webkit-backdrop-filter: blur(6px);
 @keyframes shake { 20%, 60% { transform: translateX(-5px); } 40%, 80% { transform: translateX(5px); } }
 .shake { animation: shake .4s; }
 .p-hint .links { display: flex; gap: 2px; margin-right: -6px; }
-.mr-prog.zero { stroke-opacity: 0; }
-.side-item.live .mr-prog { stroke: var(--focus-b); }
-.side-add .lbl { display: none; }
 body.v-pop { scrollbar-width: none; }
 body.v-pop::-webkit-scrollbar { display: none; }
 
@@ -824,7 +915,7 @@ body.v-pop::-webkit-scrollbar { display: none; }
 .a-d.b { color: var(--break-dim); }
 .a-ok { color: var(--break-ink); font-weight: 600; }
 .ans-row.done .a-d { color: var(--muted); }
-.a-q { color: var(--focus-ink); font-weight: 600; overflow: hidden; text-overflow: ellipsis; }
+.a-q { color: var(--focus-ink); font-weight: 600; line-height: 1.35; overflow: hidden; text-overflow: ellipsis; }
 .ans-row.a-hint .a-q { color: var(--faint); font-weight: 450; font-style: italic; }
 .a-live {
   display: inline-flex; gap: 4px; align-items: center; padding: 6px 11px; border-radius: 99px;
@@ -1543,7 +1634,7 @@ body:not(.ed-mono) .hl-u::after { padding-left: .3em; }
 .run-chip b { font: 600 13.5px/1 var(--display); font-variant-numeric: tabular-nums; color: var(--focus-ink); }
 .run-chip.b b { color: var(--break-ink); }
 .run-chip i { font-style: normal; color: var(--faint); white-space: nowrap; }
-.rcp-t { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.rcp-t { line-height: 1.35; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .rcp-dot { width: 7px; height: 7px; border-radius: 50%; flex: none; background: var(--focus-b); box-shadow: 0 0 8px var(--focus-b); animation: blink 2s ease-in-out infinite; }
 .run-chip.b .rcp-dot { background: var(--break-a); box-shadow: 0 0 8px var(--break-a); }
 .run-chip.idle .rcp-dot { animation: none; box-shadow: none; }
