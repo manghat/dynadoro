@@ -2,7 +2,7 @@
 import { dirOf, type Core, type SideNode } from "@dynadoro/core";
 import { isMac } from "./keys";
 import type { Shell } from "./shell";
-import { inside, parents, treeRows, type Side } from "./side";
+import { inside, parents, treeOf, treeRows, type Side } from "./side";
 
 const F = "f/";
 const wordsOf = (q: string) => q.toLowerCase().split(/[\s/]+/).filter(Boolean);
@@ -52,7 +52,7 @@ export function treeKey({ side, core }: Shell, e: React.KeyboardEvent) {
   if (e.metaKey || e.ctrlKey || e.altKey) return;
   switch (e.key) {
     case "ArrowDown": return to(i + 1); case "ArrowUp": return to(i < 0 ? 0 : i - 1); case "Home": return to(0); case "End": return to(list.length - 1);
-    case "ArrowRight": stop(); if (n?.path) { if (core.side.isShut(n.path)) fold(n.path); else if (core.side.children(n.path).length) to(i + 1); } return;
+    case "ArrowRight": stop(); if (n?.path) { if (core.side.isShut(n.path)) fold(n.path); else if (treeOf(core, n.path).length) to(i + 1); } return;
     case "ArrowLeft": stop(); if (n?.path && !core.side.isShut(n.path)) fold(n.path); else if (n?.dir && n.dir !== u.only) pick(F + n.dir); return;
     case "Enter": stop(); if (n?.path) fold(n.path); else if (n) { open(n.id); side.write(); } return;
     case "F2": stop(); if (n) side.edit(n.id); return;

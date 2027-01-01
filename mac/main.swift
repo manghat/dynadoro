@@ -325,7 +325,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
             mi("Quit Dynadoro", #selector(NSApplication.terminate(_:)), "q"),
         ])
         sub("File", [
-            mi("New Plan", #selector(menuNewPlan), "n"),
+            mi("New Plan…", #selector(menuNewPlan), "n"),
             mi("New Project", #selector(menuNewProject), "n", [.command, .shift]),
             mi("New Folder", #selector(menuNewFolder), "n", [.command, .option]),
             .separator(),

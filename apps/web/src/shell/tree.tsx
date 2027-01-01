@@ -1,4 +1,4 @@
-// The sidebar's list on a wide window: jump box, pinned pages, then folders and pages. One line each, so sixty stay
+// The sidebar's list on a wide window: jump box, plans, pinned projects, then folders and pages. One line each, so sixty stay
 // readable. Its code comes just after the page's, which is what you opened the app for.
 import { dirOf, leafOf, type SideNode } from "@dynadoro/core";
 import { IconButton } from "@dynadoro/ui/components/button";
@@ -8,7 +8,8 @@ import { Fragment, useEffect, useRef, type ReactNode } from "react";
 import { AheadRow } from "./ahead-row";
 import { isMac, keyFor, pageKey } from "./keys";
 import { useCore, useShell } from "./shell";
-import { spaced, treeRows } from "./side";
+import { PlanRows } from "./plan-rows";
+import { emptySay, shelf, spaced, treeOf, treeRows } from "./side";
 import { dragged, pressRow, STEP } from "./side-drag";
 import { goHit, jumpFind, jumpKey, make, partsOf, recent as lately, treeKey, type } from "./side-keys";
 import { Glyph, NameField, Num, tipOf } from "./side-row";
@@ -27,7 +28,7 @@ function Acts({ n }: { n: SideNode }) {
 
 export function SideList({ here, ahead, children }: { /** the page on screen */ here: string | null; /** Ahead is */ ahead: boolean; children: ReactNode }) {
   const s = useShell(), { side } = s, core = useCore(), u = side.ui.use((x) => x), scroll = useRef<HTMLDivElement>(null), pinBox = useRef<HTMLDivElement>(null);
-  const facts = core.side.facts(), pins = core.side.pins(), searching = !!u.q.trim(), recent = u.jumping && !searching ? lately(side) : [], listing = searching || !!recent.length;
+  const facts = core.side.facts(), pins = core.side.pins(), numbers = shelf(core), searching = !!u.q.trim(), recent = u.jumping && !searching ? lately(side) : [], listing = searching || !!recent.length;
   const rows = listing ? [] : treeRows(core, u.only), at = rows.findIndex((r) => r.n.id === u.at), folders = core.state.folders ?? [];
   useEffect(() => { scroll.current?.querySelector("[data-at]")?.scrollIntoView({ block: "nearest" }); }, [u.at, u.hi, at, listing]);
   const press = (pin: boolean) => ({
@@ -46,12 +47,13 @@ export function SideList({ here, ahead, children }: { /** the page on screen */ 
   return <>
     <JumpBox />
     {!listing && <AheadRow on={ahead} />}
-    {!listing && <div ref={pinBox} role="group" aria-label="Pinned" className="no-bar mx-2.5 mb-2 max-h-[40%] shrink-0 overflow-y-auto border-b border-line pb-2 data-into:shadow-[0_2px_0_var(--focus-b)]">
-      {pins.map((id, i) => { const n = core.side.node(id)!, f = facts(n), tip = tipOf(n, f); return (
+    {!listing && <div role="group" aria-label="Plans" className="no-bar mx-2.5 mb-2 max-h-[max(40%,154px)] shrink-0 overflow-y-auto border-b border-line pb-2"><PlanRows here={here} line={cn(LINE, "w-full text-left")} /></div>}
+    {!listing && <div ref={pinBox} role="group" aria-label="Pinned" className={cn(!pins.length && "hidden [.side-dragging_&]:block", "no-bar mx-2.5 mb-2 max-h-[40%] shrink-0 overflow-y-auto border-b border-line pb-2 data-into:shadow-[0_2px_0_var(--focus-b)]")}>
+      {pins.map((id) => { const i = numbers.indexOf(id); const n = core.side.node(id)!, f = facts(n), tip = tipOf(n, f); return (
         <button key={id} type="button" data-n={id} title={`${n.name} · ${tip}${i < 9 ? `  ${pageKey(i + 1)}` : ""}`} aria-label={`${n.name}, ${tip}`} aria-current={here === id ? "page" : undefined} {...press(true)} onClick={() => { if (Date.now() - dragged.at > 80) s.openPage(id); }} style={pad(0)} className={cn(LINE, "w-full text-left", here === id && "font-semibold text-ink", f.aside && "opacity-50")}>
           <Glyph n={n} f={f} /><span className="min-w-0 flex-1 truncate">{n.name}</span><Num core={core} n={n} f={f} />
         </button>); })}
-      {!pins.length && <p className="px-2 py-1 text-[13px] text-muted">Drag pages here to keep them at hand.</p>}
+      {!pins.length && <p className="px-2 py-1 text-[13px] text-muted">Drop here to keep it at the top</p>}
     </div>}
     {!listing && <div className="flex h-7 shrink-0 items-center gap-0.5 pr-3 pl-4.5 text-[12px] font-medium text-muted">
       <h2 className="min-w-0 flex-1 truncate">{u.only ? <><button type="button" onClick={() => side.showOnly(null)} className={cn(crumb, "-ml-1")}>Pages</button>{up.map((p) => <Fragment key={p}>/<button type="button" onClick={() => side.showOnly(p)} className={crumb}>{leafOf(p)}</button></Fragment>)}/ <span className="font-semibold text-ink">{leafOf(u.only)}</span></> : "Pages"}</h2>
@@ -63,7 +65,7 @@ export function SideList({ here, ahead, children }: { /** the page on screen */ 
         {/* eslint-disable-next-line jsx-a11y/aria-activedescendant-has-tabindex */}
         <div ref={side.tree as React.Ref<HTMLDivElement>} role="tree" aria-label="Pages" aria-multiselectable="true" tabIndex={0} aria-activedescendant={at < 0 ? undefined : `sr${at}`} onKeyDown={(e) => treeKey(s, e)} className="group/tree relative min-h-10 outline-none">
           {rows.map(({ n, d }, i) => {
-            const f = facts(n), open = !!n.path && !core.side.isShut(n.path), cur = here === n.id, sel = u.sel.includes(n.id), tip = tipOf(n, f), k = pins.indexOf(n.id) + 1, holds = !!n.path && !open && here && `${core.doc(here)?.dir}/`.startsWith(`${n.path}/`);
+            const f = facts(n), open = !!n.path && !core.side.isShut(n.path), cur = here === n.id, sel = u.sel.includes(n.id), tip = tipOf(n, f), k = numbers.indexOf(n.id) + 1, holds = !!n.path && !open && here && `${core.doc(here)?.dir}/`.startsWith(`${n.path}/`);
             return <Fragment key={n.id}>
               <div id={`sr${i}`} role="treeitem" aria-level={d + 1} aria-selected={sel} aria-expanded={n.path ? open : undefined} aria-current={cur ? "page" : undefined} aria-label={`${n.name}, ${tip}`} data-n={n.id} data-d={d} data-at={u.at === n.id || undefined} title={`${n.name} · ${tip}${k && k < 10 ? `  ${pageKey(k)}` : ""}`} {...press(false)} onClick={click(n)} onDoubleClick={(e) => { if ((e.target as Element).closest("[data-name]")) side.edit(n.id); }}
                 style={{ ...pad(d), backgroundImage: d ? `repeating-linear-gradient(90deg, transparent 0 14px, var(--line) 14px 15px, transparent 15px ${STEP}px)` : undefined, backgroundSize: `${d * STEP}px 100%`, backgroundRepeat: "no-repeat" }}
@@ -71,7 +73,7 @@ export function SideList({ here, ahead, children }: { /** the page on screen */ 
                 <Glyph n={n} f={f} open={open} />
                 {u.edit?.id === n.id ? <NameField n={n} /> : <><span data-name className="min-w-0 flex-1 truncate">{n.name}{holds && <span title="The page you’re on is in here" className="ml-2 inline-block size-1.25 rounded-full bg-focus-b align-middle" />}</span><Num core={core} n={n} f={f} shut={!open} className={f.live ? "" : "group-hover:hidden touch:inline"} /><Acts n={n} /></>}
               </div>
-              {open && !core.side.children(n.path!).length && <p style={{ paddingLeft: 30 + d * STEP }} className="py-1 text-[13px] text-muted">Empty. Drag pages here</p>}
+              {open && !treeOf(core, n.path!).length && <p style={{ paddingLeft: 30 + d * STEP }} className="py-1 text-[13px] text-muted">{emptySay(core, n.path!)}</p>}
             </Fragment>;
           })}
           {!rows.length && <p className="px-2 py-1 text-[13px] text-muted">Nothing here yet</p>}

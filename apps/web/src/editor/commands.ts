@@ -187,6 +187,24 @@ export function zoomOut(c: Controller): boolean {
   const L = c.core.lines(c.doc), r = c.root; if (r == null || !L[r]) return false;
   c.zoom(L[r].parent >= 0 ? L[L[r].parent].key : null, r); return true;
 }
+/** ⌥⌘.: fold or unfold the line. On one with nothing under it, the line it's in, and the caret goes up to that. */
+export function foldKey(c: Controller): boolean {
+  const { state } = c.view, { lines: L } = c.page(state), at = L[itemOf(L, state.doc.lineAt(state.selection.main.head).number - 1)]; if (!at) return true;
+  const l = at.kids && at.line !== c.root ? at : L[at.parent]; if (!l || l.line === c.root) return true;
+  if (l !== at) caretTo(c, state.doc.line(l.line + 1).to);
+  return toggleFold(c, l.line);
+}
+/** What a bullet's menu does with its line, and what's under it. */
+export type LineOp = "start" | "check" | "open" | "fold" | "subline" | "duplicate" | "delete";
+export function lineOp(c: Controller, line: number, what: LineOp): void {
+  const { state } = c.view, { lines: L, doc } = c.page(state), l = L[itemOf(L, line)]; if (!l) return; const n = l.line, a = state.doc.line(n + 1), b = state.doc.line(l.end + 1);
+  if (what === "start") c.run(doc.kind === "plan" ? { do: "start", docId: c.docId, line: n } : { do: "startStep", docId: c.docId, key: l.key });
+  else if (what === "check") c.run({ do: "check", docId: c.docId, lines: [n] });
+  else if (what === "open") zoomIn(c, n); else if (what === "fold") toggleFold(c, n); else if (what === "subline") openSub(c, n);
+  else if (what === "duplicate") place(c, { from: b.to, insert: `\n${state.sliceDoc(a.from, b.to)}` }, b.to + 1 + a.length);
+  else { const from = a.from ? a.from - 1 : 0, to = a.from ? b.to : Math.min(b.to + 1, state.doc.length); place(c, { from, to }, from, "delete"); }
+  c.view.focus();
+}
 export function toggleFold(c: Controller, line: number) { const { lines: L } = c.page(c.view.state), l = L[itemOf(L, line)]; if (l?.kids && l.line !== c.root) c.run({ do: "fold", docId: c.docId, key: l.key }); return true; }
 
 function wrap(v: EditorView, mk: string): boolean {
@@ -297,7 +315,7 @@ export function keys(c: Controller): KeyBinding[] {
     { mac: "Cmd-ArrowRight", run: (v) => boundary(v, true, false), shift: (v) => boundary(v, true, true), preventDefault: true },
     { key: "Shift-Alt-ArrowUp", run: () => move(c, -1), preventDefault: true }, { key: "Shift-Alt-ArrowDown", run: () => move(c, 1), preventDefault: true },
     { key: "Mod-Shift-Enter", run: () => check(c), preventDefault: true },
-    { key: "Mod-.", run: () => zoomIn(c), preventDefault: true }, { key: "Mod-Shift-.", run: () => zoomOut(c) || true, preventDefault: true }, { key: "Mod->", run: () => zoomOut(c) || true },
+    { key: "Mod-.", run: () => zoomIn(c), preventDefault: true }, { key: "Mod-Alt-.", run: () => foldKey(c), preventDefault: true }, { key: "Mod-Shift-.", run: () => zoomOut(c) || true, preventDefault: true }, { key: "Mod->", run: () => zoomOut(c) || true },
     { key: "Mod-b", run: (v) => wrap(v, "**"), preventDefault: true }, { key: "Mod-i", run: (v) => wrap(v, "*"), preventDefault: true },
     { key: "Mod-e", run: (v) => wrap(v, "`"), preventDefault: true }, { key: "Mod-k", run: (v) => link(v) },
     { key: "Mod-Shift-z", run: redo, preventDefault: true },

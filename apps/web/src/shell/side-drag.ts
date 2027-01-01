@@ -19,7 +19,7 @@ export function pressRow(e: React.PointerEvent, el: HTMLElement, o: { side: Side
 
   function drop(): Drop | null {
     const pinEl = o.pins(), pinBox = pinEl?.getBoundingClientRect(), box = tree!.getBoundingClientRect();
-    if (pinEl && pinBox && y >= pinBox.top - 4 && y < pinBox.bottom && x < pinBox.right + 30) return nodes.every((n) => n.doc) ? { el: pinEl, pin: [...pinEl.querySelectorAll("[data-n]")].filter((r) => mid(r.getBoundingClientRect()) < y).length, say: "Keep at the top" } : null;
+    if (pinEl && pinBox && y >= pinBox.top - 4 && y < pinBox.bottom && x < pinBox.right + 30) return nodes.every((n) => n.doc && !isPlan(n)) ? { el: pinEl, pin: [...pinEl.querySelectorAll("[data-n]")].filter((r) => mid(r.getBoundingClientRect()) < y).length, say: "Keep at the top" } : null;
     if (o.pin || x < box.left - 40 || x > box.right + 40) return null;
     const rows = [...tree!.querySelectorAll<HTMLElement>("[data-n]")].map((r) => ({ el: r, n: side.node(r.dataset.n)!, d: +r.dataset.d!, rc: r.getBoundingClientRect() })).filter((r) => r.n && !mine(r.n));
     const over = rows.find((r) => y >= r.rc.top && y < r.rc.bottom);

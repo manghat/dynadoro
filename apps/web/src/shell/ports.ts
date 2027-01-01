@@ -65,6 +65,8 @@ export interface LedgerProps {
   onOpenTag(tag: string): void;
   onZoom(key: LineKey | null): void;
   onPlanFor(line: number, at: DOMRect): void;
+  /** Right-click on a line's bullet. */
+  onLineMenu?(line: number, at: DOMRect): void;
   /** Up from the first row. Only given when there's a heading above to go to (the zoomed line's). */
   onUp?(): void;
   /** Down from the last row. True when there was something under the page to go to. */

@@ -7,7 +7,7 @@ import { createPortal } from "react-dom";
 import type { LedgerProps } from "../shell/ports";
 import { Answer, keepCaret, say, Tray } from "./Answers";
 import { calm, Controller, emptyBranch, isTouch, type Props, type Shot, type Spot } from "./controller";
-import { openSub } from "./commands";
+import { lineOp, openSub } from "./commands";
 import { follow, gestures, SWIPE_W, type Swipe } from "./gestures";
 import { KeyRow, useKeyboard } from "./KeyRow";
 import { leadOf } from "./text";
@@ -25,7 +25,7 @@ export function Ledger({ core, doc, ref, touch = isTouch(), ...rest }: LedgerPro
   useLayoutEffect(() => { c?.show(doc.id); c?.set(props); });
   useImperativeHandle(ref, () => ({
     focus: (w) => c?.focus(w), focusLine: (n, o) => c?.focusLine(n, o), reveal: (n, o) => c?.reveal(n, o), caretLine: () => c?.placedLine() ?? null, selectedText: () => c?.selectedText() ?? "",
-    mark: () => c?.mark() ?? null, restore: (m) => c?.restore(m), sees: (n) => c?.sees(n) ?? false, hasFocus: () => !!c?.view.hasFocus, focusAsk: () => c?.focusAsk() ?? false, subline: (n) => { if (c) openSub(c, n); }, again: () => c?.refresh(),
+    mark: () => c?.mark() ?? null, restore: (m) => c?.restore(m), sees: (n) => c?.sees(n) ?? false, hasFocus: () => !!c?.view.hasFocus, focusAsk: () => c?.focusAsk() ?? false, subline: (n) => { if (c) openSub(c, n); }, lineOp: (n, what) => { if (c) lineOp(c, n, what); }, again: () => c?.refresh(),
   }), [c]);
   useSyncExternalStore(c?.subscribe ?? nothing, c?.getTick ?? zero);
   const s = c?.shot ?? null, keys = useKeyboard(!!s?.focused, !!s?.touch);
@@ -37,7 +37,10 @@ export function Ledger({ core, doc, ref, touch = isTouch(), ...rest }: LedgerPro
   }, [zoomed]);
   useLayoutEffect(() => { c?.paintClock(); c?.reachAsk(); });
   return <div className={`lg${s?.phone ? " phone" : ""}${s?.touch ? " touch" : ""}${s?.outlined ? " outlined" : ""}${rest.focusMode ? " focusing" : ""}${keys ? " writing" : ""}`}>
-    <div ref={page} className="lg-page">
+    <div ref={page} className="lg-page" onContextMenu={(e) => {
+      const b = (e.target as Element).closest<HTMLElement>("[data-grip]"); if (!b || touch || !rest.onLineMenu) return;
+      e.preventDefault(); rest.onLineMenu(+b.dataset.grip!, new DOMRect(e.clientX, e.clientY, 0, 0));
+    }}>
       <div className="lg-under" aria-hidden>{s && c && <Bands s={s} />}</div>
       <div className="lg-lines" aria-hidden>{s && <Guides s={s} />}</div>
       <div ref={host} className="lg-ed" />

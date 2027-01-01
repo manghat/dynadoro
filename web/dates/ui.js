@@ -198,7 +198,7 @@
     const dues = (d) => E.all().filter((x) => x.by === d && !E.isDone(x)).map((x) => { const v = E.verdict(x); return `<div class="flag ${v.tone}" title="${esc(x.name)}: ${esc(v.text)}">${FLAG}<span>${esc(x.name)}</span></div>`; }).join('');
     const roomHTML = (d) => `<span class="rm"><span class="${E.over(d) ? 'warn' : ''}">${E.cap(d) ? `${p1(E.load(d))} of ${P(E.cap(d))}` : `${E.load(d) ? `${P(E.load(d))}, ` : ''}off`}</span><button type="button" data-room="${d}:-1" title="Less room this day" aria-label="Less room on ${dayFull(d)}">−</button><button type="button" data-room="${d}:1" title="More room this day" aria-label="More room on ${dayFull(d)}">+</button></span>`;
     function trayHTML() {
-      const t = T(), L = E.items().filter((x) => x.onToday == null), un = L.filter((x) => E.whenOf(x) == null), slip = L.filter((x) => E.whenOf(x) != null && E.whenOf(x) < t), G = [];
+      const t = T(), L = E.items().filter((x) => x.onToday == null), on = host.onPlan ? host.onPlan() : () => false, un = L.filter((x) => E.whenOf(x) == null && !on(x)), slip = L.filter((x) => E.whenOf(x) != null && E.whenOf(x) < t), G = [];
       const byK = new Map(); E.groups().forEach((g) => g.xs.forEach((x) => byK.set(x.id, g)));
       const mine = new Map(); un.forEach((x) => { const g = byK.get(x.id); if (!g) return; if (!mine.has(g)) { mine.set(g, []); G.push(g); } mine.get(g).push(x); });
       G.sort((a, b) => (a.t ? a.t.by : 1e9) - (b.t ? b.t.by : 1e9)); const first = slip.length ? 'slip' : G.length ? G[0].k : '';
@@ -212,8 +212,10 @@
       return `<header class="dd-h"><h1>Ahead</h1><p>${D.about(seven.reduce((a, d) => a + E.load(d), 0))} on the next seven days, room for ${D.about(seven.reduce((a, d) => a + E.free(d), 0))} more</p>${w === 'week' ? `<div class="wknav"><button type="button" data-wk="-1" aria-label="Earlier"${V.from ? '' : ' disabled'}>‹</button><button type="button" data-wk="0">${V.from ? `${dayNum(mon)} ${dayMon(mon)} to ${dayNum(mon + 6)} ${dayMon(mon + 6)}` : 'This week'}</button><button type="button" data-wk="1" aria-label="Later">›</button></div>` : ''}<div class="dd-seg" role="group" aria-label="View">${VIEWS.map(([k, n], i) => `<button type="button" aria-pressed="${w === k}" data-ahead="${k}" title="${n}  ${i + 1}">${n}</button>`).join('')}</div></header>${def === w ? '' : `<button type="button" class="mkdef" data-do="def">Open Ahead here from now on</button>`}`;
     }
     const KEYS = '<p class="dd-key"><span><b>←→</b> move it a day</span><span><b>↑↓</b> next one</span><span><b>!</b> pick a date</span><span><b>S</b> first day with room</span><span><b>⌫</b> no date</span><span><b>↵</b> open its line</span><span><b>⌘Z</b> undo</span></p>';
+    // The plans that aren't a day (Someday, and any you made): what's on them, and somewhere to drop a step.
+    const plansHTML = () => { const L = host.plans ? host.plans() : []; return L.length ? `<div class="dd-plans" role="group" aria-label="Plans"><span>Not on a day</span>${L.map((p) => `<button type="button" class="dd-plan" data-plan="${p.i}" title="Open ${esc(p.name)}, or drop a step on it">${esc(p.name)}${p.mins ? `<em>${mins(p.mins)}</em>` : ''}</button>`).join('')}</div>` : ''; };
     function aheadHTML() {
-      const w = view(), t = T(), head = headHTML(w);
+      const w = view(), t = T(), head = headHTML(w) + plansHTML();
       if (!E.groups().length && !E.items().length) return `${head}<p class="dd-none">Nothing to lay out yet. Write a project with a few steps, then come back to see which days it fits.</p>`;
       if (w === 'runway') return head + runway();
       if (w === 'days') return `${head}<div class="dd-ah">${trayHTML()}<div>${days(t, t + 20).filter((d) => E.cap(d) || E.load(d) || E.dayItems(d).length || dues(d)).map((d) => {
@@ -252,7 +254,7 @@
     const slide = (x) => { const w = $('.rw'); if (w) w.scrollTo({ left: Math.max(0, x), behavior: calm() ? 'auto' : 'smooth' }); };
 
     // ─── Drawing. What had the focus gets it back, blocks glide to where they went. ───
-    const MARKS = ['data-id', 'data-flag', 'data-arr', 'data-list', 'data-row', 'data-tg', 'data-ahead', 'data-lay', 'data-due', 'data-room', 'data-wk', 'data-do'];
+    const MARKS = ['data-id', 'data-flag', 'data-arr', 'data-list', 'data-row', 'data-tg', 'data-ahead', 'data-lay', 'data-due', 'data-room', 'data-wk', 'data-do', 'data-plan'];
     function keyOf(box) { const a = document.activeElement; if (!a || !box || !box.contains(a)) return null; for (let n = a; n && n !== box; n = n.parentElement) for (const m of MARKS) if (n.hasAttribute(m)) return [m, n.getAttribute(m)]; return null; }
     function drawAhead() {
       if (!el) return; const h = aheadHTML(); if (h === lastAhead) return;
@@ -268,6 +270,11 @@
     function moveTo(id, d) {
       V.cur = id; if (E.plan && E.plan.map.has(id)) { if (d != null) E.move(id, d); return draw(); }
       change(() => write([{ id, set: { when: d } }])); draw(); const b = $(`.bk[data-id="${id}"]`); if (b) b.focus({ preventScroll: true });
+    }
+    // Onto a plan: it gives up its day, and one ⌘Z brings both back.
+    function toPlan(id, i) {
+      const x = E.X(id); if (!x || (E.plan && E.plan.map.has(id))) return draw(); const { doc, line, key } = x;
+      change(() => { if (!host.toPlan(doc.id, line, i)) return; E.index(); const y = E.at(doc.id, line); if (y && y.key === key && y.when != null) write([{ id: y.id, set: { when: null } }]); }); draw();
     }
     const setDue = (id, d) => { change(() => write([{ id, set: { by: d } }])); draw(); const f = $(`[data-flag="${id}"]`); if (f) f.focus({ preventScroll: true }); };
     const openList = (k) => { const x = E.X(k); if (x) host.open(x.doc, x.whole ? null : x.line, x.key); };
@@ -339,14 +346,14 @@
       if (drag.flag) { if (!drag.on && Math.abs(e.clientX - drag.x) < 4) return; return dragFlag(); }
       if (!drag.fly) { if (Math.hypot(e.clientX - drag.x, e.clientY - drag.y) < 5) return; lift(e); }
       drag.fly.style.left = `${e.clientX - drag.dx}px`; drag.fly.style.top = `${e.clientY - drag.dy}px`;
-      const o = document.elementFromPoint(e.clientX, e.clientY), t = o && el && el.contains(o) ? o.closest('[data-day]') : null; $$('.drop').forEach((x) => x !== t && x.classList.remove('drop')); if (t) t.classList.add('drop'); drag.to = t;
+      const o = document.elementFromPoint(e.clientX, e.clientY), t = o && el && el.contains(o) ? o.closest('[data-day],[data-plan]') : null; $$('.drop').forEach((x) => x !== t && x.classList.remove('drop')); if (t) t.classList.add('drop'); drag.to = t;
     }
     function endDrag(ok) {
       clearTimeout(onDown.t); onDown.at = null; const g = drag; drag = null; if (!g) return;
       if (g.flag) {
         if (g.on) { const d = g.d; write([{ id: g.flag, set: { by: g.was } }]); if (ok && d !== g.was) change(() => write([{ id: g.flag, set: { by: d } }])); draw(); }
         const f = $(`[data-flag="${g.flag}"]`); if (f) { f.focus({ preventScroll: true }); if (!g.on && ok) openPick([g.flag], { anchor: f.getBoundingClientRect(), q: dueQ(E.X(g.flag)) }); }
-      } else if (g.fly) { g.box.remove(); g.bk.classList.remove('lift'); $$('.drop').forEach((x) => x.classList.remove('drop')); if (ok && g.to) { const d = g.to.dataset.day === 'none' ? null : +g.to.dataset.day; if (d == null || d >= T()) moveTo(g.id, d); } else draw(); g.bk._moved = true; }
+      } else if (g.fly) { g.box.remove(); g.bk.classList.remove('lift'); $$('.drop').forEach((x) => x.classList.remove('drop')); if (ok && g.to && g.to.dataset.plan) toPlan(g.id, +g.to.dataset.plan); else if (ok && g.to) { const d = g.to.dataset.day === 'none' ? null : +g.to.dataset.day; if (d == null || d >= T()) moveTo(g.id, d); } else draw(); g.bk._moved = true; }
       else { V.cur = g.id; if (g.bk.isConnected) g.bk.focus({ preventScroll: true }); }
     }
     addEventListener('pointermove', onMove); addEventListener('pointerup', () => endDrag(true)); addEventListener('pointercancel', () => endDrag(false));
@@ -358,6 +365,7 @@
       const q = (s) => e.target.closest(s); let b;
       if ((b = q('[data-lay]'))) startLay(b.dataset.lay);
       else if ((b = q('[data-ahead]'))) { V.view = b.dataset.ahead; draw(); }
+      else if ((b = q('[data-plan]'))) host.openPlan(+b.dataset.plan);
       else if ((b = q('[data-tg]'))) { const k = `t${b.dataset.tg}`; if (!V.open.delete(k)) V.open.add(k); draw(); }
       else if ((b = q('[data-row]'))) { if (!V.open.delete(b.dataset.row)) V.open.add(b.dataset.row); draw(); }
       else if ((b = q('[data-list]'))) openList(b.dataset.list);

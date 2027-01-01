@@ -7,6 +7,7 @@ import { AheadIcon } from "./ahead-row";
 import { keyFor, pageKey } from "./keys";
 import { useCore, useShell } from "./shell";
 import { later } from "./later";
+import { shelf } from "./side";
 import { Glyph, tipOf } from "./side-row";
 import { size } from "./size";
 import { TryList } from "./try-list";
@@ -49,7 +50,7 @@ export function Sidebar({ rail }: { rail: boolean }) {
   const s = useShell(), core = useCore(), here = useCurrent(), tags = allTags(core), settings = here.k === "settings", page = here.k === "page" ? here.id : null;
   if (rail) {
     // Folded: only the pages you keep at hand, the one you're on and the one running.
-    const pins = core.side.pins(), run = core.run(), facts = core.side.facts(), ids = [...new Set([...pins, core.state.current, ...(run && run.phase !== "done" ? [run.docId] : [])])];
+    const pins = shelf(core), run = core.run(), facts = core.side.facts(), ids = [...new Set([...pins, core.state.current, ...(run && run.phase !== "done" ? [run.docId] : [])])];
     return (
       <nav aria-label="Pages" className="fixed inset-y-0 left-0 z-20 flex w-15 flex-col items-center border-r border-line pt-[calc(var(--safe-t)+11px)] pb-3">
         <IconButton label="Show the sidebar" keys={keyFor("side")} onClick={() => toggleSide(s)}><PanelLeft size={18} strokeWidth={1.7} /></IconButton>

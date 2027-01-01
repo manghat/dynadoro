@@ -2,6 +2,7 @@ import { useEffect } from "react";
 import { keyOf, pageNumber, type KeyId } from "./keys";
 import { toggleMini } from "./mini";
 import { useShell, type Shell } from "./shell";
+import { shelf } from "./side";
 import { size } from "./size";
 
 export const PALETTE_FIELD = "Go to a page, a line or a command";
@@ -15,7 +16,7 @@ export function command(s: Shell, id: KeyId): void {
     case "show": if (!s.goToAsk()) s.goToRun(); return;
     case "mini": return void toggleMini(s);
     case "planFor": { const d = s.page(), line = s.ledger.current?.caretLine(); if (!d || line == null) return s.say("Put the caret on a step to plan it"); if (!core.lists(d.id, line).length) return s.say("Only a step that isn’t done can be planned"); ui.set({ planFor: { docId: d.id, line, at: new DOMRect(innerWidth / 2, innerHeight / 3, 0, 0) } }); return; }
-    case "newPlan": return s.newPage("plan");
+    case "newPlan": return ui.set({ newPlan: true });
     case "newProject": return s.newPage("project");
     case "palette": return ui.set({ palette: !u.palette, sheet: null });
     case "jump":
@@ -46,13 +47,13 @@ export function useKeys() {
   useEffect(() => {
     const down = (e: KeyboardEvent) => {
       if (e.defaultPrevented || e.isComposing) return;
-      const u = s.ui.get(), open = u.palette || u.keys || u.sheet || u.planFor || u.side || u.folders;
+      const u = s.ui.get(), open = u.palette || u.keys || u.sheet || u.planFor || u.side || u.folders || u.newPlan;
       const id = keyOf(e);
       // Something is open over the page: it has its own keys, except the one that toggles it.
       if (open && !(id === "palette" || id === "keys" || id === "toggle")) return;
       if (id) { e.preventDefault(); if (!e.repeat || id === "next" || id === "prev" || id === "add5") command(s, id); return; }
       const n = pageNumber(e);
-      if (n) { const id = s.core.side.pins()[n - 1]; if (id) { e.preventDefault(); s.openPage(id); } return; }
+      if (n) { const id = shelf(s.core)[n - 1]; if (id) { e.preventDefault(); s.openPage(id); } return; }
       const t = e.target as HTMLElement, typing = t.matches("input, textarea, select, [contenteditable=true], [contenteditable=true] *");
       if (e.key === "Escape") {
         const p = s.place();

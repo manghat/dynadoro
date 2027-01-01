@@ -53,7 +53,7 @@ Marketing and planning - 3
     // When a plan's next focus block is due (Settings → Timer; docs/PRODUCT.md "Intentional starts"): 'ask' (the default)
     // always waits for you; 'away' starts it on its own unless you've stepped away from the Mac; 'auto' never waits.
     startNext: 'ask',
-    // The plans ⇧⌘T can send a line to (Settings → Writing): { name, id once the page exists }.
+    // The plans ⇧⌘T can send a line to (Settings → Plans): { name, id once the page exists }.
     planFor: [{ name: 'Today' }, { name: 'Someday' }],
     // Dates (docs/PRODUCT.md, "Dates"): what a day holds in pomodoros, the days off (0 is Sunday), days set apart
     // ({ '2027-01-15': 3 }), and the view Ahead opens with.
@@ -1184,6 +1184,38 @@ Marketing and planning - 3
     renderAll();
     if (!name) setTimeout(() => { const n = $(IS_POP ? '#pName' : '#docName'); if (n) n.focus(); }, 60);
   }
+  // ─── New plan: asks what it's for first ───
+  // Most of the time a day is what someone is after, and a day needs no page: a date on the line puts it in Ahead. So a
+  // name that is a day offers that. Nothing is refused: the plan is always one button away.
+  function planSay(name) {
+    const q = name.trim(), t = norm(q); if (!t) return null;
+    const had = S.docs.find((d) => d.kind === 'plan' && norm(docName(d)) === t); if (had) return { say: `You have a plan called ${docName(had)} already.`, go: 'Open it', run: () => select(had.id) };
+    DE.index(); const wk = /^(this|next) (week|month)(end)?$|^weekend$/.test(t), r = t.length > 2 ? DE.read(q) : null;
+    if (!wk && (!r || r.d == null || r.clear || r.every || r.timeOnly)) return null;
+    const n = !wk && r ? DE.load(r.d) : 0, day = wk ? q[0].toUpperCase() + q.slice(1) : DynaDates.dayFull(r.d);
+    return { say: `${day} is in Ahead already${n ? `, with ${DynaDates.P(n)} on it` : ''}. Type ! and the day on any line to put it there.`, go: 'Open Ahead', run: () => openAhead(), day: true };
+  }
+  function askPlan() {
+    let dlg = $('#planDlg'); if (dlg && dlg.open) return;
+    if (!dlg) { dlg = document.createElement('dialog'); dlg.id = 'planDlg'; dlg.className = 'ask-dlg'; dlg.setAttribute('aria-labelledby', 'planTitle'); document.body.append(dlg); dlg.addEventListener('click', (e) => { if (e.target === dlg) dlg.close(); }); }
+    dlg.innerHTML = `<form method="dialog"><h3 id="planTitle">What’s the plan for?</h3><input id="planName" maxlength="60" placeholder="Lisbon trip, errands" aria-label="Name" spellcheck="false" autocomplete="off"><p id="planSay" aria-live="polite"></p><div class="ask-acts"><button type="button" class="link-btn" data-no></button><button type="submit" class="primary small"></button></div></form>`;
+    const inp = $('#planName'), no = dlg.querySelector('[data-no]'), ok = dlg.querySelector('[type=submit]'), mine = planShelf().top.length; let s = null;
+    const make = () => { const name = inp.value.trim().slice(0, 60); dlg.close(); newPlan(name); };
+    const draw = () => {
+      s = planSay(inp.value); const name = inp.value.trim();
+      $('#planSay').textContent = s ? s.say : name ? 'It stays at the top, and you can send lines to it with ⇧⌘T. Once it’s done it tidies itself away.'
+        : `For a certain day you don’t need one: type ! and the day on any line, and it’s in Ahead.${mine > 4 ? ` You have ${mine} plans at the top now.` : ''}`;
+      ok.textContent = s ? s.go : 'Make the plan'; ok.disabled = !name; no.textContent = s && s.day ? 'Make a plan anyway' : 'Not now';
+    };
+    inp.addEventListener('input', draw); no.addEventListener('click', () => (s && s.day ? make() : dlg.close()));
+    dlg.querySelector('form').addEventListener('submit', (e) => { e.preventDefault(); if (!s) return make(); const go = s.run; dlg.close(); go(); });
+    draw(); dlg.showModal(); inp.focus();
+  }
+  // A plan you make is on the lists from the start: at the top, in Ahead, and in Plan for.
+  function newPlan(name) {
+    newDoc('plan', '', name); const d = curDoc(); S.settings.planFor = [...planLists().map((x) => ({ ...x })), { name: docName(d), id: d.id }]; commit();
+    setTimeout(() => focusEditor(d), 60);
+  }
   function deleteDoc(id) {
     const i = S.docs.findIndex((d) => d.id === id); if (i < 0) return;
     if (S.run && S.run.docId === id) S.run = null;
@@ -2163,6 +2195,7 @@ Marketing and planning - 3
   }
   // File → Show Pages in Finder: the current page's file, or the folder.
   function revealPage() { const d = curDoc(); native({ type: 'reveal', file: onDiskNow() && d ? d.file : null }); }
+  const finderItem = (n) => (onDiskNow() && (n.path || n.doc.file) ? [['Show in Finder', '', () => native({ type: 'reveal', file: n.path || n.doc.file })]] : []);
   // Settings → Pages.
   function renderPages() {
     const el = $('#pgFolder');
@@ -2274,7 +2307,7 @@ Marketing and planning - 3
   }
 
   // ─── Plan for… (docs/PRODUCT.md, "Today draws from the projects") ───
-  // A short list of plan pages (Today and Someday to start; Settings → Writing). ⇧⌘T on a project step writes a
+  // A short list of plan pages (Today and Someday to start; Settings → Plans). ⇧⌘T on a project step writes a
   // linked line at the end of one; on a plan line it moves the line there. The lists are ordinary plans, made on first
   // use. Nothing moves between them on its own.
   const planLists = () => (Array.isArray(S.settings.planFor) ? S.settings.planFor : DEFAULT_SETTINGS.planFor);
@@ -2395,7 +2428,7 @@ Marketing and planning - 3
     const doc = docById(docId), l = doc && parseLines(doc.text, doc.kind)[f];
     if (!l || l.done || (l.type !== 'task' && !(doc.kind === 'plan' && l.type === 'group'))) return shake();
     const now = doc.kind === 'project' ? plannedSteps().get(stepId(doc, l.key)) : null;
-    const items = planLists().map((x, i) => ({ i, name: listName(x), on: !!now && now.i === i, here: listDoc(x) === doc })).filter((x) => !x.here);
+    const items = planLists().map((x, i) => ({ i, name: listName(x), on: !!now && now.i === i, here: listDoc(x) === doc })).filter((x) => { const d = listDoc(planLists()[x.i]); return !x.here && !(x.i && d && planRests(d)); });
     if (now) items.push({ i: -1, name: `Take off ${docName(now.plan)}` });
     items.push({ i: -2, name: 'Another day…' });
     const el = document.createElement('div'); el.id = 'forMenu'; el.setAttribute('role', 'menu'); el.setAttribute('aria-label', 'Plan for');
@@ -3279,7 +3312,7 @@ Marketing and planning - 3
       if (c === 'tick') { advance(); return; }
       if (c === 'settings') return openSettings();
       if (c === 'keys') return openKeys();
-      if (c === 'newPlan' || c === 'newProject') return newDoc(c === 'newPlan' ? 'plan' : 'project');
+      if (c === 'newPlan' || c === 'newProject') return c === 'newPlan' ? askPlan() : newDoc('project');
       // The panel opens on the running line (caret at its end), or at the end of the page when nothing runs on it.
       if (c === 'popShown') {
         tryTick('panel');
@@ -3294,6 +3327,7 @@ Marketing and planning - 3
       if (c === 'palOn' || c === 'palOff') { setSetting('pal', c === 'palOn'); const b = $('#sPal'); if (b) b.checked = S.settings.pal; return; }
       if (c === 'reveal') return revealPage();
       // Edit → Find (the page usually handles the keys itself first).
+      if (c === 'find' && settingsOn) { $('#setQ').focus(); $('#setQ').select(); return; }
       if (c === 'find' || c === 'findAll') return openFind(c === 'findAll');
       if (c === 'findNext' || c === 'findPrev') return findStep(c === 'findNext' ? 1 : -1);
       if (c === 'jump') { if (!IS_POP) openJump(); return; }
@@ -4438,6 +4472,47 @@ Marketing and planning - 3
       const d = doc(), v = ed.view; if (!d || v.empty) return;
       openLine(parseLines(d.text, d.kind)[v.vis[lineOf(s1)]]);
     }
+    // ⌥⌘.: fold or unfold the line. On a line with nothing under it, the one it's in, and the caret goes up to that.
+    function foldKey(f) {
+      const d = doc(), v = ed.view; if (!d || v.empty) return shake();
+      const L = parseLines(d.text, d.kind), at = L[itemOf(L, f == null ? v.vis[lineOf(s0)] : f)]; let l = at;
+      if (!l.kids || l.line === v.root) l = l.parent >= 0 && l.parent !== v.root ? L[l.parent] : null;
+      if (!l || l.line === v.root) return shake();
+      if (l !== at || f != null) ed.focusLine(l.line);
+      toggleFold(d, l.key);
+    }
+    // ─── Right-click a bullet: what you can do with its line. Each is the key's own action, so undo is the same. ───
+    function lineMenu(f, x, y) {
+      const d = doc(), L = parseLines(d.text, d.kind), l = L[itemOf(L, f)]; if (!l || l.type === 'blank' || l.type === 'code') return;
+      f = l.line; const at = () => ed.focusLine(f), task = l.type === 'task', tick = task || (d.kind === 'plan' && l.type === 'group'), shut = !!(d.folded && d.folded[l.key]);
+      const box = { left: x, right: x, top: y, bottom: y }, groups = [
+        [task && !l.done && ['Start', '⌥⌘↵', () => { at(); ed.userAt = Date.now() + 1; timerCommand('startLine'); }],
+          (task || l.type === 'group' || l.type === 'note') && [l.done ? 'Uncheck' : 'Check off', '⇧⌘↵', () => { at(); checkOp(); }]],
+        [tick && !l.done && [d.kind === 'plan' ? 'Move to…' : 'Plan for…', '⇧⌘T', () => { at(); openForMenu(d.id, f, { getBoundingClientRect: () => box }); }],
+          !l.done && lineX(d, f) && ['Pick a date…', '!', () => { at(); const t = lineX(d, f); if (t) DUI.open([t.id], { anchor: box }); }]],
+        [['Open as a page', '⌘.', () => openLine(l)], !!l.kids && [shut ? 'Unfold' : 'Fold', '⌥⌘.', () => foldKey(f)], ['Subline', '⇧↵', () => { at(); openSub(f); }]],
+        [['Copy', '', () => { copyText(branchPage(d, f).text); sayNote(l.kids ? 'Copied, with what’s under it' : 'Copied'); }], ['Duplicate', '', () => dupLine(f)],
+          !IS_POP && ['Share…', '', () => { openLine(l); openShareMenu(); }]],
+        [['Delete', '', () => cutLine(f)]],
+      ].map((g) => g.filter(Boolean)).filter((g) => g.length);
+      sideMenu(groups.flatMap((g, i) => (i ? [null, ...g] : g)), x, y, () => ce.focus({ preventScroll: true }));
+    }
+    const lineX = (d, f) => { DE.index(); return DE.at(d.id, f); };
+    function dupLine(f) {
+      const d = doc(), raws = d.text.split('\n'), l = parseLines(d.text, d.kind)[f]; ce.focus({ preventScroll: true });
+      raws.splice(l.end + 1, 0, ...raws.slice(f, l.end + 1)); applyFull(d, raws.join('\n'), { f0: l.end + 1, c0: Infinity });
+    }
+    function cutLine(f) {
+      const d = doc(), raws = d.text.split('\n'), l = parseLines(d.text, d.kind)[f], n = l.end - f; if (runsIn(d, f, l.end)) return sayNote('It’s running. Finish or end it first.');
+      ce.focus({ preventScroll: true }); raws.splice(f, n + 1); if (!raws.length) raws.push('');
+      applyFull(d, raws.join('\n'), { f0: Math.max(0, Math.min(raws.length - 1, f - 1)), c0: Infinity }); const now = d.text;
+      sayNote(n ? `Deleted, with ${plural(n, 'line')} under it` : 'Deleted', 'Undo', () => { if (d.text === now) undo(); else sayNote('The page has changed since. ⌘Z on the page takes it back.'); }, 7000);
+    }
+    const runsIn = (d, a, b) => isActive(S.run) && S.run.docId === d.id && parseLines(d.text, d.kind).some((x) => x.line >= a && x.line <= b && x.key === (S.run.kind === 'plan' ? S.run.curKey : S.run.taskKey));
+    host.addEventListener('contextmenu', (e) => {
+      const b = e.target.closest('.lg-bul, .lg-fold, .lg-grip'); if (!b || !ed.view || ed.view.empty || composing) return;
+      e.preventDefault(); lineMenu(ed.view.vis[+b.dataset.k], e.clientX, e.clientY);
+    });
     function zoomOut() {
       const d = doc(), v = ed.view; if (!d || v.root < 0) return;
       const L = parseLines(d.text, d.kind), root = L[v.root];
@@ -4465,7 +4540,7 @@ Marketing and planning - 3
         if (l && isDue(d, l)) return answerLine(d.id, l.key, 'done');
         return checkOp();
       }
-      if (mod && e.code === 'Period') { e.preventDefault(); e.stopPropagation(); return e.shiftKey ? zoomOut() : zoomIn(); }
+      if (mod && e.code === 'Period') { e.preventDefault(); e.stopPropagation(); return e.altKey ? foldKey() : e.shiftKey ? zoomOut() : zoomIn(); }
       // ⌘[ goes back up a level in the menu bar panel (⌘] is Finish Block in the Mac menu). In the main window it's Back.
       if (IS_POP && mod && !e.shiftKey && e.key === '[' && ed.view.root >= 0) { e.preventDefault(); e.stopPropagation(); return zoomOut(); }
       if (e.key === '!' && !mod && s0 !== s1 && bangLines()) { e.preventDefault(); return; }
@@ -5373,7 +5448,7 @@ Marketing and planning - 3
       nextTask, winsAnswer, syncRunFromDoc, advance, projectRunMins, restartPlan, segInfo, runEyebrow, runCardHTML, timeline, notesHTML, doneRun, askAct, wonPrimary,
       startTarget, timerCommand: (c) => timerCommand(c), focusLine: (f) => { homeEd.focusLine(f); homeEd.userAt = Date.now() + 1; }, presence: (i) => presence(i), holdsAt, cmd: (c) => cmd(c),
       arrive: (id, text) => syncHost.applyPage(id, { ...syncHost.page(id), text }) }; // as an edit from another device does
-    Object.assign(window.TempoTest, { addFolder, movePages, moveFolder, deleteFolder, flush: () => writeNow(), dropBlock, dropDepths, stepNumber, packPage, unpackPage, shareText, branchPage });
+    Object.assign(window.TempoTest, { planShelf: () => planShelf(), shelfIds: () => shelfIds(), planSay: (q) => planSay(q), findSetting: (q) => findSetting(q), newPlan: (n) => newPlan(n), keepPlan: (d, on) => keepPlan(d, on), addFolder, movePages, moveFolder, deleteFolder, flush: () => writeNow(), dropBlock, dropDepths, stepNumber, packPage, unpackPage, shareText, branchPage });
   }
 
   // ───────────────────────── Dates and Ahead ─────────────────────────
@@ -5402,6 +5477,11 @@ Marketing and planning - 3
     open(doc, line) { const d = docById(doc.id); if (!d) return; if (line == null) { openPage(d); focusEditor(d); } else jumpTo(d, line); },
     plan(id, line) { const t = todayList(), was = t ? t.text : ''; planFor(id, line, 0); const now = todayList(); return !!now && now.text !== was; },
     check(id, line) { const d = docById(id), m = d && toggleChecks(d.text, d.kind, [line]); if (m) { onDocText(d, m.text); commit(); } },
+    // The plans that aren't a day, for the row above Ahead. Steps drop onto them.
+    plans: () => planLists().map((x, i) => { const d = listDoc(x); return { i, name: listName(x), mins: d ? planSnapshot(d, null).reduce((a, s) => a + s.mins, 0) : 0, rests: !!d && planRests(d) }; }).filter((x) => x.i && !x.rests),
+    onPlan: () => { const on = new Set(); plannedSteps().forEach((p, id) => { if (p.i) on.add(id); }); return (x) => on.has(stepId(x.doc, x.key)); },
+    toPlan(id, line, i) { const d = listDoc(planLists()[i]), was = d ? d.text : ''; planFor(id, line, i); const now = listDoc(planLists()[i]); return !!now && now.text !== was; },
+    openPlan(i) { const x = planLists()[i], d = x && listDoc(x); if (d) { openPage(d); focusEditor(d); } else sayNote('Nothing on it yet. Drop a step here to start it.'); },
     up: () => (IS_POP ? popEd : homeEd).focusEnd(), laid: () => editors.forEach((e) => e.layout()),
   });
   document.addEventListener('keydown', (e) => {
@@ -5926,8 +6006,31 @@ Marketing and planning - 3
   function setShut(paths, on) { const s = new Set((S.side && S.side.shut) || []); paths.forEach((p) => (on ? s.add(p) : s.delete(p))); S.side = { ...(S.side || {}), shut: [...s].filter(folderAt) }; save(); }
   const parentsOf = (dir) => dir.split('/').filter(Boolean).map((_, i, a) => a.slice(0, i + 1).join('/'));
   function revealDir(dir) { const ps = parentsOf(dir).filter(isShut); if (ps.length) setShut(ps, false); if (side.only && !under(dir, side.only)) side.only = null; }
-  // Until you pin or unpin something yourself, your plans are the pinned pages.
-  const pinIds = () => (Array.isArray(S.settings.pins) ? S.settings.pins.filter(docById) : S.docs.filter((d) => d.kind === 'plan').slice(0, 9).map((d) => d.id));
+  // ── Plans (docs/PRODUCT.md, "Plans at the top"). The lists from Settings are always at the top, in their order, above
+  // the pins. One that's finished with (nothing open, untouched for a week) goes under "Other plans" by itself, as does a
+  // plan that's on no list. Today (the first list) and Someday never do.
+  const isPlan = (n) => !!n.doc && n.doc.kind === 'plan', PLAN_RESTS = 7;
+  const isSomeday = (d) => norm(docName(d)) === 'someday';
+  const planRests = (d) => !isSomeday(d) && quietDays(d) >= PLAN_RESTS && !parseLines(d.text, 'plan').some((l) => l.type === 'task' && !l.done) && !(isActive(S.run) && S.run.docId === d.id);
+  function planShelf() {
+    const top = new Set(); planLists().forEach((x, i) => { const d = listDoc(x); if (d && (!i || !planRests(d))) top.add(d); });
+    return { top: [...top], rest: S.docs.filter((d) => d.kind === 'plan' && !top.has(d)) };
+  }
+  // Today or Someday before it has a page: a click on its row makes it.
+  function makeListed(i) { const x = planLists()[i]; if (!x) return; newDoc('plan', '', x.name); const d = curDoc(); S.settings.planFor = planLists().map((y, j) => (j === i ? { name: docName(d), id: d.id } : { ...y })); commit(); focusEditor(d); }
+  // Kept at the top: on the lists, and as if just touched. Put away: off them. The page itself is never changed.
+  function keepPlan(d, on) {
+    const rest = planLists().filter((x) => listDoc(x) !== d).map((x) => ({ ...x }));
+    if (on) d.updated = Date.now();
+    S.settings.planFor = on ? [...rest, { name: docName(d), id: d.id }] : rest; commit();
+    if (!on) sayNote(`${docName(d)} is under Other plans now`, 'Undo', () => keepPlan(d, true));
+  }
+  // The pages you pinned. A plan has its own place, so it isn't among them, but a pin from before is kept in the settings.
+  const pinIds = () => (Array.isArray(S.settings.pins) ? S.settings.pins.filter((id) => { const d = docById(id); return d && d.kind !== 'plan'; }) : []);
+  const shelfIds = () => [...planShelf().top.map((d) => d.id), ...pinIds()]; // what ⌘1–9 go to
+  // The tree: folders and projects.
+  const treeOf = (dir) => childrenOf(dir).filter((n) => !isPlan(n));
+  const emptyDir = (path, pad) => { const n = pagesIn(path).filter((d) => d.kind === 'plan').length; return `<div class="side-say" style="margin-left:${pad}px">${n ? `${plural(n, 'plan')} in here, shown at the top` : 'Empty. Drag pages here'}</div>`; };
   const pomosOf = (m) => Math.ceil(m / S.settings.pomo - 1e-6);
   // Folders set aside: dimmed, and out of every total above them. Kept with the settings, so your other devices agree.
   const asides = () => (Array.isArray(S.settings.aside) ? S.settings.aside.filter(folderAt) : []);
@@ -5935,7 +6038,7 @@ Marketing and planning - 3
   function setAside(path, on) { const a = asides().filter((p) => p !== path); S.settings.aside = on ? [...a, path] : a; commit(); }
 
   // ── Changing it. Every move, rename and delete can be undone: ⌘Z in the sidebar, or Undo in the note. ──
-  const sideSnap = () => ({ ids: S.docs.map((d) => d.id), docs: S.docs.slice(), dirs: new Map(S.docs.map((d) => [d.id, d.dir || ''])), folders: (S.folders || []).slice(), current: S.current, run: S.run });
+  const sideSnap = () => ({ ids: S.docs.map((d) => d.id), docs: S.docs.slice(), dirs: new Map(S.docs.map((d) => [d.id, d.dir || ''])), folders: (S.folders || []).slice(), current: S.current, run: S.run, lists: planLists() });
   // `fn` returns the folder moves it made ([from, to]), or false when nothing happened.
   function sideOp(fn, say) {
     const before = sideSnap(), moved = fn(); if (moved === false) return false;
@@ -5948,6 +6051,7 @@ Marketing and planning - 3
     u.moved.slice().reverse().forEach(([from, to]) => { if (folderAt(to)) moveFolder(to, from); });
     const kept = new Set(a.ids), back = b.docs.filter((d) => !kept.has(d.id) && !docById(d.id));
     back.forEach((d) => { d.file = null; S.docs.push(d); }); // its file is in the Trash: it's written again
+    if (back.some((d) => d.kind === 'plan')) S.settings.planFor = b.lists;
     S.docs.forEach((d) => { if (b.dirs.has(d.id) && b.dirs.get(d.id) !== a.dirs.get(d.id)) d.dir = b.dirs.get(d.id); });
     const at = new Map(b.ids.map((id, i) => [id, i])), place = (d) => (at.has(d.id) ? at.get(d.id) : 1e9);
     S.docs = S.docs.map((d, i) => [d, i]).sort((x, y) => place(x[0]) - place(y[0]) || x[1] - y[1]).map((x) => x[0]);
@@ -5988,12 +6092,14 @@ Marketing and planning - 3
     const inside = nodes.length === 1 && nodes[0].path && gone.length ? ` and its ${plural(gone.length, 'page')}` : '';
     sideOp(() => {
       gone.forEach((d) => { if (S.run && S.run.docId === d.id) S.run = null; forgetFile(d, true); });
+      // A plan you made leaves the lists with its page. Today and Someday stay, and come back when they're next used.
+      const lists = planLists(), left = lists.filter((x, i) => { const d = listDoc(x); return !i || !d || !ids.has(d.id) || isSomeday(d); }); if (left.length < lists.length) S.settings.planFor = left.map((x) => ({ ...x }));
       S.docs = S.docs.filter((d) => !ids.has(d.id)); if (S.folders) S.folders = S.folders.filter((p) => !nodes.some((n) => n.path && under(p, n.path)));
       if (ids.has(S.current) && near) S.current = near.doc.id;
       settleDocs(); pickRow(S.current);
     }, `Deleted ${manyName(nodes)}${inside}`);
   }
-  function setPins(ids) { S.settings.pins = [...new Set(ids)]; commit(); }
+  function setPins(ids) { const old = (Array.isArray(S.settings.pins) ? S.settings.pins : []).filter((id) => { const d = docById(id); return d && d.kind === 'plan'; }); S.settings.pins = [...new Set([...old, ...ids])]; commit(); }
   const homeDir = () => side.only || curDoc().dir || '';
   // A Mac on 2.10 or older takes a page that went into a folder for a deleted one, and removes it from the account.
   // So the first time someone signed in puts pages in folders, this asks them to update their other Macs. Once: it syncs.
@@ -6071,7 +6177,7 @@ Marketing and planning - 3
         return `<div class="dl${l.isBreak ? ' brk' : ''}${live ? ' live' : ''}" data-dl="${at}"><button class="tt" title="Go to it">${esc(t ? stepName(t.line) : stepName(l))}${from ? `<small>${esc(from)}</small>` : ''}</button>${live ? '<span class="num clock" data-live="clock"></span>' : `<span class="num">${l.mins ? fmtDur(l.mins) : ''}</span>`}${t && !live ? `<button class="off" data-off="${t.doc.id}:${t.line.line}" title="Take it off ${esc(docName(d))}" aria-label="Take it off ${esc(docName(d))}">${SI.close}</button>` : ''}</div>`;
       }).join('');
       return `<section class="day" data-day="${i}" aria-label="${esc(listName(x))}"><header>${d ? `<button data-openday="${d.id}" title="Open ${esc(docName(d))}">${esc(docName(d))}</button>` : `<b>${esc(x.name)}</b>`}<span>${mins ? `${fmtDur(mins)}${i === 0 ? `, done by ${fmtTime(Date.now() + mins * 60000)}` : ''}` : ''}</span></header>${rows || '<p>Drop a project here to plan its next step.</p>'}</section>`;
-    }).join('') || '<p class="side-say">Add a list in Settings, under Writing.</p>';
+    }).join('') || '<p class="side-say">Add a list in Settings, under Plans.</p>';
   }
 
   // ── Names, in place ──
@@ -6148,11 +6254,11 @@ Marketing and planning - 3
       return { num: live ? clock : s.size && !p ? '<span class="num ok">✓</span>' : `<span class="num">${p || ''}</span>`, tip: `${n.path && s.n ? `${plural(s.n, 'project')}, ` : ''}${p ? `${plural(p, 'pomodoro')} left` : s.size ? 'all done' : 'nothing estimated yet'}` };
     };
     const glyph = (n) => (n.path ? SI.chev : n.doc.kind === 'plan' ? SI.plan : rowRing(stat(n.doc).f ? stat(n.doc).fc / stat(n.doc).f : 0));
-    const here = !tagView && !aheadOn && !settingsOn, pins = pinIds();
+    const here = !tagView && !aheadOn && !settingsOn, shelf = planShelf(), pins = pinIds(), keys = shelfIds();
     const row = (n, d, o = {}) => {
       const open = n.path && !isShut(n.path), cur = here && n.id === S.current, f = facts(n), ed = side.ed && side.ed.id === n.id && !o.pin;
       const off = isAside(n.path || nodeDir(n)), live = liveId && (n.id === liveId || (n.path && !open && under(liveDoc ? liveDoc.dir || '' : '', n.path))), holds = n.path && !open && here && under(curDoc().dir || '', n.path);
-      const k = pins.indexOf(n.id) + 1, where = o.where && nodeDir(n);
+      const k = keys.indexOf(n.id) + 1, where = o.where && nodeDir(n);
       return `<div class="sr ${n.path ? 'folder' : 'page'}${open ? ' open' : ''}${cur ? ' cur' : ''}${!o.pin && side.sel.has(n.id) && !(aheadOn && side.sel.size < 2) ? ' sel' : ''}${!o.pin && side.at === n.id ? ' at' : ''}${live ? ' live' : ''}${holds ? ' holds' : ''}${off ? ' aside' : ''}" data-n="${esc(n.id)}" data-d="${d}"${o.pin ? ' data-pin="1"' : ` role="treeitem" aria-level="${d + 1}" aria-selected="${side.sel.has(n.id)}"${n.path ? ` aria-expanded="${!!open}"` : ''}`} style="--d:${d}" title="${esc(nodeName(n))} · ${esc(f.tip)}${k && k < 10 ? `  ⌘${k}` : ''}">
         <span class="g">${glyph(n)}</span>${ed ? `<input class="edit" value="${esc(nodeName(n))}" maxlength="60" aria-label="Name" spellcheck="false" autocomplete="off">` : `<span class="nm">${o.hit ? markHits(nodeName(n)) : esc(nodeName(n))}${where ? `<small>${esc(where.replace(/\//g, ' / '))}</small>` : ''}</span>`}${f.num}<span class="acts">${n.path ? `<button data-side="newIn" tabindex="-1" title="New in ${esc(nodeName(n))}" aria-label="New in ${esc(nodeName(n))}">${SI.plus}</button>` : ''}<button data-side="menu" tabindex="-1" title="More" aria-label="More">${SI.more}</button></span></div>`;
     };
@@ -6160,19 +6266,19 @@ Marketing and planning - 3
     const add = (n, d, o) => { side.rows.push(n); html += row(n, d, o); };
     // The map's rows: the same tree, with columns. Pages on the lists are beside it, so they aren't here too.
     const drawMap = () => {
-      const { on, by } = plannedBy(), root = side.only || '', lists = new Set(planLists().map(listDoc).filter(Boolean)), t = sum(root);
+      const { on, by } = plannedBy(), root = side.only || '', t = sum(root);
       const mine = S.docs.filter((d) => d.kind === 'project' && (!root || under(d.dir || '', root)) && !isAside(d.dir || '', root)), max = Math.max(1, ...mine.map((d) => stat(d).fleft || 0));
       const open = mine.filter((d) => stat(d).fleft > 0), keep = side.show === 'all' ? null : new Set(open.filter((d) => (side.show === 'free' ? !by.has(d.id) : quietDays(d) >= QUIET)).map((d) => d.id));
       const has = (n) => !keep || (n.doc ? keep.has(n.doc.id) : S.docs.some((d) => keep.has(d.id) && under(d.dir || '', n.path)));
       const cells = (c2, c3, c4, c5, old) => `<span class="c2">${c2}</span><span class="c3">${c3}</span><span class="c4${old ? ' old' : ''}">${c4}</span><span class="c5">${c5}</span>`;
-      (function go(dir, d) { childrenOf(dir).forEach((n) => {
-        if (!has(n) || (n.doc && lists.has(n.doc))) return;
+      (function go(dir, d) { treeOf(dir).forEach((n) => {
+        if (!has(n)) return;
         side.rows.push(n); const f = facts(n), ed = side.ed && side.ed.id === n.id, folder = !!n.path, proj = !folder && n.doc.kind === 'project', off = isAside(n.path || nodeDir(n)), unfolded = folder ? !!keep || !isShut(n.path) : side.steps.has(n.id), sel = side.sel.has(n.id);
         const st = proj && stat(n.doc), p = by.get(n.id), steps = proj ? openSteps(n.doc) : [], q = proj ? quietDays(n.doc) : 0;
         const next = steps[0] ? `<span class="next">${esc(stepName(steps[0]))}${steps.length > 1 ? `<small>+${steps.length - 1}</small>` : ''}</span>` : st && st.f ? 'Done' : 'Nothing written yet';
         html += `<div class="sr ${folder ? 'folder' : 'page'}${unfolded && (folder || steps.length) ? ' open' : ''}${sel ? ' sel' : ''}${side.at === n.id ? ' at' : ''}${liveId === n.id ? ' live' : ''}${off ? ' aside' : ''}" data-n="${esc(n.id)}" data-d="${d}" role="treeitem" aria-level="${d + 1}" aria-selected="${sel}"${folder || steps.length ? ` aria-expanded="${unfolded}"` : ''} style="--d:${d}"><span class="c1">${folder ? '' : `<span class="g tw">${steps.length ? SI.chev : ''}</span>`}<span class="g">${glyph(n)}</span>${ed ? `<input class="edit" value="${esc(nodeName(n))}" maxlength="60" aria-label="Name" spellcheck="false" autocomplete="off">` : `<span class="nm" title="${esc(nodeName(n))}">${esc(nodeName(n))}</span>`}<span class="acts">${folder ? '' : '<button class="go" data-side="open" tabindex="-1" title="Open the page  ↵">Open</button>'}<button data-side="menu" tabindex="-1" title="More" aria-label="More">${SI.more}</button></span></span>${
           proj ? cells(next, p ? esc(listName(planLists()[p.i])) : '', fmtAgo(q), `<span class="bar"><i style="width:${st.fleft ? Math.max(3, Math.min(100, (100 * st.fleft) / max)) : 0}%"><b style="width:${p && st.fleft ? Math.min(100, (100 * p.mins) / st.fleft) : 0}%"></b></i></span>${f.num}`, q >= QUIET && !off && st.fleft > 0) : cells(folder && asides().includes(n.path) ? 'Set aside' : '', '', '', f.num)}</div>`;
-        if (folder && unfolded) { if (childrenOf(n.path).length) go(n.path, d + 1); else html += `<div class="side-say" style="margin-left:${26 + d * 16}px">Empty. Drag pages here</div>`; }
+        if (folder && unfolded) { if (treeOf(n.path).length) go(n.path, d + 1); else html += emptyDir(n.path, 26 + d * 16); }
         if (proj && unfolded) steps.forEach((l) => { const w = on.get(stepId(n.doc, l.key)), left = Math.max(0, (l.count != null ? l.count : l.mins) - (n.doc.progress[l.key] || 0));
           html += `<div class="sr step" data-step="${n.doc.id}:${l.line}" style="--d:${d + 1}"><span class="c1"><span class="g"></span><span class="nm">${esc(stepName(l))}</span></span>${cells(esc((l.path || []).map(plainText).join(' › ')), w ? esc(listName(planLists()[w.i])) : '', '', `<span class="num">${l.count != null ? Math.ceil(left) : fmtDur(left)}</span>`)}</div>`; });
       }); })(root, 0);
@@ -6194,9 +6300,9 @@ Marketing and planning - 3
     } else if (recent.length) { side.hits = recent; html = '<div class="side-say">Where you were</div>'; recent.forEach((n) => add(n, 0, { where: true })); }
     else {
       if (side.jumping) side.hits = [];
-      (function go(dir, d) { childrenOf(dir).forEach((n) => {
+      (function go(dir, d) { treeOf(dir).forEach((n) => {
         add(n, d); if (!n.path || isShut(n.path)) return;
-        if (childrenOf(n.path).length) go(n.path, d + 1); else html += `<div class="side-say" style="margin-left:${26 + d * 16}px">Empty. Drag pages here</div>`;
+        if (treeOf(n.path).length) go(n.path, d + 1); else html += emptyDir(n.path, 26 + d * 16);
       }); })(side.only || '', 0);
       if (!html) html = '<div class="side-say">Nothing here yet</div>';
     }
@@ -6205,11 +6311,15 @@ Marketing and planning - 3
     const up = side.only ? [...parentsOf(dirOf(side.only)).map((p) => `<button data-only="${esc(p)}">${esc(leafOf(p))}</button>`), `<b>${esc(leafOf(side.only))}</b>`].map((x) => ` / ${x}`).join('') : '';
     setHTML('#sideHead', `<span class="where">${side.only ? `<button data-only="">Pages</button>${up}` : 'Pages'}</span>${(S.folders || []).length ? `<button data-side="foldAll" title="Fold or unfold every folder" aria-label="Fold or unfold every folder">${SI.fold}</button>` : ''}<button data-side="map" title="The map: every project at once  ⇧⌘\\" aria-label="Open the map">${SI.map}</button><button data-side="new" title="New page or folder" aria-label="New page or folder" aria-haspopup="true">${SI.plus}</button>`);
     { DE.index(); const n = DE.arrivals().length, on = !!aheadOn && !settingsOn, b = $('#sideAhead'); b.classList.toggle('cur', on); b.setAttribute('aria-current', String(on)); setHTML('#sideAheadN', n ? String(n) : ''); b.title = `Ahead: which days your work fits  ⇧⌘A${n ? `. ${n} came due` : ''}`; b.hidden = side.jumping && !!(side.q || recent.length); }
-    setHTML('#sidePins', pins.map((id) => row(node(id), 0, { pin: true })).join('') || '<div class="side-say">Drag pages here to keep them at hand.</div>');
-    $('#sidePins').hidden = side.jumping && !!(side.q || recent.length);
+    // Someday has a row before it has a page; a click makes it. The plans put away unfold under one quiet row, by themselves when you're on one.
+    const planRow = (d) => row(node(d.id), 0, { pin: true }), unmade = planLists().map((x, i) => (!listDoc(x) && (!i || norm(x.name) === 'someday') ? `<button type="button" class="sr page unmade" data-list-new="${i}" style="--d:0" title="Nothing on it yet"><span class="g">${SI.plan}</span><span class="nm">${esc(x.name)}</span></button>` : '')).join('');
+    const restOn = side.rest || (here && shelf.rest.some((d) => d.id === S.current));
+    setHTML('#sidePlans', shelf.top.map(planRow).join('') + unmade + (shelf.rest.length ? `<button type="button" class="sr folder rest${restOn ? ' open' : ''}" data-side="rest" aria-expanded="${restOn}" style="--d:0" title="Finished, or not on your lists"><span class="g">${SI.chev}</span><span class="nm">Other plans</span><span class="num">${shelf.rest.length}</span></button>${restOn ? `<div class="rest-in">${shelf.rest.map(planRow).join('')}</div>` : ''}` : ''));
+    setHTML('#sidePins', pins.map((id) => row(node(id), 0, { pin: true })).join('') || '<div class="side-say">Drop here to keep it at the top</div>');
+    $('#sidePlans').hidden = side.jumping && !!(side.q || recent.length); $('#sidePins').hidden = $('#sidePlans').hidden || (!pins.length && !(side.drag && side.drag.nodes.length && side.drag.nodes.every((n) => n.doc && !isPlan(n))));
     setHTML('#sideTags', side.q || recent.length ? '' : tagsHTML());
     setHTML('#sideUpd', UPD && (UPD.status === 'available' || UPD.status === 'downloading') ? `<button class="side-update" data-act="settings"><span>Dynadoro ${esc(UPD.latest)} is ready</span><b>Update</b></button>` : '');
-    setHTML('#sideRail', `<button data-act="ahead" class="${aheadOn && !settingsOn ? 'cur' : ''}" title="Ahead  ⇧⌘A" aria-label="Ahead"><span class="g">${SI.ahead}</span></button>` + [...new Set([...pins, S.current, liveId])].map(node).filter((n) => n && n.doc).map((n) => { const k = pins.indexOf(n.id) + 1; return `<button data-n="${n.id}" class="${here && n.id === S.current ? 'cur' : ''}${n.id === liveId ? ' live' : ''}" title="${esc(nodeName(n))} · ${esc(facts(n).tip)}${k && k < 10 ? `  ⌘${k}` : ''}" aria-label="${esc(nodeName(n))}"><span class="g">${glyph(n)}${k && k < 10 && n.id !== liveId ? `<i class="${n.doc.kind}">${k}</i>` : ''}</span></button>`; }).join(''));
+    setHTML('#sideRail', `<button data-act="ahead" class="${aheadOn && !settingsOn ? 'cur' : ''}" title="Ahead  ⇧⌘A" aria-label="Ahead"><span class="g">${SI.ahead}</span></button>` + [...new Set([...keys, S.current, liveId])].map(node).filter((n) => n && n.doc).map((n) => { const k = keys.indexOf(n.id) + 1; return `<button data-n="${n.id}" class="${here && n.id === S.current ? 'cur' : ''}${n.id === liveId ? ' live' : ''}" title="${esc(nodeName(n))} · ${esc(facts(n).tip)}${k && k < 10 ? `  ⌘${k}` : ''}" aria-label="${esc(nodeName(n))}"><span class="g">${glyph(n)}${k && k < 10 && n.id !== liveId ? `<i class="${n.doc.kind}">${k}</i>` : ''}</span></button>`; }).join(''));
     if (side.scroll) { side.scroll = false; showRow(); }
   }
   const showRow = () => { const el = $('#sideTree .sr.at'); if (el && !el.closest('[inert]')) { const b = $('#sideScroll'), r = el.getBoundingClientRect(), s = b.getBoundingClientRect(); if (r.top < s.top) b.scrollTop -= s.top - r.top + 8; else if (r.bottom > s.bottom) b.scrollTop += r.bottom - s.bottom + 8; } };
@@ -6226,25 +6336,32 @@ Marketing and planning - 3
   function showOnly(path) { side.only = path || null; if (path) setShut([path], false); pickRow(null); renderSide(); focusTree(); }
 
   // ── Menus ──
-  function sideMenu(items, x, y) {
+  function sideMenu(items, x, y, back = focusTree) {
     closeSideMenu(); const m = document.createElement('div'); m.className = 'side-menu'; m.setAttribute('role', 'menu');
     m.innerHTML = items.map((i, k) => (i ? `<button role="menuitem" data-m="${k}">${esc(i[0])}<span>${i[1]}</span></button>` : '<hr>')).join(''); document.body.append(m);
     m.style.left = `${Math.max(8, Math.min(x, innerWidth - m.offsetWidth - 8))}px`; m.style.top = `${Math.max(8, Math.min(y, innerHeight - m.offsetHeight - 8))}px`; m.querySelector('button').focus();
     m.addEventListener('click', (e) => { e.stopPropagation(); const b = e.target.closest('[data-m]'); if (b) { closeSideMenu(); items[+b.dataset.m][2](); } });
     m.addEventListener('keydown', (e) => {
       const bs = [...m.querySelectorAll('button')], i = bs.indexOf(document.activeElement);
-      if (e.key === 'Escape' || e.key === 'Tab') { e.preventDefault(); closeSideMenu(); focusTree(); } else if (/^Arrow(Up|Down)$/.test(e.key)) { e.preventDefault(); bs[(i + (e.key === 'ArrowDown' ? 1 : -1) + bs.length) % bs.length].focus(); }
+      if (e.key === 'Escape' || e.key === 'Tab') { e.preventDefault(); closeSideMenu(); back(); } else if (/^Arrow(Up|Down)$/.test(e.key)) { e.preventDefault(); bs[(i + (e.key === 'ArrowDown' ? 1 : -1) + bs.length) % bs.length].focus(); }
       if (!e.metaKey) e.stopPropagation();
     });
   }
   const closeSideMenu = () => { const m = $('.side-menu'); if (m) m.remove(); };
-  const newItems = (dir) => [['New project', '⇧⌘N', () => makePage('project', dir)], ['New plan', '⌘N', () => makePage('plan', dir)], ['New folder', '⌥⌘N', () => newFolder(dir)]];
+  const newItems = (dir) => [['New project', '⇧⌘N', () => makePage('project', dir)], ['New folder', '⌥⌘N', () => newFolder(dir)], ['New plan…', '⌘N', () => askPlan()]];
+  // A plan isn't moved or pinned: it's at the top while it's in use, or under "Other plans".
+  function planRowMenu(n, x, y) {
+    const i = planLists().findIndex((l) => listDoc(l) === n.doc), top = planShelf().top.includes(n.doc);
+    sideMenu([['Open the page', '↵', () => openRow(n)], ...(i === 0 || isSomeday(n.doc) ? [] : [top ? ['Put away', '', () => keepPlan(n.doc, false)] : ['Keep at the top', '', () => keepPlan(n.doc, true)]]), null,
+      ...finderItem(n), ['Rename', '', () => { openRow(n); setTimeout(() => { const el = $('#docName'); if (el) { el.focus(); el.select(); } }, 60); }], ['Delete', '', () => removeNodes([n])]], x, y);
+  }
   function rowMenu(n, x, y) {
+    if (isPlan(n)) return planRowMenu(n, x, y);
     if (!side.sel.has(n.id)) pickRow(n.id); renderSide(); const many = picked();
     if (many.length > 1) return sideMenu([...planItems(many), ...(planItems(many).length ? [null] : []), ['Move into a new folder', '', () => newFolder(nodeDir(many[0]), many)], null, [`Delete ${many.length} items`, '⌫', () => removeNodes(many)]], x, y);
     const pins = pinIds(), pinned = pins.includes(n.id);
     sideMenu([...(side.map && n.doc ? [['Open the page', '↵', () => openRow(n)], null] : []), ...(n.path ? [...newItems(n.path), null, ['Show only this', '⌘.', () => showOnly(n.path)], asides().includes(n.path) ? ['Bring back', '', () => setAside(n.path, false)] : ['Set aside', '', () => setAside(n.path, true)]] : [...planItems([n]), ...(planItems([n]).length ? [null] : []), [pinned ? 'Unpin' : 'Pin to the top', '', () => setPins(pinned ? pins.filter((x) => x !== n.id) : [...pins, n.id])]]),
-      ...(nodeDir(n) ? [['Move to the top level', '', () => moveNodes([n], '', 'end')]] : []), null, ['Rename', 'F2', () => editRow(n)], ['Delete', '⌫', () => removeNodes([n])]], x, y);
+      ...(nodeDir(n) ? [['Move to the top level', '', () => moveNodes([n], '', 'end')]] : []), null, ...finderItem(n), ['Rename', 'F2', () => editRow(n)], ['Delete', '⌫', () => removeNodes([n])]], x, y);
   }
 
   // ── Dragging ──
@@ -6255,7 +6372,7 @@ Marketing and planning - 3
       if (el) { const i = +el.dataset.day, to = listName(planLists()[i]); if (g.step) return g.step.day === i ? null : { el, plan: i, say: `To ${to}` }; return g.nodes.some((n) => n.doc && n.doc.kind === 'project') ? { el, plan: i, say: `${g.nodes.length > 1 ? 'Next steps' : 'Next step'} to ${to}` } : null; }
       if (g.step) return null;
     }
-    if (!$('#sidePins').hidden && y >= pinBox.top - 4 && y < pinBox.bottom && x < pinBox.right + 30) return g.nodes.every((n) => n.doc) ? { el: $('#sidePins'), pin: [...$$('#sidePins .sr')].filter((el) => mid(el.getBoundingClientRect()) < y).length, say: 'Keep at the top' } : null;
+    if (!$('#sidePins').hidden && y >= pinBox.top - 4 && y < pinBox.bottom && x < pinBox.right + 30) return g.nodes.every((n) => n.doc && !isPlan(n)) ? { el: $('#sidePins'), pin: [...$$('#sidePins .sr')].filter((el) => mid(el.getBoundingClientRect()) < y).length, say: 'Keep at the top' } : null;
     if (g.pin || x < box.left - 40 || x > box.right + 40) return null;
     const rows = [...$$('#sideTree .sr[data-n]')].map((el) => ({ el, n: node(el.dataset.n), d: +el.dataset.d, rc: el.getBoundingClientRect() })).filter((r) => r.n && !g.nodes.some((m) => m.id === r.n.id || (m.path && nodeIn(r.n, m.path))));
     const o = rows.find((r) => y >= r.rc.top && y < r.rc.bottom);
@@ -6350,6 +6467,7 @@ Marketing and planning - 3
     el.addEventListener('mousedown', (e) => { if (e.target.closest('.sr') && !e.target.closest('input')) { e.preventDefault(); endEdit(); } });
     el.addEventListener('click', (e) => {
       if (e.target.closest('input') || Date.now() - side.draggedAt < 80) return;
+      const un = e.target.closest('[data-list-new]'); if (un) return makeListed(+un.dataset.listNew);
       const b = e.target.closest('[data-side]'), only = e.target.closest('[data-only]'), r = e.target.closest('[data-n]'), n = r && node(r.dataset.n);
       const show = e.target.closest('[data-show]'), day = e.target.closest('[data-openday]'), off = e.target.closest('[data-off]'), go = e.target.closest('[data-step], [data-dl]');
       if (show) { side.show = show.dataset.show; return renderSide(); } if (day) return openPage(docById(day.dataset.openday));
@@ -6360,6 +6478,7 @@ Marketing and planning - 3
         const rc = b.getBoundingClientRect(), k = b.dataset.side;
         if (k === 'map') return setMap(!side.map);
         if (k === 'stepsAll') return showAllSteps(); if (k === 'open') return n && openRow(n);
+        if (k === 'rest') { side.rest = !side.rest; return renderSide(); }
         if (k === 'foldAll') { const all = S.folders || []; setShut(all, !all.every(isShut)); return renderSide(); }
         if (k === 'new') return sideMenu(newItems(homeDir()), rc.left, rc.bottom + 4); if (!n) return;
         return k === 'newIn' ? sideMenu(newItems(n.path), rc.left, rc.bottom + 4) : rowMenu(n, rc.left, rc.bottom + 4);
@@ -7082,9 +7201,9 @@ Marketing and planning - 3
       ['Tab', 'Indent, or " - " after a name'], ['⇧Tab', 'Outdent'], ['⇧↵', 'A subline under the line, and back'], ['⌥⇧↑ ↓', 'Move the line and what is under it'], ['⇧⌘↵', 'Check or uncheck the line'], ['⇧⌘T', 'Put the line on Today, Someday or another day'],
       ['!', 'A date: !fri, !by 20 jan, !every mon. With lines selected, for all of them'], ['⌘B', 'Bold'], ['⌘I', 'Italic'], ['⌘E', 'Inline code'], ['⌘K', 'Link'], ['⌘Z  ⇧⌘Z', 'Undo, redo'],
     ]],
-    ['Outline', [['⌘.', 'Open the line as its own page'], ['⇧⌘.', 'Up a level'], ['⌥-click a bullet', 'Fold or unfold']]],
+    ['Outline', [['⌘.', 'Open the line as its own page'], ['⇧⌘.', 'Up a level'], ['⌥⌘.', 'Fold or unfold the line'], ['⌥-click a bullet', 'Fold or unfold'], ['Right-click a bullet', 'Everything you can do with its line']]],
     ['Pages and moving around', [
-      ['⌘N', 'New plan'], ['⇧⌘N', 'New project'], ['⌥⌘N', 'New folder'], ['⌘J', 'Jump to a page or folder, or make one'], ['⇧⌘C', 'Send a copy as a link (Mac app)'], ['⌘1 – ⌘9', 'Go to a pinned page'], ['⌘[', 'Back'], ['⇧⌘]', 'Forward'],
+      ['⌘N', 'New plan, for something that isn’t a day'], ['⇧⌘N', 'New project'], ['⌥⌘N', 'New folder'], ['⌘J', 'Jump to a page or folder, or make one'], ['⇧⌘C', 'Send a copy as a link (Mac app)'], ['⌘1 – ⌘9', 'Go to a plan or a pinned page'], ['⌘[', 'Back'], ['⇧⌘]', 'Forward'],
       ['⌘F', 'Find on this page'], ['⌥⌘F', 'Search every page'], ['⌘G  ⇧⌘G', 'Next or previous match'],
     ]],
     ['View', [
@@ -7152,7 +7271,8 @@ Marketing and planning - 3
     $('#sPal').checked = S.settings.pal !== false;
     $('#sAutoUpd').checked = S.settings.autoUpdate;
     if (!settingsOn) { settingsOn = true; closeViewMenu(); renderAll(); $('#doc').scrollTop = 0; scrollTo(0, 0); }
-    renderPickers(); renderUpdate(); renderPages(); renderListSettings(); renderTagSettings(); renderSync(); markSetNav();
+    renderPickers(); renderUpdate(); renderPages(); renderListSettings(); renderTagSettings(); renderSync(); findSetting(''); markSetNav();
+    $('#setQ').focus({ preventScroll: true });
   }
   // Back to the page you were on (Done, Esc, or picking anything in the sidebar).
   function closeSettings() {
@@ -7160,6 +7280,31 @@ Marketing and planning - 3
     settingsOn = false; renderAll();
     const d = curDoc(); if (d && !tagView && !aheadOn) focusEditor(d);
   }
+  // Search in Settings: only the rows that match stay, under their sections. A caption goes with the rows it heads, and a
+  // section's own name finds all of it.
+  function findSetting(q) {
+    const inp = $('#setQ'), words = q.toLowerCase().split(/\s+/).filter(Boolean); if (inp.value !== q) inp.value = q;
+    const has = (t) => words.every((w) => t.includes(w)), said = (x) => `${x.dataset.find || ''} ${x.textContent}`.toLowerCase(); let any = false;
+    document.querySelectorAll('#settings .set-sec').forEach((sec) => {
+      const whole = has(sec.querySelector('h3').textContent.toLowerCase()); let on = false;
+      sec.querySelectorAll('.set-group').forEach((g) => {
+        const units = []; let cap = null;
+        (g.id === 'syncRows' ? [g] : [...g.children].flatMap((x) => (x.classList.contains('set-durs') ? [...x.children] : [x]))).forEach((x) => {
+          if (x.classList.contains('set-cap')) units.push((cap = [x])); else if (x.classList.contains('set-row') || x.classList.contains('set-dur') || !cap) { cap = null; units.push([x]); } else cap.push(x);
+        });
+        let hit = false;
+        units.forEach((xs) => { const ok = whole || has(xs.map(said).join(' ')); xs.forEach((x) => x.classList.toggle('unfound', !ok)); if (ok && xs.some((x) => !x.matches('.native-only') || isNative)) hit = true; });
+        g.classList.toggle('unfound', !hit); on = on || hit;
+        const durs = g.querySelector('.set-durs'); if (durs) durs.classList.toggle('unfound', !durs.querySelector('.set-dur:not(.unfound)'));
+      });
+      sec.classList.toggle('unfound', !on); if (on && (isNative || !sec.matches('.native-only'))) any = true;
+    });
+    $('#settings').classList.toggle('finding', words.length > 0);
+    $('#setNone').hidden = any; $('#setNone').textContent = any ? '' : `Nothing matches “${q.trim()}”. Try a shorter word.`;
+  }
+  $('#setQ').addEventListener('input', () => { findSetting($('#setQ').value); scrollTo(0, 0); });
+  // Esc clears the search, then closes Settings.
+  $('#setQ').addEventListener('keydown', (e) => { if (e.key === 'Escape' && $('#setQ').value) { e.preventDefault(); e.stopPropagation(); findSetting(''); markSetNav(); } });
   // Settings' section nav: a click glides to the section; scrolling lights the one you're reading.
   const setSecs = () => [...document.querySelectorAll('#settings .set-sec')].filter((x) => x.offsetParent);
   function markSetNav() {
@@ -7245,7 +7390,7 @@ Marketing and planning - 3
   $('#sTagStarters').addEventListener('change', (e) => { S.settings.tagStarters = e.target.checked; save(); renderAll(); });
   $('#sHideDone').addEventListener('change', (e) => setHideDone(e.target.checked));
 
-  // ─── The lists ⇧⌘T sends to (Settings → Writing) ───
+  // ─── The lists ⇧⌘T sends to (Settings → Plans) ───
   function setLists(list) { S.settings.planFor = list; save(); renderListSettings(); renderAll(); }
   const copyLists = () => planLists().map((x) => ({ ...x }));
   function renderListSettings() {
@@ -7257,7 +7402,7 @@ Marketing and planning - 3
         <span class="ls-key">${i === 0 ? '⇧⌘T ↵' : `⇧⌘T ${i + 1}`}</span>
         <button type="button" class="icon-btn sm tg-x" data-lsu="${i}" title="Move up" aria-label="Move up"${i ? '' : ' disabled'}>↑</button>
         <button type="button" class="icon-btn sm tg-x" data-lsx="${i}" title="Take off this list. The page stays" aria-label="Remove">✕</button></div>`).join('');
-    $('#lsAdd').innerHTML = `<option value="">Add a list…</option>${spare.map((d) => `<option value="${d.id}">${esc(docName(d))}</option>`).join('')}<option value="new">A new plan</option>`;
+    $('#lsAdd').innerHTML = `<option value="">Add a plan…</option>${spare.map((d) => `<option value="${d.id}">${esc(docName(d))}</option>`).join('')}<option value="new">A new plan</option>`;
   }
   $('#setLists').addEventListener('click', (e) => {
     const u = e.target.closest('[data-lsu]'), x = e.target.closest('[data-lsx]'), list = copyLists();
@@ -7473,7 +7618,7 @@ Marketing and planning - 3
     add5: () => cmd('add5'),
     openApp: () => native({ type: 'openApp' }),
     quit: () => native({ type: 'quit' }),
-    newPlan: () => newDoc('plan'),
+    newPlan: () => askPlan(),
     newProject: () => newDoc('project'),
     startPlan: (b) => startPlan(b.dataset.docid, b),
     startNext: (b) => {
@@ -7584,19 +7729,20 @@ Marketing and planning - 3
       else if (e.key === 'Escape' && !typing && curDoc().zoom) { e.preventDefault(); zoomOutOf(curDoc()); }
       else if (e.key === 'Escape') { e.preventDefault(); native({ type: 'closePop' }); }
       else if (mod && e.key === ',') { e.preventDefault(); openSettings(); }
-      else if (mod && e.key.toLowerCase() === 'n') { e.preventDefault(); newDoc(e.shiftKey ? 'project' : 'plan'); }
+      else if (mod && e.key.toLowerCase() === 'n') { e.preventDefault(); if (e.shiftKey) newDoc('project'); else askPlan(); }
       return;
     }
     if (mod && e.altKey && !e.shiftKey && e.code === 'KeyN') { e.preventDefault(); newFolder(homeDir()); return; }
     if (mod && !e.altKey && !e.shiftKey && e.code === 'KeyJ') { e.preventDefault(); openJump(); return; }
-    if (mod && e.key.toLowerCase() === 'n') { e.preventDefault(); newDoc(e.shiftKey ? 'project' : 'plan'); return; }
+    if (mod && e.key.toLowerCase() === 'n') { e.preventDefault(); if (e.shiftKey) newDoc('project'); else askPlan(); return; }
     // Search: ⌘F this page (again: every page), ⌥⌘F every page, ⌘G / ⇧⌘G the next and previous match.
+    if (mod && !e.shiftKey && !e.altKey && e.code === 'KeyF' && settingsOn) { e.preventDefault(); $('#setQ').focus(); $('#setQ').select(); return; }
     if (mod && !e.shiftKey && e.code === 'KeyF') { e.preventDefault(); openFind(e.altKey || (!!find && document.activeElement === findInput && !find.all)); return; }
     if (mod && !e.altKey && e.code === 'KeyG') { e.preventDefault(); findStep(e.shiftKey ? -1 : 1); return; }
     // The Mac app's File menu owns these; in a browser the keys do the same.
     if (!isNative && mod && !e.shiftKey && e.key.toLowerCase() === 'o') { e.preventDefault(); pickImport(); return; }
     if (!isNative && mod && e.shiftKey && e.key.toLowerCase() === 'e') { e.preventDefault(); exportPage(curDoc()); return; }
-    if (mod && /^[1-9]$/.test(e.key)) { const id = pinIds()[+e.key - 1]; if (id) { e.preventDefault(); select(id); } return; }
+    if (mod && /^[1-9]$/.test(e.key)) { const id = shelfIds()[+e.key - 1]; if (id) { e.preventDefault(); select(id); } return; }
     if (mod && e.key === ',') { e.preventDefault(); openSettings(); return; }
     if (mod && e.shiftKey && e.key.toLowerCase() === 'm') { e.preventDefault(); native({ type: 'pip' }); return; }
     // Zoom: in the Mac app (View menu keys reach the page first); a browser zooms by itself.

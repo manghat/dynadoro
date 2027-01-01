@@ -52,9 +52,9 @@ test("a folder adds up its projects, without what's set aside", () => {
   c.dispatch({ do: "aside", path: "Work/Site", on: true }); expect(fact(c, "f/Work").left).toBe(2); expect(fact(c, "s").aside).toBe(true); expect(fact(c, "f/Work/Site").left).toBe(2);
   c.dispatch({ do: "renameFolder", path: "Work", name: "Jobs" }); expect(c.side.asides()).toEqual(["Jobs/Site"]);
 });
-test("plans are the pins until someone chooses; a deleted page isn't one", () => {
-  const c = open(); expect(c.side.pins()).toEqual(["t"]); c.dispatch({ do: "pins", docs: ["w", "t", "w"] }); expect(c.side.pins()).toEqual(["w", "t"]);
-  c.dispatch({ do: "removeRows", rows: ["w"] }); expect(c.side.pins()).toEqual(["t"]); c.dispatch({ do: "sideUndo" }); expect(c.side.pins()).toEqual(["w", "t"]);
+test("pins are projects; a plan pinned before is kept, and a deleted page isn't one", () => {
+  const c = open(); expect(c.side.pins()).toEqual([]); c.state.settings.pins = ["t", "a"]; expect(c.side.pins()).toEqual(["a"]); c.dispatch({ do: "pins", docs: ["w", "a", "w"] }); expect(c.side.pins()).toEqual(["w", "a"]); expect(c.state.settings.pins).toEqual(["t", "w", "a"]);
+  c.dispatch({ do: "removeRows", rows: ["w"] }); expect(c.side.pins()).toEqual(["a"]); c.dispatch({ do: "sideUndo" }); expect(c.side.pins()).toEqual(["w", "a"]);
 });
 test("deleting a folder takes its pages; undo brings them, the run and your place back, and keeps what came since", () => {
   const c = open({ current: "s" }); c.dispatch({ do: "start", docId: "s" }); expect(c.run()?.docId).toBe("s");

@@ -35,7 +35,7 @@ export function ThumbBar({ away }: { away: boolean }) {
               className={cn("mr-1.5 grid size-11 shrink-0 place-items-center rounded-full transition-transform active:scale-92", live && !r.paused ? "bg-tint/8 text-ink" : `${rest ? "fill-rest" : "fill-focus"} text-on-accent`)}><Fill on={live && !r.paused} size={18} /></button>
           </div>
         )}
-        <button type="button" aria-label="New page" onClick={() => s.newPage("plan")} className={side}><Plus size={23} strokeWidth={1.9} /></button>
+        <button type="button" aria-label="New page" aria-haspopup="menu" onClick={(e) => s.side.newMenu(e.currentTarget.getBoundingClientRect())} className={side}><Plus size={23} strokeWidth={1.9} /></button>
       </nav>
     </div>
   );

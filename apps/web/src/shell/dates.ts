@@ -8,6 +8,8 @@ import { createStore } from "./store";
 export interface DatesHost {
   pomo(): number; settings(): Settings; set(p: Partial<Settings>): void; say(text: string, label?: string, fn?: () => void): void; docs(): Doc[];
   write(list: { doc: Doc; text: string; meta?: string[] }[]): void; open(doc: Doc, line: number | null): void; plan(docId: string, line: number): boolean; check(docId: string, line: number): void;
+  /** The plans that aren't a day, and putting a step on one. */
+  plans(): { i: number; name: string; mins: number }[]; onPlan(): (x: Dated) => boolean; toPlan(docId: string, line: number, i: number): boolean; openPlan(i: number): void;
   up(): void; laid(): void;
 }
 export interface DatesUI {
@@ -33,6 +35,10 @@ export function createDates({ core, dispatch, say, openPage, busy, focusPage, ag
       open: (doc, line) => openPage(doc.id, line ?? undefined),
       plan: (docId, line) => { const was = core.todayPlan()?.text ?? ""; dispatch({ do: "planFor", docId, line, list: 0 }); const now = core.todayPlan(); return !!now && now.text !== was; },
       check: (docId, line) => { dispatch({ do: "check", docId, lines: [line] }); },
+      plans: () => core.state.settings.planFor.flatMap((x, i) => { const d = core.listDoc(x); return !i || (d && core.side.rests(d)) ? [] : [{ i, name: d?.name || x.name, mins: d ? core.side.facts()(core.side.node(d.id)!).mins : 0 }]; }),
+      onPlan: () => { const on = core.planned(); return (x) => (on.get(`${x.doc.id}\u0000${x.key}`)?.i ?? 0) > 0; },
+      toPlan: (docId, line, i) => { const at = () => { const x = core.state.settings.planFor[i], d = x && core.listDoc(x); return d?.text ?? ""; }, was = at(); dispatch({ do: "planFor", docId, line, list: i }); return at() !== was; },
+      openPlan: (i) => { const x = core.state.settings.planFor[i], d = x && core.listDoc(x); if (d) openPage(d.id); else say("Nothing on it yet. Drop a step here to start it."); },
       up: focusPage, laid: again,
     });
     store.set({ here: true }); if (typed) ui.typing(typed.id, typed.q, typed.side); return ui;

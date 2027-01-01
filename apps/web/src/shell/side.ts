@@ -5,7 +5,7 @@ import { createStore } from "./store";
 
 export interface Row { n: SideNode; d: number }
 /** The menu beside a row, or the one behind a "+": where it hangs, and what it's about. */
-export interface SideMenuAt { at: DOMRect; rows: string[]; newIn?: string; moving?: boolean }
+export interface SideMenuAt { at: DOMRect; rows: string[]; newIn?: string; moving?: boolean; /** a line of the page, from its bullet */ line?: { docId: string; line: number } }
 interface SideState {
   sel: string[]; at: string | null; anchor: string | null;
   /** The folder being shown alone. */
@@ -28,10 +28,16 @@ export const inside = (n: SideNode, path: string) => `${n.path ?? n.dir}/`.start
 export const parents = (dir: string) => dir.split("/").filter(Boolean).map((_, i, a) => a.slice(0, i + 1).join("/"));
 export const spaced = (dir: string) => dir.replaceAll("/", " / ");
 
-/** Every row there is to see, top to bottom. */
+export const isPlan = (n: SideNode) => n.doc?.kind === "plan";
+/** What ⌘1 to ⌘9 go to: the plans at the top, then the pins. */
+export const shelf = (core: Core) => [...core.side.plans().top.map((d) => d.id), ...core.side.pins()];
+/** What's in a folder as the tree shows it: a plan has its place at the top. */
+export const treeOf = (core: Core, dir: string) => core.side.children(dir).filter((n) => !isPlan(n));
+export const emptySay = (core: Core, dir: string) => { const n = core.side.children(dir).length; return n ? `${n} plan${n === 1 ? "" : "s"} in here, shown at the top` : "Empty. Drag pages here"; };
+/** Every row there is to see, top to bottom. `all`: what's folded and the plans as well, for finding things. */
 export function treeRows(core: Core, only: string | null, all = false): Row[] {
   const out: Row[] = [];
-  (function go(dir: string, d: number) { for (const n of core.side.children(dir)) { out.push({ n, d }); if (n.path && (all || !core.side.isShut(n.path))) go(n.path, d + 1); } })(only ?? "", 0);
+  (function go(dir: string, d: number) { for (const n of all ? core.side.children(dir) : treeOf(core, dir)) { out.push({ n, d }); if (n.path && (all || !core.side.isShut(n.path))) go(n.path, d + 1); } })(only ?? "", 0);
   return out;
 }
 export type Side = ReturnType<typeof createSide>;

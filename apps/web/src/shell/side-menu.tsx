@@ -6,31 +6,38 @@ import { Button } from "@dynadoro/ui/components/button";
 import { Menu, MenuItem, MenuLine } from "@dynadoro/ui/components/menu";
 import { useState } from "react";
 import { isMac, keyFor } from "./keys";
+import { LineItems } from "./line-menu";
+import { NewPlan } from "./new-plan";
 import { useCore, useShell } from "./shell";
-import { spaced, treeRows, type SideMenuAt } from "./side";
+import { isPlan, spaced, treeRows, type SideMenuAt } from "./side";
 import { useSize, useTouch } from "./size";
 import { showSide } from "./use-keys";
 
 /** Over the window, or inside the phone's list: a sheet closes at a press on anything that isn't in it. */
 export const SideOver = () => <Over sheet={false} />;
 export const SheetOver = () => <Over sheet />;
-function Over({ sheet }: { sheet: boolean }) { const s = useShell(), here = s.ui.use((u) => (u.sheet === "pages") === sheet); return here ? <><SideMenu /><FolderAsk /></> : null; }
+function Over({ sheet }: { sheet: boolean }) { const s = useShell(), here = s.ui.use((u) => (u.sheet === "pages") === sheet); return here ? <><SideMenu /><FolderAsk /><NewPlan /></> : null; }
 
 function SideMenu() {
-  const s = useShell(), m = s.ui.use((u) => u.side), [kept, keep] = useState(m); if (m && m !== kept) keep(m);
+  const s = useShell(), m = s.ui.use((u) => u.side), [kept, keep] = useState(m), at = m ?? kept; if (m && m !== kept) keep(m);
   // Once it's closed the keyboard goes to the name being written, the page just made, or back to the list.
-  const after = () => document.querySelector<HTMLElement>("[data-side-edit]") ?? (document.activeElement?.matches("input, [contenteditable=true]") ? (document.activeElement as HTMLElement) : s.side.tree.current);
-  const at = m ?? kept; if (!at) return null;
-  return <Menu key={at.moving ? "move" : "row"} label={at.moving ? "Move to" : at.newIn != null ? "New" : "This row"} open={!!m} onOpenChange={(o) => { if (!o) s.ui.set({ side: null }); }} anchor={at.at} align="start" focusAfter={after}>{at.newIn != null ? <NewItems dir={at.newIn} /> : at.moving ? <MoveItems m={at} /> : <RowItems m={at} />}</Menu>;
+  const after = () => document.querySelector<HTMLElement>("[data-side-edit]") ?? (document.activeElement?.matches("input, [contenteditable=true]") ? (document.activeElement as HTMLElement) : at?.line ? document.querySelector<HTMLElement>(".lg-ed [contenteditable=true]") : s.side.tree.current);
+  if (!at) return null;
+  return <Menu key={at.moving ? "move" : "row"} label={at.line ? "This line" : at.moving ? "Move to" : at.newIn != null ? "New" : "This row"} open={!!m} onOpenChange={(o) => { if (!o) s.ui.set({ side: null }); }} anchor={at.at} align="start" focusAfter={after}>{at.line ? <LineItems {...at.line} at={at.at} /> : at.newIn != null ? <NewItems dir={at.newIn} /> : at.moving ? <MoveItems m={at} /> : <RowItems m={at} />}</Menu>;
 }
 function NewItems({ dir }: { dir: string }) {
   const s = useShell(), keys = dir === s.side.homeDir();
-  return <><MenuItem name="New project" keys={keys ? keyFor("newProject") : undefined} onPick={() => s.newPage("project", undefined, undefined, false, { dir })} /><MenuItem name="New plan" keys={keys ? keyFor("newPlan") : undefined} onPick={() => s.newPage("plan", undefined, undefined, false, { dir })} /><MenuItem name="New folder" onPick={() => { showSide(s); s.side.newFolder(dir); }} /></>;
+  return <><MenuItem name="New project" keys={keys ? keyFor("newProject") : undefined} onPick={() => s.newPage("project", undefined, undefined, false, { dir })} /><MenuItem name="New folder" onPick={() => { showSide(s); s.side.newFolder(dir); }} /><MenuItem name="New plan…" keys={keys ? keyFor("newPlan") : undefined} onPick={() => setTimeout(() => s.ui.set({ newPlan: true }), 60)} /></>;
 }
 function RowItems({ m }: { m: SideMenuAt }) {
   const s = useShell(), { side } = s, core = useCore(), touch = useTouch(), desktop = useSize() === "desktop", ns = m.rows.map(side.node).filter((n): n is SideNode => !!n), n = ns[0]; if (!n) return null;
   const move = <MenuItem stay name="Move to…" onPick={() => s.ui.set({ side: { ...m, moving: true } })} />, del = isMac ? "⌫" : "Del";
   if (ns.length > 1) return <>{move}<MenuItem name="Move into a new folder" onPick={() => side.newFolder(n.dir, m.rows)} /><MenuLine /><MenuItem danger name={`Delete ${ns.length} items`} keys={del} onPick={() => side.remove(m.rows)} /></>;
+  // A plan isn't moved or pinned: it's at the top while it's in use, or among the others.
+  if (isPlan(n)) {
+    const top = core.side.plans().top, on = top.some((d) => d.id === n.id), fixed = top[0]?.id === n.id || n.name.trim().toLowerCase() === "someday";
+    return <>{!fixed && <MenuItem name={on ? "Put away" : "Keep at the top"} sub={on ? "Under Other plans. Nothing is deleted" : undefined} onPick={() => core.dispatch({ do: "keepPlan", docId: n.id, on: !on })} />}<MenuItem name="Rename" onPick={() => { s.openPage(n.id); setTimeout(() => { const el = document.querySelector<HTMLInputElement>("[data-page-name]"); el?.focus(); el?.select(); }, 80); }} /><MenuItem danger name="Delete" onPick={() => side.remove([n.id])} /></>;
+  }
   const pinned = core.side.pins().includes(n.id), aside = !!n.path && core.side.asides().includes(n.path), like = core.side.children(n.dir).filter((x) => !x.path === !n.path), i = like.findIndex((x) => x.id === n.id);
   return <>
     {n.path ? <><NewItems dir={n.path} /><MenuLine />{desktop && <MenuItem name="Show only this" keys={isMac ? "⌘." : "Ctrl+."} onPick={() => side.showOnly(n.path!)} />}<MenuItem name={aside ? "Bring back" : "Set aside"} sub={aside ? undefined : "Dimmed, and left out of the totals"} onPick={() => core.dispatch({ do: "aside", path: n.path!, on: !aside })} /></>

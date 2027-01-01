@@ -182,7 +182,8 @@ export function makeCommands(c: Base & Parse & Rollup & Outline & Clock & Plan &
       case "renameFolder": { const folder = c.renameFolder(cmd.path, cmd.name); return folder ? done({ folder }) : NO; }
       case "removeRows": { const note = c.removeItems(cmd.rows, cmd.next); return note ? done({ note, docId: S.current }) : NO; }
       case "sideUndo": return c.sideUndo() ? done({ docId: S.current }) : NO;
-      case "pins": S.settings.pins = [...new Set(cmd.docs)]; return done();
+      case "pins": c.setPins(cmd.docs); return done();
+      case "keepPlan": return c.keepPlan(cmd.docId, cmd.on) ? done({ docId: cmd.docId }) : NO;
       case "aside": c.setAside(cmd.path, cmd.on); return done();
       case "shut": c.setShut(cmd.paths, cmd.on); return done();
       case "set": Object.assign(S.settings, cmd.settings); return done();

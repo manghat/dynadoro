@@ -13,7 +13,8 @@ import { pageName } from "./places";
 import { RunCard, RunExtras } from "./run-card";
 import { Results, SearchField, useListKeys } from "./search";
 import { useCore, useShell } from "./shell";
-import { treeRows } from "./side";
+import { PlanRows } from "./plan-rows";
+import { emptySay, treeOf, treeRows } from "./side";
 import { SheetOver } from "./side-menu";
 import { allTags, TagRow, useCurrent } from "./sidebar";
 import { useSize } from "./size";
@@ -61,10 +62,11 @@ function PagesSheet({ open, onClose }: { open: boolean; onClose(): void }) {
       foot={<div className="flex items-center gap-2"><SearchField q={q} onChange={setQ} onKeyDown={keys.onKeyDown} className="flex-1 bg-tint/5" /><IconButton label="Settings" onClick={() => s.openSettings()} className="size-12"><Gear size={21} strokeWidth={1.7} /></IconButton></div>}>
       {q.trim() ? <div className="min-h-[50dvh] px-2.5 pb-4"><Results q={q} onGo={() => { onClose(); setQ(""); }} /></div> : <>
         <div className="pb-2"><AheadRow on={here.k === "ahead"} big /></div>
+        <section aria-label="Plans" className="pb-3"><PlanRows here={here.k === "page" ? here.id : null} size={22} line="flex min-h-13 w-full items-center gap-3.5 rounded-lg px-2.5 py-2 text-left text-[17px]" /></section>
         {!!pins.length && <section aria-label="Pinned" className="pb-3"><h3 className={cn(head, "px-2.5 pb-1")}>Pinned</h3>{pins.map((id) => row(core.side.node(id)!, 0, true))}</section>}
         <section aria-label="Folders and pages" className="pb-3">
           <div className="flex items-center pl-2.5"><h3 className={cn(head, "flex-1")}>All pages</h3>{!!core.state.folders?.length && <IconButton label="Fold or unfold every folder" onClick={side.foldAll}><FoldVertical size={18} /></IconButton>}<IconButton label="New page or folder" aria-haspopup="menu" onClick={(e) => side.newMenu(e.currentTarget.getBoundingClientRect())}><Plus size={20} /></IconButton></div>
-          {treeRows(core, null).map(({ n, d }) => <Fragment key={n.id}>{row(n, d)}{n.path && !core.side.isShut(n.path) && !core.side.children(n.path).length && <p style={{ paddingLeft: 46 + d * 18 }} className="pb-2 text-[15px] text-muted">Empty</p>}</Fragment>)}
+          {treeRows(core, null).map(({ n, d }) => <Fragment key={n.id}>{row(n, d)}{n.path && !core.side.isShut(n.path) && !treeOf(core, n.path).length && <p style={{ paddingLeft: 46 + d * 18 }} className="pb-2 text-[15px] text-muted">{core.side.children(n.path).length ? emptySay(core, n.path) : "Empty"}</p>}</Fragment>)}
         </section>
         {!!(tags.used.length + tags.spare.length) && <section aria-label="Tags" className="pb-3"><h3 className={cn(head, "px-2.5 pb-1")}>Tags</h3>{[...tags.used, ...tags.spare].map((t) => <TagRow key={t.tag} {...t} big />)}</section>}
       </>}

@@ -51,7 +51,7 @@ export function Frame({ children }: { children: ReactNode }) {
     <Notes /><Wins /><Mini />
     <Once when={!!u.sheet} of={Sheets} close={() => s.ui.set({ sheet: null })} /><Once when={u.palette} of={Palette} field={PALETTE_FIELD} close={() => s.ui.set({ palette: false })} />
     <Once when={u.keys} of={KeysDialog} close={() => s.ui.set({ keys: false })} /><Once when={!!u.planFor} of={PlanFor} close={() => s.ui.set({ planFor: null })} />
-    <Once when={!u.sheet && (!!u.side || !!u.folders)} of={SideOver} close={() => s.ui.set({ side: null, folders: null })} />
+    <Once when={!u.sheet && (!!u.side || !!u.folders || u.newPlan)} of={SideOver} close={() => s.ui.set({ side: null, folders: null, newPlan: false })} />
   </>;
 }
 function TopBar() {

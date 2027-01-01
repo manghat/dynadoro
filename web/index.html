@@ -52,6 +52,7 @@
         <div class="side-main">
           <div class="side-jump"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><circle cx="10.5" cy="10.5" r="6"/><path d="M15 15l5 5"/></svg><input type="text" id="sideJump" placeholder="Jump to a page, or make one" aria-label="Jump to a page, or make one" spellcheck="false" autocomplete="off"><span class="key">⌘J</span></div>
           <button type="button" class="side-ahead" id="sideAhead" data-act="ahead"><svg class="pahead" viewBox="0 0 16 16" aria-hidden="true"><path d="M1.5 11h9M11 3v10M11 3.4h4l-1.3 1.9L15 7.2h-4"/></svg><span>Ahead</span><span class="n" id="sideAheadN"></span></button>
+          <div class="side-plans" id="sidePlans" role="group" aria-label="Plans"></div>
           <div class="side-pins" id="sidePins" role="group" aria-label="Pinned"></div>
           <div class="side-head" id="sideHead"></div>
           <div class="map-top" id="mapTop"></div>
@@ -99,31 +100,34 @@
         <section class="ahead-view" id="ahead" aria-label="Ahead"></section>
         <section class="tag-view" id="tagView" aria-label="Tagged lines"></section>
         <!-- Settings: a page of its own (⌘,, or the button at the foot of the sidebar). Esc or Done goes back.
-             Six sections, each a heading with one line on what it's for, then one card. The nav under the heading
-             jumps between them and lights the one you're reading. -->
+             Sections, each a heading with one line on what it's for, then one card. The nav under the heading jumps
+             between them and lights the one you're reading; the search leaves only the rows it finds. `data-find` holds other
+             words people use for a row. -->
         <section class="settings-page" id="settings" aria-label="Settings">
           <header class="set-head">
-            <div><h2>Settings</h2><p class="set-lede">How the timer runs, sounds and looks. Changes keep as you make them.</p></div>
+            <div><h2>Settings</h2><p class="set-lede">Changes keep as you make them.</p></div>
             <button type="button" class="secondary small" data-act="closeSettings" title="Back to the page  Esc">Done</button>
           </header>
+          <div class="keys-find set-find"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6"/><path d="M15 15l5 5"/></svg><input type="text" id="setQ" placeholder="Search settings" aria-label="Search settings" spellcheck="false" autocomplete="off" autocorrect="off" autocapitalize="off"></div>
           <nav class="set-nav" id="setNav" aria-label="Settings sections">
             <a href="#set-timer" data-sec="set-timer">Timer</a>
+            <a href="#set-days" data-sec="set-days">Plans</a>
             <a href="#set-sound" data-sec="set-sound">Sound</a>
             <a href="#set-look" data-sec="set-look">Appearance</a>
             <a href="#set-writing" data-sec="set-writing">Writing</a>
-            <a href="#set-days" data-sec="set-days">Days</a>
             <a href="#set-bar" data-sec="set-bar" class="native-only">Menu bar</a>
             <a href="#set-files" data-sec="set-files">Pages</a>
             <a href="#set-sync" data-sec="set-sync">Sync</a>
+            <a href="#set-upd" data-sec="set-upd" class="native-only">Updates</a>
           </nav>
 
           <section class="set-sec" id="set-timer" aria-labelledby="set-timer-h">
             <div class="set-sec-head"><h3 id="set-timer-h">Timer</h3><p>How long blocks run, and what happens between them.</p></div>
             <div class="set-group">
               <div class="set-durs">
-                <label class="set-dur"><span class="set-dur-l">Focus</span><span class="set-dur-v"><input type="number" min="1" max="180" id="sPomo"><i>min</i></span></label>
-                <label class="set-dur"><span class="set-dur-l">Short break</span><span class="set-dur-v"><input type="number" min="1" max="60" id="sShort"><i>min</i></span></label>
-                <label class="set-dur"><span class="set-dur-l">Long break</span><span class="set-dur-v"><input type="number" min="1" max="90" id="sLong"><i>min</i></span></label>
+                <label class="set-dur" data-find="pomodoro length minutes duration"><span class="set-dur-l">Focus</span><span class="set-dur-v"><input type="number" min="1" max="180" id="sPomo"><i>min</i></span></label>
+                <label class="set-dur" data-find="rest length minutes"><span class="set-dur-l">Short break</span><span class="set-dur-v"><input type="number" min="1" max="60" id="sShort"><i>min</i></span></label>
+                <label class="set-dur" data-find="rest length minutes"><span class="set-dur-l">Long break</span><span class="set-dur-v"><input type="number" min="1" max="90" id="sLong"><i>min</i></span></label>
                 <label class="set-dur"><span class="set-dur-l">Long break every</span><span class="set-dur-v"><input type="number" min="2" max="12" id="sEvery"><i>pomodoros</i></span></label>
               </div>
               <label class="set-row"><span class="set-txt"><span>Start breaks automatically</span><span class="set-sub">A break begins the moment focus ends.</span></span><input type="checkbox" class="switch" id="sAuto"></label>
@@ -133,12 +137,24 @@
             </div>
           </section>
 
+          <section class="set-sec" id="set-days" aria-labelledby="set-days-h">
+            <div class="set-sec-head"><h3 id="set-days-h">Plans</h3><p>What a day holds, and the lists you plan on.</p></div>
+            <div class="set-group">
+              <label class="set-row" data-find="capacity room"><span class="set-txt"><span>Pomodoros in a day</span><span class="set-sub">Any single day can hold more or less: use + and − in Ahead.</span></span><input type="number" class="set-num" min="1" max="24" id="sRoom"></label>
+              <div class="set-row stack" data-find="weekend week off"><span class="set-txt"><span>Days you work</span></span><div class="seg" id="setDays" role="group" aria-label="Days you work"></div></div>
+              <div class="set-row"><span class="set-txt"><span>Ahead opens with</span></span><div class="seg" id="setAhead" role="group" aria-label="Ahead opens with"></div></div>
+              <div class="set-cap" data-find="today someday list">Your plans <span>At the top of the sidebar, and where ⇧⌘T sends a line</span></div>
+              <div id="setLists"></div>
+              <div class="tg-acts"><select class="ls-add" id="lsAdd" aria-label="Add a plan"></select></div>
+            </div>
+          </section>
+
           <section class="set-sec" id="set-sound" aria-labelledby="set-sound-h">
             <div class="set-sec-head"><h3 id="set-sound-h">Sound</h3><p>What you hear when a block ends, and behind you while you work.</p></div>
             <div class="set-group">
-              <div class="set-cap">Chime <span>Tap one to listen</span></div>
+              <div class="set-cap" data-find="sound alarm bell notification">Chime <span>Tap one to listen</span></div>
               <div class="snd-grid" id="setSound"></div>
-              <div class="set-row"><span class="set-txt"><span>Focus ambience</span><span class="set-sub">Plays during focus blocks only.</span></span><div class="seg" id="setAmb" role="group" aria-label="Focus ambience"></div></div>
+              <div class="set-row" data-find="noise rain waves background"><span class="set-txt"><span>Focus ambience</span><span class="set-sub">Plays during focus blocks only.</span></span><div class="seg" id="setAmb" role="group" aria-label="Focus ambience"></div></div>
               <label class="set-row"><span class="set-txt"><span>Volume</span></span><input type="range" class="range" id="sVol" min="0" max="100" step="1"></label>
               <label class="set-row"><span class="set-txt"><span>Gentle heads-up</span><span class="set-sub">A soft tone one minute before a block ends.</span></span><input type="checkbox" class="switch" id="sWarn"></label>
             </div>
@@ -147,10 +163,10 @@
           <section class="set-sec" id="set-look" aria-labelledby="set-look-h">
             <div class="set-sec-head"><h3 id="set-look-h">Appearance</h3><p>The colours, and the type your plans are written in.</p></div>
             <div class="set-group">
-              <div class="set-row"><span class="set-txt"><span>Theme</span></span><div class="seg" id="setTheme" role="group" aria-label="Theme"></div></div>
-              <div class="set-cap">Typeface</div>
+              <div class="set-row" data-find="dark light mode colour color"><span class="set-txt"><span>Theme</span></span><div class="seg" id="setTheme" role="group" aria-label="Theme"></div></div>
+              <div class="set-cap" data-find="font type">Typeface</div>
               <div class="tf-grid" id="setFont"></div>
-              <div class="set-row"><span class="set-txt"><span>Cursor</span></span><div class="seg" id="setCaret" role="group" aria-label="Cursor"></div></div>
+              <div class="set-row" data-find="caret"><span class="set-txt"><span>Cursor</span></span><div class="seg" id="setCaret" role="group" aria-label="Cursor"></div></div>
               <div class="set-row"><span class="set-txt"><span>Line spacing</span></span><div class="seg" id="setSpacing" role="group" aria-label="Line spacing"></div></div>
               <label class="set-row"><span class="set-txt"><span>Weight</span><span class="set-sub">Light to bold</span></span><input type="range" class="range" id="sWght" min="300" max="700" step="10"></label>
               <label class="set-row" id="rowRond"><span class="set-txt"><span>Roundness</span><span class="set-sub">Sharp to soft</span></span><input type="range" class="range" id="sRond" min="0" max="100" step="1"></label>
@@ -161,24 +177,12 @@
           <section class="set-sec" id="set-writing" aria-labelledby="set-writing-h">
             <div class="set-sec-head"><h3 id="set-writing-h">Writing</h3><p>What stays on the page, and the tags offered as you type.</p></div>
             <div class="set-group">
-              <label class="set-row"><span class="set-txt"><span>Hide done lines</span><span class="set-sub">Checked lines and finished branches leave the page. ⇧⌘H, or the View menu at the top right.</span></span><input type="checkbox" class="switch" id="sHideDone"></label>
-              <div class="set-cap">Plan for <span>Where ⇧⌘T sends a line</span></div>
-              <div id="setLists"></div>
-              <div class="tg-acts"><select class="ls-add" id="lsAdd" aria-label="Add a list"></select></div>
+              <label class="set-row" data-find="completed checked finished"><span class="set-txt"><span>Hide done lines</span><span class="set-sub">Checked lines and finished branches leave the page. ⇧⌘H, or the View menu at the top right.</span></span><input type="checkbox" class="switch" id="sHideDone"></label>
               <div class="set-cap">Tags <span>Offered when you type <b class="tg-hash">#</b></span></div>
               <div class="set-sub tg-intro">Click a dot to change its colour. Renaming one here doesn’t change your pages: lines keep the tag they have.</div>
               <div id="setTags"></div>
               <div class="tg-acts"><button type="button" class="secondary small" id="tgAdd">Add a tag</button><button type="button" class="link-btn" id="tgReset">Reset to the starter set</button></div>
               <label class="set-row"><span class="set-txt"><span>Show unused tags in the sidebar</span><span class="set-sub">Faintly, with a count of 0, so you can see what’s there.</span></span><input type="checkbox" class="switch" id="sTagStarters"></label>
-            </div>
-          </section>
-
-          <section class="set-sec" id="set-days" aria-labelledby="set-days-h">
-            <div class="set-sec-head"><h3 id="set-days-h">Days</h3><p>What a day holds, so dates and Ahead can say what fits.</p></div>
-            <div class="set-group">
-              <label class="set-row"><span class="set-txt"><span>Pomodoros in a day</span><span class="set-sub">Any single day can hold more or less: use + and − in Ahead.</span></span><input type="number" class="set-num" min="1" max="24" id="sRoom"></label>
-              <div class="set-row stack"><span class="set-txt"><span>Days you work</span></span><div class="seg" id="setDays" role="group" aria-label="Days you work"></div></div>
-              <div class="set-row"><span class="set-txt"><span>Ahead opens with</span></span><div class="seg" id="setAhead" role="group" aria-label="Ahead opens with"></div></div>
             </div>
           </section>
 
@@ -188,8 +192,8 @@
               <div class="mb-preview" id="setBarPrev" aria-hidden="true"></div>
               <div class="bar-picker in-settings" id="setBar"></div>
               <label class="set-row"><span class="set-txt"><span>Show the block name</span><span class="set-sub">Next to the time, cut short when it’s long.</span></span><input type="checkbox" class="switch" id="sBarTitle"></label>
-              <label class="set-row"><span class="set-txt"><span>A face on your screen</span><span class="set-sub">When you start, it hops down from the menu bar and stays in one spot. Drag it where you like, or click it to send it back.</span></span><input type="checkbox" class="switch" id="sPal"></label>
-              <div class="set-row"><span class="set-txt"><span>Panel</span><span class="set-sub">The look of the panel that opens from the menu bar.</span></span><div class="seg" id="setPopStyle" role="group" aria-label="Panel style"></div></div>
+              <label class="set-row" data-find="pet companion"><span class="set-txt"><span>A face on your screen</span><span class="set-sub">When you start, it hops down from the menu bar and stays in one spot. Drag it where you like, or click it to send it back.</span></span><input type="checkbox" class="switch" id="sPal"></label>
+              <div class="set-row" data-find="glass solid"><span class="set-txt"><span>Panel</span><span class="set-sub">The look of the panel that opens from the menu bar.</span></span><div class="seg" id="setPopStyle" role="group" aria-label="Panel style"></div></div>
             </div>
           </section>
 
@@ -200,10 +204,6 @@
               <div class="set-row browser-only"><span class="set-txt"><span>Saved in this browser</span><span class="set-sub">Export them as Markdown to keep a copy.</span></span></div>
               <div class="set-row"><span class="set-txt"><span>Markdown files</span><span class="set-sub">Each imported file becomes a page.</span></span><span class="set-btns"><button type="button" class="secondary small" id="pgImport">Import…</button><button type="button" class="secondary small" id="pgExport">Export all…</button></span></div>
             </div>
-            <div class="set-group native-only">
-              <div class="set-row"><span class="set-txt"><span id="updTitle">Dynadoro</span><span class="set-sub" id="updSub"></span></span><button type="button" class="secondary small" id="updBtn">Check now</button></div>
-              <label class="set-row"><span class="set-txt"><span>Look for updates</span><span class="set-sub">Once a day. Installing is always up to you.</span></span><input type="checkbox" class="switch" id="sAutoUpd"></label>
-            </div>
           </section>
 
           <section class="set-sec" id="set-sync" aria-labelledby="set-sync-h">
@@ -213,6 +213,15 @@
               <label class="set-row"><span class="set-txt"><span>Server</span><span class="set-sub">Ours, or one you run yourself. Used for sync and new live links.</span></span><input type="url" id="syncServer" spellcheck="false" autocomplete="off"></label>
             </div>
           </section>
+
+          <section class="set-sec native-only" id="set-upd" aria-labelledby="set-upd-h">
+            <div class="set-sec-head"><h3 id="set-upd-h">Updates</h3><p>Which version this is, and when to look for a new one.</p></div>
+            <div class="set-group">
+              <div class="set-row"><span class="set-txt"><span id="updTitle">Dynadoro</span><span class="set-sub" id="updSub"></span></span><button type="button" class="secondary small" id="updBtn">Check now</button></div>
+              <label class="set-row"><span class="set-txt"><span>Look for updates</span><span class="set-sub">Once a day. Installing is always up to you.</span></span><input type="checkbox" class="switch" id="sAutoUpd"></label>
+            </div>
+          </section>
+          <p class="set-none" id="setNone" aria-live="polite" hidden></p>
         </section>
       </main>
     </div>

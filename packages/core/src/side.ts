@@ -20,7 +20,7 @@ const within = (dir: string, name: string) => (dir ? `${dir}/${name}` : name);
 const parentsOf = (dir: string) => dir.split("/").filter(Boolean).map((_, i, a) => a.slice(0, i + 1).join("/"));
 const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? "" : "s"}`;
 
-interface Snap { ids: string[]; docs: Doc[]; dirs: Map<string, string>; folders: string[]; current: string; run: AppState["run"] }
+interface Snap { ids: string[]; docs: Doc[]; dirs: Map<string, string>; folders: string[]; current: string; run: AppState["run"]; lists: AppState["settings"]["planFor"] }
 type After = string | null | undefined; // the row it lands under; null: first; left out: last
 
 export function makeSide(c: Base & Parse & Rollup & Plan & Pages & Clock & { docById(id: string): Doc | undefined }) {
@@ -43,7 +43,24 @@ export function makeSide(c: Base & Parse & Rollup & Plan & Pages & Clock & { doc
   function revealDir(dir: string) { const ps = parentsOf(dir).filter(isShut); if (ps.length) setShut(ps, false); return ps.length > 0; }
 
   // ─── Kept with the settings, so your other devices agree ───
-  const pins = (): string[] => (Array.isArray(c.S.settings.pins) ? (c.S.settings.pins as string[]).filter(docById) : c.S.docs.filter((d) => d.kind === "plan").slice(0, 9).map((d) => d.id));
+  const kept = (plans: boolean): string[] => (Array.isArray(c.S.settings.pins) ? (c.S.settings.pins as string[]).filter((id) => { const d = docById(id); return !!d && (d.kind === "plan") === plans; }) : []);
+  /** The projects you pinned. A plan has a place of its own, but one pinned before stays in the settings. */
+  const pins = () => kept(false);
+  const setPins = (ids: string[]) => { c.S.settings.pins = [...new Set([...kept(true), ...ids])]; };
+
+  // ─── Plans: the lists from Settings at the top, in their order. One that's finished with (nothing open, untouched for a
+  // week) or on no list is among the others. The first list and Someday never are. The same as planShelf in web/app.js. ───
+  const isSomeday = (d: Doc) => c.docName(d).trim().toLowerCase() === "someday";
+  const rests = (d: Doc) => !isSomeday(d) && c.now() - (d.updated || d.created || c.now()) >= 7 * 864e5 && !c.parseLines(d.text, "plan").some((l) => l.type === "task" && !l.done) && !(c.run && c.isActive(c.run) && c.run.docId === d.id);
+  function plans(): { top: Doc[]; rest: Doc[] } {
+    const top = new Set<Doc>(); c.planLists().forEach((x, i) => { const d = c.listDoc(x); if (d && (!i || !rests(d))) top.add(d); });
+    return { top: [...top], rest: c.S.docs.filter((d) => d.kind === "plan" && !top.has(d)) };
+  }
+  function keepPlan(id: string, on: boolean): boolean {
+    const d = docById(id); if (d?.kind !== "plan") return false;
+    const rest = c.planLists().filter((x) => c.listDoc(x) !== d).map((x) => ({ ...x })); if (on) d.updated = c.now();
+    c.S.settings.planFor = on ? [...rest, { name: c.docName(d), id }] : rest; return true;
+  }
   const asides = (): string[] => (Array.isArray(c.S.settings.aside) ? (c.S.settings.aside as string[]).filter((p) => typeof p === "string" && folderAt(p)) : []);
   const isAside = (dir: string, inside = "") => asides().some((p) => under(dir, p) && (!inside || !under(inside, p)));
   function setAside(path: string, on: boolean) { const a = asides().filter((p) => p !== path); c.S.settings.aside = on ? [...a, path] : a; }
@@ -79,7 +96,7 @@ export function makeSide(c: Base & Parse & Rollup & Plan & Pages & Clock & { doc
     if (c.S.run && !docById(c.S.run.docId)) c.S.run = null;
     tidyPlaces();
   }
-  const snap = (): Snap => ({ ids: c.S.docs.map((d) => d.id), docs: c.S.docs.slice(), dirs: new Map(c.S.docs.map((d) => [d.id, d.dir || ""])), folders: folders().slice(), current: c.S.current, run: c.S.run });
+  const snap = (): Snap => ({ ids: c.S.docs.map((d) => d.id), docs: c.S.docs.slice(), dirs: new Map(c.S.docs.map((d) => [d.id, d.dir || ""])), folders: folders().slice(), current: c.S.current, run: c.S.run, lists: c.planLists() });
   /** `fn` returns the folder moves it made, or false when nothing happened. */
   function op(fn: () => [string, string][] | false | void): boolean {
     const before = snap(), moved = fn(); if (moved === false) return false;
@@ -142,6 +159,8 @@ export function makeSide(c: Base & Parse & Rollup & Plan & Pages & Clock & { doc
     const gone = new Set(c.S.docs.filter((d) => ns.some((n) => (n.doc ? n.doc.id === d.id : under(d.dir || "", n.path!)))).map((d) => d.id));
     op(() => {
       if (c.S.run && gone.has(c.S.run.docId)) c.S.run = null;
+      // A plan you made leaves the lists with its page. Today and Someday stay, and come back when they're next used.
+      const lists = c.planLists(), left = lists.filter((x, i) => { const d = c.listDoc(x); return !i || !d || !gone.has(d.id) || isSomeday(d); }); if (left.length < lists.length) c.S.settings.planFor = left.map((x) => ({ ...x }));
       c.S.docs = c.S.docs.filter((d) => !gone.has(d.id)); if (c.S.folders) c.S.folders = folders().filter((p) => !ns.some((n) => n.path && under(p, n.path)));
       if (gone.has(c.S.current) && next && docById(next)) c.S.current = next;
       settleDocs();
@@ -163,6 +182,6 @@ export function makeSide(c: Base & Parse & Rollup & Plan & Pages & Clock & { doc
       return { mins: 0, left, projects: n.path ? ds.length : 0, done: !!t.size && !left, frac: t.size ? t.done / t.size : 0, live: isLive, aside };
     };
   }
-  return { node, childrenOf, isShut, setShut, revealDir, pins, asides, isAside, setAside, addFolder, makeDirs, place, renameFolder, removeItems: remove, sideUndo: undo, facts, folderAt };
+  return { node, childrenOf, isShut, setShut, revealDir, pins, setPins, plans, rests, keepPlan, asides, isAside, setAside, addFolder, makeDirs, place, renameFolder, removeItems: remove, sideUndo: undo, facts, folderAt };
 }
 export type Side = ReturnType<typeof makeSide>;

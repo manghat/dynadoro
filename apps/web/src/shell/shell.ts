@@ -25,6 +25,8 @@ interface Around {
   side: SideMenuAt | null;
   /** Waiting to put pages in a folder until you've said your other Macs are up to date. */
   folders: (() => void) | null;
+  /** Asking what a new plan is for. */
+  newPlan: boolean;
   notes: Note[]; win: Win | null;
   /** The running line isn't on screen: the chip stands in for it. */
   runSeen: boolean;
@@ -162,7 +164,7 @@ export function createShell(platform: Platform, Ledger: ComponentType<LedgerProp
   /** It goes where the page you're on is, unless told. */
   function newPage(kind: Kind, name?: string, text?: string, replace?: boolean, at: { dir?: string; make?: string[] } = { dir: page()?.dir }) {
     const r = core.dispatch({ do: "newDoc", kind, name, text, ...at });
-    if (r.docId) { openPage(r.docId, { replace }); if (!name) requestAnimationFrame(() => document.querySelector<HTMLInputElement>("[data-page-name]")?.focus()); }
+    if (r.docId) { if (kind === "plan" && text == null) core.dispatch({ do: "keepPlan", docId: r.docId, on: true }); openPage(r.docId, { replace }); if (!name) requestAnimationFrame(() => document.querySelector<HTMLInputElement>("[data-page-name]")?.focus()); }
   }
   /** The page on screen isn't there any more. Said only when it went without you: deleted on another device, or in another tab. */
   const deleted = new Set<string>();
@@ -213,7 +215,7 @@ export function createShell(platform: Platform, Ledger: ComponentType<LedgerProp
   });
   const dates = createDates({
     core, dispatch: (cmd) => told(core.dispatch(cmd), cmd), say: (text, action) => say(text, action), openPage: (id, line) => openPage(id, line == null ? { at: null } : { line, glow: true }),
-    busy: () => { const u = ui.get(); return u.palette || u.keys || !!u.sheet || !!u.planFor || !!u.side || !!u.folders || !!u.menu; }, focusPage: () => ledger.current?.focus("end"), again: () => ledger.current?.again?.(),
+    busy: () => { const u = ui.get(); return u.palette || u.keys || !!u.sheet || !!u.planFor || !!u.side || !!u.folders || u.newPlan || !!u.menu; }, focusPage: () => ledger.current?.focus("end"), again: () => ledger.current?.again?.(),
   });
   const openAhead = () => { ui.set({ sheet: null, palette: false, find: null }); go("/ahead"); };
   const openSettings = (section?: SettingsSection) => { ui.set({ sheet: null, palette: false }); go("/settings/{-$section}", { params: { section } }); };
