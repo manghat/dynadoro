@@ -23,7 +23,7 @@ describe("keys", () => {
     const combos = new Map<string, string>();
     for (const code of ["Enter", "KeyP", "KeyD", "KeyT", "KeyJ", "KeyN", "KeyK", "KeyF", "KeyG", "KeyH", "KeyM", "BracketLeft", "BracketRight", "Equal", "Backslash", "Comma", "Slash"])
       for (const mods of ["m", "ma", "ms", "mas"]) { const id = keys.keyOf(press(code, mods), true); if (id) combos.set(`${code}${mods}`, id); }
-    expect(new Set(combos.values()).size).toBe(23);
+    expect(new Set(combos.values()).size).toBe(24);
   });
   it("writes them the way each computer does", () => { expect(keys.pretty("mod+alt+shift+KeyN", true)).toBe("⌥⇧⌘N"); expect(keys.pretty("mod+alt+Enter", false)).toBe("Ctrl+Alt+Enter"); });
   it("goes to a page by its number", () => { expect(keys.pageNumber(press("Digit3", "c"), true)).toBe(3); expect(keys.pageNumber(press("Digit3", "a"), false)).toBe(3); expect(keys.pageNumber(press("Digit3", "cs"), true)).toBe(null); });

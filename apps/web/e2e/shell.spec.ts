@@ -18,10 +18,14 @@ async function open(page: Page, at = "./?test") {
 /** Once everything is on disk. */
 const reload = async (page: Page, how?: Parameters<Page["reload"]>[0]) => { await page.evaluate(() => (window as unknown as Tested).DynadoroTest.flush()); await page.reload(how); };
 const text = (page: Page, name: string) => page.evaluate((n) => (window as unknown as Tested).DynadoroTest.core.state.docs.find((d) => d.name === n)!.text, name);
+/** A page in the list of them: the sidebar on a wide window, a sheet on anything smaller. */
+async function pick(page: Page, name: RegExp) {
+  if ((page.viewportSize()?.width ?? 0) >= 1080) return page.getByRole("treeitem", { name }).click();
+  await page.getByRole("button", { name: isPhone(page) ? "Pages" : "Show the sidebar", exact: true }).click(); await page.getByRole("dialog", { name: "Pages" }).getByRole("button", { name }).first().click();
+}
 /** To the project, the way each size gets there. */
 async function toLaunch(page: Page) {
-  if (isPhone(page)) await page.getByRole("button", { name: "Pages", exact: true }).click();
-  await page.getByRole("button", { name: /^Launch/ }).first().click();
+  await pick(page, /^Launch/);
   await expect(title(page)).toHaveValue("Launch");
 }
 /** The page's own Start (each line has one too), and the run in the thumb bar. */
@@ -489,7 +493,7 @@ test("with the focus out of the page, letters don't go into it", async ({ page }
 });
 
 test("Back and Forward past a page you deleted, and Undo after that", async ({ page }) => {
-  const today = async () => { if (isPhone(page)) await page.getByRole("button", { name: "Pages", exact: true }).click(); await page.getByRole("button", { name: /^Today/ }).first().click(); await expect(title(page)).toHaveValue("Today"); };
+  const today = async () => { await pick(page, /^Today/); await expect(title(page)).toHaveValue("Today"); };
   const settled = async () => { await expect(title(page)).toHaveValue("Today"); await page.waitForTimeout(200); await expect(title(page)).toHaveValue("Today"); };
   await toLaunch(page); await today(); await toLaunch(page); await today(); await page.goBack(); await expect(title(page)).toHaveValue("Launch"); // Today, Launch, Today, [Launch], Today
   await page.goBack(); await settled(); await page.goBack(); await expect(title(page)).toHaveValue("Launch");
