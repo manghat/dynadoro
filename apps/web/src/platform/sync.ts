@@ -9,7 +9,7 @@ import type { Tabs } from "@/state/tabs";
 import { tried } from "@/state/tried";
 
 type Json = Record<string, unknown>;
-/** These belong to one machine or one window, so they don't follow you (web/app.js LOCAL_SETTINGS). */
+/** These belong to one machine or one window, so they don't follow you (web/app.js LOCAL_SETTINGS). `pal` is a setting that's gone; saved states may still hold it. */
 const LOCAL = new Set(["pal", "popStyle", "barStyle", "barTitle", "autoUpdate", "sideHidden", "zoom"]);
 const LOOK_MS = 500, ASK_MS = 60_000, FOCUS_MS = 5000, TIMEOUT = 25_000;
 /** How long to leave between checks: the shipped app's rules (docs/SYNC.md "How often it checks"). Edits, focus and

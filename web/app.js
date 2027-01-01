@@ -42,8 +42,6 @@ Marketing and planning - 3
     theme: 'dark', edSpacing: 'regular', edTrack: 0,
     // The menu bar panel: 'glass' lets the desktop through (macOS vibrancy), 'solid' is opaque like the window.
     popStyle: 'glass',
-    // The face that shows on your screen while a block runs (Mac app; mac/Companion.swift).
-    pal: true,
     // The shell: the sidebar folded into its rail (⌘\), and focus mode (⇧⌘F) dimming all but the running step.
     sideHidden: false, focusMode: false,
     // Hide done (⇧⌘H): done lines leave the page, as Dynalist hides checked items. View state, every page.
@@ -3255,7 +3253,7 @@ Marketing and planning - 3
       remaining: remainingMs(), total: active ? segTotal() : 0,
       quiet: syncQuiet(), // another of your devices is the one you're using: it rings, this one doesn't
       timeline: timeline(),
-      settings: { sound: st.sound, ambience: syncQuiet() ? 'off' : st.ambience, volume: st.volume, warn: st.warn, barStyle: st.barStyle, barTitle: st.barTitle, autoUpdate: st.autoUpdate, popStyle: st.popStyle || 'glass', pal: st.pal !== false },
+      settings: { sound: st.sound, ambience: syncQuiet() ? 'off' : st.ambience, volume: st.volume, warn: st.warn, barStyle: st.barStyle, barTitle: st.barTitle, autoUpdate: st.autoUpdate, popStyle: st.popStyle || 'glass' },
     });
   }
 
@@ -3326,7 +3324,6 @@ Marketing and planning - 3
       if (c === 'exportPage') return exportPage(curDoc());
       if (c === 'exportAll') return exportAll();
       if (c === 'copyLink') return copyLink(curDoc());
-      if (c === 'palOn' || c === 'palOff') { setSetting('pal', c === 'palOn'); const b = $('#sPal'); if (b) b.checked = S.settings.pal; return; }
       if (c === 'reveal') return revealPage();
       // Edit → Find (the page usually handles the keys itself first).
       if (c === 'find' && settingsOn) { $('#setQ').focus(); $('#setQ').select(); return; }
@@ -7282,7 +7279,6 @@ Marketing and planning - 3
     $('#sWarn').checked = S.settings.warn;
     $('#sVol').value = S.settings.volume;
     $('#sBarTitle').checked = S.settings.barTitle;
-    $('#sPal').checked = S.settings.pal !== false;
     $('#sAutoUpd').checked = S.settings.autoUpdate;
     if (!settingsOn) { settingsOn = true; closeViewMenu(); renderAll(); $('#doc').scrollTop = 0; scrollTo(0, 0); }
     renderPickers(); renderUpdate(); renderPages(); renderListSettings(); renderTagSettings(); renderSync(); findSetting(''); markSetNav();
@@ -7351,7 +7347,6 @@ Marketing and planning - 3
   $('#sVol').addEventListener('input', (e) => setSetting('volume', +e.target.value));
   $('#sVol').addEventListener('change', () => previewSound(S.settings.sound));
   $('#sBarTitle').addEventListener('change', (e) => setSetting('barTitle', e.target.checked));
-  $('#sPal').addEventListener('change', (e) => setSetting('pal', e.target.checked));
   $('#pBarTitle').addEventListener('change', (e) => setSetting('barTitle', e.target.checked));
   $('#sAutoUpd').addEventListener('change', (e) => setSetting('autoUpdate', e.target.checked));
   $('#sWght').addEventListener('input', (e) => setSetting('edWeight', +e.target.value));
@@ -7831,7 +7826,7 @@ Marketing and planning - 3
   // Off until you make or open a live link, or sign in: until then nothing here touches the network. Its own state
   // (session, keys, what was last agreed) is kept apart from S, which the other view can replace wholesale.
   const SYNC_STORE = 'dynadoro.sync', HOSTED = 'https://www.dynadoro.app'; // www: the bare domain redirects, which API requests can't follow
-  // These belong to one machine or one window, so they don't follow you.
+  // These belong to one machine or one window, so they don't follow you. (`pal` is a setting that's gone; saved states may still hold it.)
   const LOCAL_SETTINGS = new Set(['pal', 'popStyle', 'barStyle', 'barTitle', 'autoUpdate', 'sideHidden', 'zoom']);
   const clone = (v) => (v === undefined ? v : JSON.parse(JSON.stringify(v)));
   const sameVal = (a, b) => DynaMerge.stable(a) === DynaMerge.stable(b);

@@ -3,14 +3,14 @@ import type { AppState, Doc, Kind, PlanItem, PlanList, Run, Settings } from "./t
 import { tidyFolders } from "./folders";
 import { KEY_SEP } from "./text";
 
-// The Mac app keeps a few settings a browser has no use for (barStyle, pal …). They sync, so they're here too.
+// The Mac app keeps a few settings a browser has no use for (barStyle, popStyle …). They sync, so they're here too.
 export const DEFAULT_SETTINGS: Settings = {
   pomo: 25, short: 5, long: 15, longEvery: 4, autoBreak: true,
   sound: "bowl", ambience: "off", volume: 70, warn: true,
   barStyle: "clock", barTitle: false, guide: false, autoUpdate: true,
   font: "mono", edWeight: 400, alloRound: 50, zoom: 1, caret: "block",
   theme: "dark", edSpacing: "regular", edTrack: 0,
-  popStyle: "glass", pal: true,
+  popStyle: "glass",
   sideHidden: false, focusMode: false, hideDone: false, focusStart: "last", startNext: "ask",
   planFor: [{ name: "Today" }, { name: "Someday" }], dayRoom: 5, daysOff: [0, 6], roomOn: {}, aheadView: "runway",
   tags: [

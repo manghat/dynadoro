@@ -117,9 +117,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
     var ambStopWork: DispatchWorkItem?
     var ambPreviewUntil = Date.distantPast
 
-    // The face that keeps you company during a block (mac/Companion.swift).
-    let companion = Companion()
-    var companionMenuItem: NSMenuItem?
     var pendingShare: [String] = [], pageReady = false // links opened before the page could take them
 
     // The page's --bg in each theme (web/styles.css), so the window never shows a different colour behind the page.
@@ -157,7 +154,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
         buildStatusItem()
         registerHotKey()
         installSwipe()
-        startCompanion()
 
         let center = UNUserNotificationCenter.current()
         center.delegate = self
@@ -352,14 +348,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
         sidebarMenuItem = side
         let hideDone = mi("Hide Done", #selector(menuHideDone), "h", [.command, .shift])
         hideDoneMenuItem = hideDone
-        let pal = mi("Face on Screen", #selector(menuCompanion))
-        companionMenuItem = pal
         sub("View", [
             side,
             mi("Map", #selector(menuMap), "\\", [.command, .shift]),
             mi("Ahead", #selector(menuAhead), "a", [.command, .shift]),
             hideDone,
-            pal,
             .separator(),
             mi("Zoom In", #selector(menuZoomIn), "="),
             mi("Zoom Out", #selector(menuZoomOut), "-"),
@@ -716,7 +709,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
             autoCheck = s["autoUpdate"] as? Bool ?? true
             let ps = s["popStyle"] as? String ?? "glass"
             if ps != popStyle { popStyle = ps; applyPopStyle() }
-            companion.enabled = s["pal"] as? Bool ?? true
         }
         let raw = body["timeline"] as? [[String: Any]] ?? []
         timeline = raw.compactMap { d in
@@ -732,33 +724,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
         updateActivity()
         updateAmbience()
         refreshStatus()
-        updateCompanion()
     }
 
-    // MARK: The face, and pages sent as links
-
-    func startCompanion() {
-        companion.home = { [weak self] in
-            guard let b = self?.statusItem?.button, let w = b.window else { return nil }
-            return w.convertToScreen(b.convert(b.bounds, to: nil))
-        }
-        companion.turnOff = { [weak self] in self?.send("palOff") }
-        companion.changed = { [weak self] in self?.companionMenuItem?.state = self?.companion.wanted == true ? .on : .off }
-        companion.changed()
-    }
-    @objc func menuCompanion() {
-        if companion.wanted { send("palOff") } else { companion.callBack(); send("palOn") }
-    }
-    // What the face needs to know: the same block the menu bar is counting.
-    func updateCompanion() {
-        let now = Date()
-        if phase == "running", let cur = timeline.first(where: { $0.endAt > now }) {
-            let rem = cur.endAt.timeIntervalSince(now)
-            companion.update(phase: phase, isBreak: cur.isBreak, left: rem / max(1, cur.endAt.timeIntervalSince(cur.startAt)))
-        } else {
-            companion.update(phase: phase, isBreak: isBreak, left: pausedRemaining / pausedTotal)
-        }
-    }
+    // MARK: Pages sent as links
 
     @objc func menuCopyLink() { showWindow(); send("copyLink") }
     // dynadoro://open?p=… : the browser version hands a page over ("Open in the Mac app"). The page itself checks it.
@@ -804,7 +772,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
         }
         updateAmbience()
         refreshStatus()
-        updateCompanion()
     }
 
     // MARK: Presence
@@ -822,7 +789,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
 
     // MARK: Sound
 
-    func playCue(_ cue: String) { companion.cue(cue); if pack != "off" { play("\(pack)-\(cue)", volume: volume) } }
+    func playCue(_ cue: String) { if pack != "off" { play("\(pack)-\(cue)", volume: volume) } }
 
     func play(_ name: String, volume v: Float) {
         let url = webDir.appendingPathComponent("sounds/\(name).m4a")

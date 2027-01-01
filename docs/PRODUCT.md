@@ -349,11 +349,7 @@ The owner: "let's make it fully markdown compatible": code blocks with copy, das
 ## Delight (built, Dec 2026)
 The owner picked four of five prototypes (`prototypes/delight/`; the receipt wasn't chosen). **The look isn't settled**: the owner is exploring style separately, so each drawing sits apart from its behaviour and can be redone alone.
 
-### The face
-- While a run is on, a small character drops out of the menu bar and settles in one spot at the foot of the screen. **It never moves on its own** (owner: hopping between windows got in the way of work). It rests in breaks, works harder as a block goes on, and cheers when you finish.
-- A click sends it back until the run ends; drag it anywhere and it remembers; right-click for "Don't Come Out Again". Settings → Menu bar → "A face on your screen" and View → Face on Screen turn it off for good. On by default.
-- It never appears over a full-screen app. Paused or waiting for you, it goes in after five minutes. With Reduce Motion on it appears in place.
-- It asks for no permission.
+**The face is gone** (owner, Jan 2027: a bit annoying). A small character used to sit on the screen during a run. Don't bring it back unasked.
 
 ### Grab a number
 - Press on a line's number and drag up or down to turn it: fives for minutes (ones below five, or with ⇧), half hours, whole pomodoros. Later times roll as they change. It types into the text; one ⌘Z undoes the drag and Esc cancels it. A sideways drag still selects, a click still places the caret.
