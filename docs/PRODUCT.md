@@ -185,18 +185,34 @@ The owner asked for "a web version of the app … where data is stored in local 
 ## Updates (built, Nov 2026)
 Installed copies check GitHub releases once a day and offer a one-click update that keeps pages and any running timer. Installing is always the user's choice: no silent updates. The check can be turned off, and it is the app's only network request unless you use sync or a live link. No Sparkle and no update server: the GitHub release that `release.sh` already makes is the feed. Copies on 2.0 have no updater, so they need one manual reinstall (the install line or `brew upgrade`).
 
+## Plans at the top (decided 2 Jan 2027)
+The owner: plans shouldn't be among the pages. They "should all remain pinned at the top at all times and any pinned page should all show up below it", only current ones stay, and "ideally we discourage the user to make so many plans".
+- **Plans are their own group**, above the pins. The Pages tree and the map hold only folders and projects. On disk nothing moved: a plan in a folder stays in it, and the folder says so.
+- **What's at the top is the list in Settings, Plans** (`settings.planFor`), the same one ⇧⌘T offers. A plan you make joins it. Today (the first) and Someday are always there; Someday has a faint row until it has a page.
+- **Finished plans put themselves away.** Nothing open and untouched for a week, and a plan goes under a folded "Other plans" row, and out of ⇧⌘T and Ahead. So does a plan that's on no list. Work still open never goes away by itself. Put away and Keep at the top, in its menu, do it by hand. The page is never changed or deleted.
+- **New plan asks what it's for** (⌘N). A name that is a day ("next week", "fri", "8 jan") is offered Ahead instead, because a date on a line does the same without a page. Making the plan anyway is one click: it discourages, it never refuses.
+- **Ahead shows the plans that aren't a day** in a row above every view. Drop a step on one and it goes there and gives up its day; ⌘Z brings both back. A step on one of them no longer asks for a day under "Needs a day".
+- **No Tomorrow list.** Dates do that (owner, again).
+- **Pins are for projects.** A plan pinned before this keeps its entry in the settings, unused, so nothing is lost on a device that hasn't updated.
+
+## Right-click, folding, and search in Settings (2 Jan 2027)
+- **Right-click a bullet** for what you can do with its line: start, check off, plan for, pick a date, open, fold, subline, copy, duplicate, share, delete. Each shows its key and does what the key does. On the words, the Mac's own menu stays (spelling, look up).
+- **⌥⌘. folds the line**, beside ⌘. (open it) and ⇧⌘. (up). On a line with nothing under it, it folds the one it's in and the caret goes up to that.
+- **Show in Finder** is in the sidebar's right-click menu for pages and folders. The owner looked for it and couldn't find it in the File menu.
+- **Settings has a search**, like the shortcuts list: it finds rows by their words and by other words people use (`data-find`). ⌘F goes to it. The plan lists moved from Writing to Plans (was Days), and Updates is a section of its own.
+
 ## Folders and the map (decided 1 Jan 2027)
 For a power user who manages many lists and plans across all of them. Three prototypes were shown; the owner chose C, the Map.
 - **Folders are real folders** in the pages folder, visible in Finder (`docs/ARCHITECTURE.md`, "Folders").
 - **Only folders hold pages.** Pages inside pages are left out.
 - **The sidebar** (built, Jan 2027): a tree of folders and pages, one line each. At every level folders come first, then pages: that's an order real folders can keep.
   - A folder's number is the pomodoros left in its projects. Plans don't count: they schedule the same work. A folded folder shows a dot when the open page is in it, and the countdown when the running one is.
-  - **Pinned pages** sit on top. The slim rail shows those (and the open and the running page), and ⌘1–9 go to them. Until you pin or unpin something yourself, your plans are the pinned pages.
+  - **Plans, then pinned projects, sit on top** ("Plans at the top", below). The slim rail shows those (and the open and the running page), and ⌘1–9 go to them, plans first.
   - **Drag** a page or folder between rows (left or right chooses how deep), onto a folder, or onto the pins. Several at once with ⇧ or ⌘ click. The line shows where it will really land.
   - **⌘J jumps** by any words of a name or its folders. "Clients / Northwind / Mailer" with ⇧↵ makes the page and the folders it needs.
   - **Undo** (the note, or ⌘Z in the sidebar) for every move, rename and delete, and only that: what came after it stays. A deleted folder or page is a click away from coming back, so it isn't asked about first.
   - Every key is in the shortcuts list (⌘/), "In the sidebar". A bare letter there is still the page's (F, E): only ⌘J goes to the jump box. Folded folders and the width belong to each Mac and don't sync; pins do.
-- **The map** (built, Jan 2027): the same tree pulled wide, with each project's next step, when it's planned, when it was last touched and the pomodoros left, beside the lists from Settings, Writing (Today, Tomorrow, Someday). ⇧⌘\, View → Map, the arrows by "Pages", or drag the sidebar's edge far right.
+- **The map** (built, Jan 2027): the same tree pulled wide, with each project's next step, when it's planned, when it was last touched and the pomodoros left, beside the lists from Settings, Plans (Today, Tomorrow, Someday). ⇧⌘\, View → Map, the arrows by "Pages", or drag the sidebar's edge far right.
   - **It's a look, not a place**: going anywhere (a page, a line, a search, Settings), Esc or Done brings the page back. It isn't remembered, and Back doesn't stop at it.
   - **Drop a project on a list** to plan its next step that isn't planned yet; drop a step, or a line from another list, to plan or move that one. 1, 2 and 3 do it for the selected projects. It's the same linked line ⇧⌘T writes, and each can be undone as long as the list hasn't changed since.
   - **A click anywhere on a project shows its steps**, like a folder, and an arrow says so (the owner: only the small "+8" opened it, and that was easily missed). "Show all steps" opens every one. The page itself is Open on the row, ↵ or a double-click. What you opened stays open until you quit.
@@ -357,7 +373,7 @@ For someone with many lists who wants to know what fits. Prototypes: `prototypes
 - **Do on and done by are two things**, and a line can have both. A parent's day is its steps' until they have their own; the nearest deadline above a step is its deadline. A whole project can be due: `due: 2027-02-01` in its front matter.
 - **A time is a label.** The plan doesn't schedule around it yet.
 - **A repeating line stays one line.** Checking it keeps the ✓ and moves its date on; the ✓ goes when that day comes.
-- **A day holds 5p, weekends off**, both in Settings, Days. Any one day can hold more or less with + and − in Ahead.
+- **A day holds 5p, weekends off**, both in Settings, Plans. Any one day can hold more or less with + and − in Ahead.
 - **Dates replaced the Tomorrow list** (owner). The entry in Settings goes once if its page is blank or missing, judged by the files on the Mac, and stays if something is written on it. The page is never touched. Someone new who makes a Tomorrow list keeps it. Lists people already had stay as they are.
 - **Came due**, under Today: work whose day has come, offered and written in only when taken. A line on Today dated later stays out of the run.
 - **Start a fresh day** clears what's checked off a Today left from another day, with Undo.
