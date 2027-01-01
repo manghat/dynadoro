@@ -231,9 +231,9 @@ A project is what there is to do; a plan is when. Design in `docs/MODES.md`, sec
 - **The plan's number is how much you'll do in this block; the project's is how big the step is.** Scheduling never changes the estimate.
 - **`[[` in a plan offers the open steps** with what's left of each, and picking one writes that size in.
 - **A link to a whole project or a branch only links** (owner's pick, Dec 2026). Its pomodoros count nowhere; link a step to have them counted. Don't guess a step for it.
-- **Plan for…** (⇧⌘T, or the calendar button on the row) on a project step writes a linked line, with what's left as its size, at the end of a list: Today, Tomorrow or Someday, made on first use and editable in Settings → Writing. A step is on one list: sending it again moves its line. On a plan line the same key moves the line, notes and all.
+- **Plan for…** (⇧⌘T, or the calendar button on the row) on a project step writes a linked line, with what's left as its size, at the end of a list: Today or Someday (any other day is a date, see "Dates"), made on first use and editable in Settings → Writing. A step is on one list: sending it again moves its line. On a plan line the same key moves the line, notes and all.
 - **A planned step says where:** `today 9:00`, `tomorrow`, `someday`. Click it to go to the line.
-- **Nothing rolls over on its own.** Tomorrow doesn't become Today overnight; you move lines with ⇧⌘T. This avoids rewriting pages unasked. Revisit if the owner finds Tomorrow going stale.
+- **Nothing rolls over on its own.** What a day brings is offered under Today and written in only when you take it ("Dates"). This avoids rewriting pages unasked.
 - **Open:** Someday is an ordinary plan; `docs/MODES.md` also floats showing the `#someday` tag instead.
 
 ## Tags and links (built, Dec 2026)
@@ -342,6 +342,19 @@ The owner picked four of five prototypes (`prototypes/delight/`; the receipt was
 ### Lines that come alive
 - Some words do something while their line runs: coffee steams, a garden grows with the block. **It's an Easter egg** (owner): people find it themselves, so nothing in the app, the site or the release notes mentions it.
 - It moves for a few seconds at the start, near the end, or when you point at the line, then rests. A line with no known word does nothing.
+
+## Dates (decided and built, Jan 2027)
+For someone with many lists who wants to know what fits. Prototypes: `prototypes/dates/` (the owner approved the picker, Lay it out and all three views).
+- **`!` opens the picker where you type it**: `!wed`, `!8 jan`, `!by 15 jan`, `!every mon`, `!14:00`. It goes as soon as the words can't be a date, so a `!` in a sentence stays one. In the text it's written out at the line's end, after the size: `Copy - 3 !2027-01-15 !by 2027-01-20`. It isn't part of the line's name or key. On the page it's a chip: click to change, press and drag to move it by days. The caret never goes inside.
+- **Do on and done by are two things**, and a line can have both. A parent's day is its steps' until they have their own; the nearest deadline above a step is its deadline. A whole project can be due: `due: 2027-02-01` in its front matter.
+- **A time is a label.** The plan doesn't schedule around it yet.
+- **A repeating line stays one line.** Checking it keeps the ✓ and moves its date on; the ✓ goes when that day comes.
+- **A day holds 5p, weekends off**, both in Settings, Days. Any one day can hold more or less with + and − in Ahead.
+- **Dates replaced the Tomorrow list** (owner). The entry in Settings goes once if its page is blank or missing, judged by the files on the Mac, and stays if something is written on it. The page is never touched. Someone new who makes a Tomorrow list keeps it. Lists people already had stay as they are.
+- **Came due**, under Today: work whose day has come, offered and written in only when taken. A line on Today dated later stays out of the run.
+- **Start a fresh day** clears what's checked off a Today left from another day, with Undo.
+- **Lay it out** gives a project's undated steps days, as a proposal: Soonest, Steady or Latest. Nothing is written until Keep, and one Undo takes it back. It never moves a day you chose.
+- **Ahead** (⇧⌘A, above the pins): Days, Week and Runway. Runway is the default, and any of them can be. Runway scrolls sideways; a name opens its list; a deadline's flag drags. Folders set aside are left out.
 
 ## Known gaps
 - Outlining was tested in Chromium (headless) and the installed app was launched, but the new keys (Tab, Enter, ⌥⇧↑↓, ⌘., ⌘⇧↵) have not been exercised inside the native WKWebView yet.

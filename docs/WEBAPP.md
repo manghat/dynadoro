@@ -68,5 +68,8 @@ Same address, same origin. First run imports `tempo.v2` (pages, settings, a runn
 ## Things to try
 Someone new gets a short list: above Settings at a desk, a card under the page on a phone, where it teaches the swipes. `state/tried.ts` keeps it in localStorage `dynadoro.try`, in this browser only. It's made by the write that makes the first page, so anyone with pages saved (or moved in from the old app) never has it, and joining an account that has pages removes it. Words: `shell/try-list.tsx`, the same as the Mac app's (docs/ARCHITECTURE.md "Things to try"). A tablet has only the rail, so no list.
 
+## Dates
+As on the Mac (docs/PRODUCT.md "Dates"), from the same files (`web/dates/`). `shell/dates.ts` is the small part that's always here; the picker, Lay it out and Ahead come after the page. `editor/dates.ts` has the chips, the caret's rules and `!`. Another tab's or device's change redraws them through the core's `subscribe`. On a phone the key row has a `!`. Tests: `e2e/dates.spec.ts` (`SHOTS=dir` also takes pictures).
+
 ## Not in this version
 Payments (hosting is what's sold, docs/SYNC.md; pricing is the owner's), Sign in with Apple, faces, menu bar styles, the pages folder.
