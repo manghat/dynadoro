@@ -1,6 +1,6 @@
 // How a line of the page is drawn: its colours, its indentation, and Markdown marks that hide until the caret is in them.
 // Every character stays in the document; nothing here changes the text.
-import type { Kind, Line, Token } from "@dynadoro/core";
+import { itemOf, type Kind, type Line, type Token } from "@dynadoro/core";
 import type { Range as RangeOf } from "@codemirror/state";
 import { Prec, StateEffect, StateField, Transaction } from "@codemirror/state";
 import { Decoration, EditorView, ViewPlugin, WidgetType, type DecorationSet, type ViewUpdate } from "@codemirror/view";
@@ -23,6 +23,7 @@ function lineMarks(at: number, raw: string, tokens: Token[], kind: Kind, line: L
     if (t.to <= t.from) continue;
     let cls = t.cls; const attributes: Record<string, string> = {};
     if (isMark(cls)) {
+      if (line?.type === "sub" && !raw.slice(0, t.from).trim()) { out.push(gone.range(at + t.from, at + t.to)); continue; } // a subline's is never drawn
       let host: Token | null = null;
       for (const p of tokens) if (p !== t && opens(p.cls) && p.from <= t.from && p.to >= t.to && (!host || p.to - p.from <= host.to - host.from)) host = p;
       if (!host || caret < host.from || caret > host.to) { out.push(gone.range(at + t.from, at + t.to)); continue; }
@@ -61,8 +62,11 @@ export function lineColours(ctrl: Controller) {
         if (row && row.parts.length) cls += ctrl.below(n, row) ? " ln-under" : ctrl.wide(row) ? " ln-ans ln-wide" : " ln-ans";
         if (line?.kids && !code && line.type !== "blank") cls += " ln-kids";
         if (code) cls += ` ln-code ln-code-${line.fence as string}`;
+        // A subline sits under its item's own words, not a level in.
+        const own = line?.type === "sub" ? itemOf(lines, n) : -1, x = own < 0 ? cols - h.pad : own === ctrl.root ? 0 : lines[own].ind - h.pad;
+        if (own >= 0) cls += " ln-sub";
         if (moving.lines && n >= moving.lines[0] && n <= moving.lines[1]) cls += ` ${moving.cls}`;
-        out.push(Decoration.line({ class: cls.trim() || undefined, attributes: { style: `--n:${Math.max(0, cols - h.pad)};--c:${cols}` } }).range(l.from));
+        out.push(Decoration.line({ class: cls.trim() || undefined, attributes: { style: `--n:${Math.max(0, x)};--c:${cols}` } }).range(l.from));
         if (ind) out.push(lead.range(l.from, l.from + ind.length));
         const tokens = ctrl.core.tokens(l.text, doc.kind, line), num = tokens.find((t) => /hl-num/.test(t.cls)), sep = tokens.find((t) => t.cls === "hl-sep");
         if (num && num.to > num.from) lens.push(whole.range(l.from + (sep && num.from - sep.to < 4 ? sep.from : num.from), l.from + num.to));

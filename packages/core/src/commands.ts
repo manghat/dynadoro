@@ -3,7 +3,7 @@ import type { Command, CommandResult, Doc } from "./types";
 import type { Base } from "./ctx";
 import type { Clock } from "./clock";
 import type { Links } from "./links";
-import type { Outline } from "./outline";
+import { itemOf, subEnd, type Outline } from "./outline";
 import type { Pages } from "./pages";
 import type { Parse } from "./parse";
 import type { Plan } from "./plan";
@@ -28,8 +28,8 @@ export function makeCommands(c: Base & Parse & Rollup & Outline & Clock & Plan &
   // A parent's "spare" opens one at the end of its branch instead (atEnd), indented like its children.
   function splitTask(d: Doc, line: number, atEnd?: boolean): CommandResult {
     const raws = d.text.split("\n"), L = parseLines(d.text, d.kind), l = L[line]; if (!l) return NO;
-    let at = line + 1, ind = l.ind + 2;
-    if (atEnd && l.end > line) { at = l.end + 1; const kid = L.slice(line + 1, l.end + 1).find((x) => x.ind >= 0); if (kid) ind = kid.ind; }
+    let at = subEnd(L, line) + 1, ind = l.ind + 2;
+    if (atEnd && l.end > line) { at = l.end + 1; const kid = L.slice(line + 1, l.end + 1).find((x) => x.ind >= 0 && x.type !== "sub"); if (kid) ind = kid.ind; }
     raws.splice(at, 0, " ".repeat(ind));
     unfold(d, l.key); onDocText(d, raws.join("\n"));
     return done({ docId: d.id, line: at });
@@ -149,7 +149,7 @@ export function makeCommands(c: Base & Parse & Rollup & Outline & Clock & Plan &
       case "planOneMore": return c.bumpEstimate(cmd.docId, cmd.key) ? done() : NO;
       case "check": {
         // Checking off a line that's asking "done?" is the answer to it.
-        const L = parseLines(d!.text, d!.kind), one = cmd.lines.length === 1 ? L[cmd.lines[0]!] : undefined;
+        const L = parseLines(d!.text, d!.kind), one = cmd.lines.length === 1 ? L[itemOf(L, cmd.lines[0]!)] : undefined;
         if (one && c.isDue(d!, one)) return did(c.answerLine(d!.id, one.key, "done"));
         const m = toggleChecks(d!.text, d!.kind, cmd.lines); if (!m) return NO; onDocText(d!, m.text); return done();
       }

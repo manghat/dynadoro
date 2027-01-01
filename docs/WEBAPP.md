@@ -41,7 +41,7 @@ As the shipped app: sidebar (folds to a rail), the page, answers right-aligned, 
 ## Phone
 A phone has no hover, no ⌘ and no menu bar, so three things are its own:
 - **The thumb bar**, at the bottom: pages (left), the run or Start (middle, widest), new (right). It is the phone's menu bar, not the dock the owner removed: it doesn't exist on desktop. Tapping the run opens the **run sheet**: the menu bar panel's card at phone size (time, name, until, pause, +5, done, finish, end, what's next).
-- **The key row**, above the keyboard while typing: outdent, indent, ✓, a number stepper for the line, `-`, `?`, `#`, move up and down, done. It replaces the thumb bar while the keyboard is up, and follows it exactly.
+- **The key row**, above the keyboard while typing: outdent, indent, ✓, a number stepper for the line, `-`, subline, `?`, `#`, move up and down, done. It replaces the thumb bar while the keyboard is up, and follows it exactly.
 - **Gestures on a line**: swipe right checks it off, swipe left shows Start, Plan for, Open. Long-press lifts it to drag. Drag on a number turns it like a dial. Each also has a button or key row equivalent.
 - **The bullet opens its line** by a tap, as on a desktop; the chevron that folds a parent sits on the right, before the answer (docs/PRODUCT.md "Opening a line on a phone").
 
@@ -54,7 +54,7 @@ A closed web app can't run a timer. In order: notifications while it's open; a s
 Typing a 52-character recovery key on a phone is where people would give up. "Add a device" on a signed-in device shows a QR code with the key; the new device signs in with Google and scans it in the app. The code opens nothing by itself: it also takes the Google sign-in. Shown only on request, hidden after a minute. On iPhone the installed app and Safari keep separate storage, so scan inside the app; typing or pasting the key always works.
 
 ## Coming from the old web app
-Same address, same origin. First run imports `tempo.v2` (pages, settings, a running timer) and `dynadoro.sync` (session, keys, last agreed version) together, checks what it wrote, and leaves the old keys as a backup. `#p=` page links, `#p=L…` live links and `#auth=` returns keep working. The new service worker lives at the old one's address, so returning visitors get the new app.
+Same address, same origin. First run imports `tempo.v2` (pages, settings, a running timer) and `dynadoro.sync` (session, keys, last agreed version) together, checks what it wrote, and leaves the old keys as a backup. `#p=` page links, `#p=L…` live links, `#p=V…` view-only links (shown at `#/view/…`, `shell/shared-view.tsx`) and `#auth=` returns keep working. The new service worker lives at the old one's address, so returning visitors get the new app.
 
 ## Not in this version
 Payments (hosting is what's sold, docs/SYNC.md; pricing is the owner's), Sign in with Apple, faces, menu bar styles, the pages folder.

@@ -4,7 +4,7 @@ import type { CommandResult, Doc, LineKey, PlanList } from "./types";
 import type { Base, LiveRun, PLine, Task } from "./ctx";
 import type { Clock } from "./clock";
 import type { Links } from "./links";
-import type { Outline } from "./outline";
+import { itemOf, type Outline } from "./outline";
 import type { Parse } from "./parse";
 import type { Rollup } from "./rollup";
 import { UNIT, dedent, isQuestion } from "./text";
@@ -77,6 +77,11 @@ export function makePages(c: Base & Parse & Rollup & Outline & Clock & Links) {
   // Keep logged pomodoros, folds, zoom and the running timer attached to lines when they're renamed or re-parented.
   // Lines are matched by position around the edit; a key that still exists elsewhere is never moved.
   // A structural edit that knows where every line went (a move) passes `known` pairs of [old line, new line].
+  function zoomAfter(doc: Doc, text: string): string | null {
+    if (!doc.zoom || text === doc.text) return doc.zoom || null;
+    const A = parseLines(doc.text, doc.kind), B = parseLines(text, doc.kind), to = rekeyed(A, B, lineUp(doc.text, text)).find(([o]) => o.key === doc.zoom);
+    return to ? to[1].key : keysOf(B).has(doc.zoom) ? doc.zoom : null;
+  }
   function carryKeys(doc: Doc, oldText: string, newText: string, known?: Pair[]) {
     if (oldText === newText) return;
     const A = parseLines(oldText, doc.kind), B = parseLines(newText, doc.kind);
@@ -165,7 +170,7 @@ export function makePages(c: Base & Parse & Rollup & Outline & Clock & Links) {
   const no = (note?: string): CommandResult => (note ? { ok: false, note } : { ok: false });
   // Send line `f` of a page to list `i`, or (i < 0, a project step) take it off the list it's on.
   function planFor(docId: string, f: number, i: number): CommandResult {
-    const doc = docById(docId), l = doc && parseLines(doc.text, doc.kind)[f]; if (!l || (l.type !== 'task' && l.type !== 'group')) return no();
+    const doc = docById(docId), L = doc && parseLines(doc.text, doc.kind), l = L && L[itemOf(L, f)]; if (!l || (l.type !== 'task' && l.type !== 'group')) return no();
     const step = doc.kind === 'project', now = step ? plannedSteps().get(stepId(doc, l.key)) : null, running = 'It’s running. Finish or end it first.';
     if (now && runsNow(now.plan, now.line.key)) return no(running);
     if (i < 0) { if (!now) return no(); takeLines(now.plan, now.line); return { ok: true, note: `Taken off ${docName(now.plan)}` }; }
@@ -197,12 +202,12 @@ export function makePages(c: Base & Parse & Rollup & Outline & Clock & Links) {
   }
   /** What "Plan for" offers for a line: the lists, and (list -1) taking a step off the one it's on. */
   function lists(docId: string, line: number): { list: number; name: string; on: boolean }[] {
-    const doc = docById(docId), l = doc && parseLines(doc.text, doc.kind)[line];
+    const doc = docById(docId), L = doc && parseLines(doc.text, doc.kind), l = L && L[itemOf(L, line)];
     if (!l || l.done || (l.type !== 'task' && !(doc.kind === 'plan' && l.type === 'group'))) return [];
     const now = doc.kind === 'project' ? plannedSteps().get(stepId(doc, l.key)) : null;
     const out = planLists().flatMap((x, i) => (listDoc(x) === doc ? [] : [{ list: i, name: listName(x), on: !!now && now.i === i }]));
     if (now) out.push({ list: -1, name: `Take off ${docName(now.plan)}`, on: false });
     return out;
   }
-  return { carryKeys, carrySynced, lineUp, keysOf, onDocText, bumpEstimate, planLists, listDoc, plannedSteps, stepId, planFor, lists };
+  return { carryKeys, zoomAfter, carrySynced, lineUp, keysOf, onDocText, bumpEstimate, planLists, listDoc, plannedSteps, stepId, planFor, lists };
 }

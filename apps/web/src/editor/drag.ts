@@ -1,5 +1,6 @@
 // Picking a line up and putting it somewhere else (docs/PRODUCT.md "Drag to move"): with its grip on a desk, with a long
 // press on a phone. The page stays still; a copy follows the pointer and a line shows the gap and the depth it lands at.
+import { itemOf, subEnd } from "@dynadoro/core";
 import { setMoving } from "./decorate";
 import { calm, type Controller } from "./controller";
 import { selectedLines } from "./commands";
@@ -12,11 +13,13 @@ const scrollerOf = (el: HTMLElement) => {
 };
 export function lift(c: Controller, line: number, x0: number, y0: number, finger: boolean): Lift | null {
   const shot = c.shot, over = c.host.parentElement!.querySelector<HTMLElement>(".lg-over"), { view } = c; if (!shot || !over || view.composing) return null;
-  const { lines: L, doc } = c.page(view.state), sel = view.hasFocus ? selectedLines(view.state) : [], many = sel.length > 1 && sel.includes(line);
+  const { lines: L, doc } = c.page(view.state), sel = view.hasFocus ? [...new Set(selectedLines(view.state).map((n) => itemOf(L, n)))].filter((n) => n !== c.root) : [], many = sel.length > 1 && sel.includes(line);
   const tops = (many ? sel : [line]).filter((f, i, a) => L[f] && L[f].type !== "blank" && !a.some((g) => g < f && f <= L[g].end)); if (!tops.length) return null;
   const moved = tops.map((f): [number, number] => [f, L[f].end]), first = tops[0], last = Math.max(...moved.map((m) => m[1])), text = c.text;
-  const isMoved = (n: number) => moved.some(([a, b]) => n >= a && n <= b), shown = L.map((l) => l.line).filter((n) => !shot.hidden(n)), mine = shown.filter(isMoved);
-  const spot = (n: number) => { const b = shot.bottomOf(n), s = c.shot!.spots.find((p) => p.line === n); return s ? { top: s.top, bottom: s.top + s.height, x: s.x } : { top: b, bottom: b, x: 0 }; };
+  const isMoved = (n: number) => moved.some(([a, b]) => n >= a && n <= b), seen = L.map((l) => l.line).filter((n) => !shot.hidden(n)), mine = seen.filter(isMoved);
+  // An item and its sublines are one thing to drop beside.
+  const shown = seen.filter((n) => L[n].type !== "sub");
+  const spot = (n: number) => { const b = shot.bottomOf(n), s = c.shot!.spots.find((p) => p.line === n); return s ? { top: s.top, bottom: subEnd(L, n) > n ? shot.bottomOf(subEnd(L, n)) : s.top + s.height, x: s.x } : { top: b, bottom: b, x: 0 }; };
   const ghost = document.createElement("div"); ghost.className = "lg-ghost"; ghost.setAttribute("aria-hidden", "true");
   for (const n of mine.slice(0, 8)) { const at = view.domAtPos(view.state.doc.line(n + 1).from).node, el = (at.nodeType === 3 ? at.parentElement! : (at as HTMLElement)).closest(".cm-line"); if (el) ghost.append(el.cloneNode(true)); }
   if (mine.length > 8) { const more = document.createElement("div"); more.className = "lg-ghost-more"; more.textContent = `and ${mine.length - 8} more lines`; ghost.append(more); }

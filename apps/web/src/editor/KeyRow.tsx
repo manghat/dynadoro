@@ -1,6 +1,6 @@
 // The row of keys that sits on a phone's keyboard (docs/WEBAPP.md "Phone"): what a page needs and a phone's keyboard
 // hides. The middle is the line's number: a stepper when it has one, the dash that starts one when it doesn't. It follows the keyboard exactly, by the visible part of the window, and its buttons never close the keyboard.
-import { ArrowDown, ArrowUp, Check, IndentDecrease, IndentIncrease, KeyboardOff, Minus, Plus } from "lucide-react";
+import { ArrowDown, ArrowUp, Check, CornerDownRight, IndentDecrease, IndentIncrease, KeyboardOff, Minus, Plus } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { numberOn, runCommand, type EditorCommand } from "./commands";
@@ -46,6 +46,7 @@ export function KeyRow({ c }: { c: Controller }) {
       <Key c={c} does="check" label="Check off"><Check size={19} /></Key>
       {n ? <span className="kr-num"><Key c={c} does="less" label="Less" repeat><Minus size={16} /></Key><b>{n.value}{n.unit}</b><Key c={c} does="more" label="More" repeat><Plus size={16} /></Key></span>
         : <span className="kr-num none"><Key c={c} does="dash" label="Dash, for a length">- length</Key></span>}
+      <Key c={c} does="subline" label="Subline"><CornerDownRight size={18} /></Key>
       <Key c={c} does="question" label="Question">?</Key>
       <Key c={c} does="tag" label="Tag">#</Key>
       <Key c={c} does="up" label="Move up" repeat><ArrowUp size={18} /></Key>

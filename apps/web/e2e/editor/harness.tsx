@@ -17,7 +17,7 @@ function Host({ core, first }: { core: Core; first: Partial<LedgerProps> }) {
   const [p, set] = useState(first); setProps = (n) => flushSync(() => set((o) => ({ ...o, ...n })));
   useSyncExternalStore(core.subscribe, () => core.version);
   const doc = core.doc(core.state.current)!, tell = (what: string) => (...a: unknown[]) => { log.push([what, ...a]); };
-  return <Ledger ref={(h) => { handle = h; }} core={core} doc={doc} touch={coarse} onOpenLink={tell("link")} onOpenTag={tell("tag")} onPlanFor={tell("planFor")} onResult={tell("result")} onZoom={(key) => { log.push(["zoom", key]); core.dispatch({ do: "zoom", docId: doc.id, key }); }} {...p} />;
+  return <Ledger ref={(h) => { handle = h; }} core={core} doc={doc} touch={coarse} onOpenLink={tell("link")} onOpenTag={tell("tag")} onPlanFor={tell("planFor")} onResult={tell("result")} onUp={doc.zoom ? tell("up") : undefined} onZoom={(key) => { log.push(["zoom", key]); core.dispatch({ do: "zoom", docId: doc.id, key }); }} {...p} />;
 }
 const api = {
   log, async load(docs: Partial<Doc>[], o: { settings?: object; props?: Partial<LedgerProps>; theme?: string; running?: number } = {}) {

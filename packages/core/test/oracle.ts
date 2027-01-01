@@ -4,7 +4,8 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { JSDOM, VirtualConsole } from "jsdom";
 
-const root = fileURLToPath(new URL("../../../web/", import.meta.url));
+// OLD_WEB: the web/ folder of another version, to see what a change does to the pages it isn't about.
+const root = process.env.OLD_WEB || fileURLToPath(new URL("../../../web/", import.meta.url));
 const read = (p: string) => readFileSync(root + p, "utf8");
 
 // The old app is untyped.

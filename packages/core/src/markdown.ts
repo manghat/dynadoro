@@ -1,6 +1,6 @@
 // A page as a Markdown file and back (docs/ARCHITECTURE.md "Pages on disk"). Ported from "Markdown" in web/app.js.
 import type { Doc, Kind, Took } from "./types";
-import { BULLET_RE, DONE_RE, FENCE_ONE_RE, FENCE_RE, MD_BOX_RE, codeFences, isComment, isQuestion, leadOf, taskMatch } from "./text";
+import { BULLET_RE, DONE_RE, FENCE_ONE_RE, FENCE_RE, MD_BOX_RE, SUB_RE, codeFences, isComment, isQuestion, leadOf, taskMatch } from "./text";
 
 // A page as a Markdown file (docs/ARCHITECTURE.md "Pages on disk"): YAML front matter for what isn't text,
 // then the text written as a list. Reading strips exactly what writing added, so the round trip is exact.
@@ -21,6 +21,7 @@ function mdWriteLine(raw: string): string {
   if (!c.trim()) return raw;
   let out;
   if (!ws && isComment(c) && c[0] === '#') out = raw; // a comment at the left edge reads as a heading elsewhere
+  else if (ws && SUB_RE.test(c)) out = raw; // a subline is its item's continuation line
   else if (c.startsWith('✓ ')) out = `${ws}- [x] ${c.slice(2)}`;
   else if (MD_KEEP.test(c)) out = raw;
   else if (MD_BOX_RE.test(c)) out = `${ws}- ${c}`; // a checkbox typed in the text keeps its own box

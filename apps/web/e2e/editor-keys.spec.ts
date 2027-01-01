@@ -50,6 +50,10 @@ check("typing on a folded parent keeps its hidden children", "project", "Launch|
 check("joining onto a folded parent keeps its children under it", "project", "Launch\n  Copy - 2\n|now", ["Backspace"], "Launch|now\n  Copy - 2", { doc: { folded: { launch: true } } });
 check("editing a zoomed branch keeps the page around it", "project", "Before - 1\nLaunch\n  Co|py - 2\nAfter - 1", ["type:x"], "Before - 1\nLaunch\n  Cox|py - 2\nAfter - 1", { doc: { zoom: "launch" } });
 const hide = { settings: { hideDone: true } };
+// What's outside the branch isn't folded under its last line, so a new line doesn't go past it (it used to land at the end of the page).
+check("Enter on a zoomed branch's last line stays in the branch", "project", "Before - 1\nLaunch\n  Copy - 2|\nAfter - 1\n\nLast - 1", ["Enter", "type:new"], "Before - 1\nLaunch\n  Copy - 2\n  new|\nAfter - 1\n\nLast - 1", { doc: { zoom: "launch" } });
+check("Enter on a zoomed branch's folded last line goes after its fold and no further", "project", "Launch\n  Copy|\n    a - 1\nAfter - 1\nLast - 1", ["Enter", "type:new"], "Launch\n  Copy\n    a - 1\n  new|\nAfter - 1\nLast - 1", { doc: { zoom: "launch", folded: { "launch › copy": true } } });
+check("Enter before a zoomed branch's hidden done lines stays in the branch", "project", "Launch\n  Copy - 1|\n  ✓ a - 1\nAfter - 1", ["Enter", "type:new"], "Launch\n  Copy - 1\n  ✓ a - 1\n  new|\nAfter - 1", { ...hide, doc: { zoom: "launch" } });
 check("hide done leaves checked lines out", "project", "A - 1|\n✓ B - 1\n  note\nC - 1", [], "A - 1|\n✓ B - 1\n  note\nC - 1", { ...hide, also: shows(2) });
 check("typing above a hidden done line keeps it", "project", "A - 1|\n✓ B - 1\nC - 1", ["type:x"], "A - 1x|\n✓ B - 1\nC - 1", { ...hide, also: shows(2) });
 check("Enter above a hidden done line goes after it", "project", "A - 1|\n✓ B - 1\nC - 1", ["Enter", "type:n"], "A - 1\n✓ B - 1\nn|\nC - 1", { ...hide, also: shows(3) });

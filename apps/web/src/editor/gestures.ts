@@ -7,6 +7,7 @@ import { lift, type Lift } from "./drag";
 import { check, numberOn } from "./commands";
 import type { Controller } from "./controller";
 import { BOX_RE, leadOf } from "./text";
+import { subEnd } from "@dynadoro/core";
 import { Transaction } from "@codemirror/state";
 
 export interface Swipe { line: number; dx: number; open: boolean; past: boolean }
@@ -66,7 +67,7 @@ export function gestures(c: Controller, page: HTMLElement, onSwipe: (s: Swipe | 
     const done = () => { removeEventListener("mousemove", move); removeEventListener("mouseup", done); d?.release(); };
     addEventListener("mousemove", move); addEventListener("mouseup", done);
   }, { capture: true });
-  on(page, "mousemove", (e) => { if (!c.touch) c.hover(c.lineAtY(e.clientY)); });
+  on(page, "mousemove", (e) => { if (!c.touch) c.hover(c.itemAtY(e.clientY)); });
   on(page, "mouseleave", () => c.hover(-1));
   // Below the last line is still the page.
   on(page, "mousedown", (e) => { if (e.button === 0 && !(e.target as Element).closest("button, a, textarea, .cm-content, .lg-slot") && e.clientY > view.contentDOM.getBoundingClientRect().bottom) { e.preventDefault(); c.focus("end"); } });
@@ -81,7 +82,7 @@ export function gestures(c: Controller, page: HTMLElement, onSwipe: (s: Swipe | 
 
   // ─── Touch ───
   let mode: "" | "wait" | "scroll" | "swipe" | "lift" | "dial" = "", id = -1, x0 = 0, y0 = 0, line = -1, hold = 0, l: Lift | null = null, d: Dial | null = null, sw: Swipe | null = null, target: Element | null = null;
-  const show = (s: Swipe | null) => { sw = s; page.style.setProperty("--sx", `${s?.dx ?? 0}px`); view.dispatch({ effects: setMoving.of(s ? { lines: [s.line, s.line], cls: s.open || !s.dx ? "ln-slide rest" : "ln-slide" } : { lines: null, cls: "" }) }); onSwipe(s); };
+  const show = (s: Swipe | null) => { sw = s; page.style.setProperty("--sx", `${s?.dx ?? 0}px`); view.dispatch({ effects: setMoving.of(s ? { lines: [s.line, subEnd(c.page(view.state).lines, s.line)], cls: s.open || !s.dx ? "ln-slide rest" : "ln-slide" } : { lines: null, cls: "" }) }); onSwipe(s); };
   const quiet = (yes: boolean) => document.body.classList.toggle("lg-held", yes);
   // A touch keeps going to what it started on, even once CodeMirror has drawn that line again and it's off the page: so
   // that's what is listened to, for as long as the finger is down.
@@ -96,7 +97,7 @@ export function gestures(c: Controller, page: HTMLElement, onSwipe: (s: Swipe | 
     if (e.touches.length > 1) { clearTimeout(hold); l?.cancel(); d?.cancel(); if (mode === "swipe") show(null); reset(); mode = "scroll"; return; }
     target = e.target as Element; listen(target);
     if (sw?.open) { if (target.closest(".lg-swipe")) { mode = "scroll"; return; } show(null); }
-    const t = e.touches[0]; id = t.identifier; x0 = t.clientX; y0 = t.clientY; line = c.lineAtY(y0); mode = "wait";
+    const t = e.touches[0]; id = t.identifier; x0 = t.clientX; y0 = t.clientY; line = c.itemAtY(y0); mode = "wait";
     if (line < 0 || target.closest(".lg-slot, .lg-ans button, textarea")) { mode = "scroll"; return; }
     clearTimeout(hold);
     hold = window.setTimeout(() => {
@@ -104,7 +105,7 @@ export function gestures(c: Controller, page: HTMLElement, onSwipe: (s: Swipe | 
       const num = target!.closest(".hl-num"), n = num ? numberOn(c, line) : null;
       if (n) { d = dial(c, n, y0, () => buzz(4)); if (d) { mode = "dial"; quiet(true); buzz(); } return; }
       // While you're writing, holding on the words is the phone's own way to select them. The dot still lifts.
-      if (view.hasFocus && target!.closest(".cm-content")) return;
+      if (line === c.root || (view.hasFocus && target!.closest(".cm-content"))) return;
       l = lift(c, line, x0, y0, true); if (l) { mode = "lift"; quiet(true); buzz(12); }
     }, HOLD);
   }, { passive: true });
@@ -114,7 +115,7 @@ export function gestures(c: Controller, page: HTMLElement, onSwipe: (s: Swipe | 
     if (mode === "wait") {
       if (Math.hypot(dx, dy) < 9) return;
       clearTimeout(hold); const kind = c.page(view.state).lines[line]?.type;
-      if (Math.abs(dx) < Math.abs(dy) * 1.5 || !view.state.selection.main.empty || !kind || kind === "blank" || kind === "code" || x0 < 20) { mode = "scroll"; return; }
+      if (Math.abs(dx) < Math.abs(dy) * 1.5 || !view.state.selection.main.empty || !kind || kind === "blank" || kind === "code" || line === c.root || x0 < 20) { mode = "scroll"; return; }
       mode = "swipe";
     }
     if (e.cancelable) e.preventDefault();

@@ -25,7 +25,7 @@ Chosen by the owner after comparing three prototypes (`prototypes/index.html`: A
   - **Breaks only come between pomodoros**, on any page. No break after a block in minutes, and none between a pomodoro and a block in minutes either way. In a project, a break follows a pomodoro only when the step the run picks next is a pomodoro too (or nothing is next).
   - **A parent counts its children in its own unit.** `Launch - 4` with `copy - 2` and `email - 30m` reads `20m spare` (one pomodoro is `pomo` minutes of focus; breaks aren't effort). A parent in `h`/`m` reads in hours and minutes: in a project its pomodoro children count as focus minutes; in a plan it's a box of clock time, so the breaks between its pomodoros count too. A parent with no number reads in the page's default unit (`0/2p 10m`).
   - Words like break/lunch/walk/coffee make a rest block in minutes, on any page (`coffee - 10` in a project is a 10 min rest, not 10 pomodoros). In a project it runs when the run reaches it, isn't counted as effort, and doesn't ask "done?".
-- `(note)` in brackets adds detail to a task; `#` then a space (or `##`, or `//`) starts a comment. `#` straight before a letter is a tag (see "Tags and links").
+- `(note)` in brackets adds detail to a task; `#` then a space (or `##`, or `//`) starts a comment. `//> ` indented right under a line is its subline (see "Sublines"). `#` straight before a letter is a tag (see "Tags and links").
 - **Indentation is structure** (see `docs/OUTLINE.md`). A line belongs to the nearest less-indented line above it. A task with tasks under it is a *branch*: it counts the larger of its own number and what its steps add up to (see Roll-up below). Steps run; branches don't.
 - `✓ ` (or `[x] `) at the start of a line checks it off. ⌘⇧↵ toggles it.
 - A time that includes breaks says so (`? left` → `… · 3h 25m with breaks`, `? finish` → `6:40 pm, with breaks, if nonstop`); one that's only focus says "of focus". Where the answer column cuts an answer short, its hover title has the whole sentence.
@@ -122,7 +122,7 @@ The owner asked: "let's make the sidebar collapsible." ⌘\ (and ⌃⌘S, the ma
 
 ## Outlining (built, Nov 2026)
 Dynalist-style depth inside the same ledger. Full design and the psychology behind it: `docs/OUTLINE.md`. Decisions:
-- The text stays the source of truth; folding and zoom are view state (`doc.folded`, `doc.zoom`) shared by every editor of a page.
+- The text stays the source of truth; folding and zoom are view state (`doc.folded`, `doc.zoom`) shared by every editor of a page on the same device. Folds sync between devices; the line you have open doesn't (Jan 2027: opening a line on one device moved the caret of someone typing on another).
 - Parents add up their children unless they have their own number. (Replaced in Dec 2026; see "Roll-up" below.)
 - The timer walks steps depth first. Zoomed in, Start runs only that branch (`run.scope`); zoomed into a single step, it runs that step.
 - Bullets: every nested line gets a bullet where its text starts, and so does every parent (clicking it opens the parent). Top-level lines with nothing under them stay bare, so a flat page looks as before. (Dec 2026, owner's choice: replaced "bullets only on parents"; owner also confirmed Mono as the default font and the indent width.)
@@ -250,6 +250,14 @@ The owner: "We should also add a search for the app … think about the differen
 - Entry points: ⌘F, Edit → Find (Find…, Search Every Page…, Find Next, Find Previous), the magnifier in the window's top bar, and a line in the `?` guide. ⇧⌘F stays Focus mode (decided earlier), which is why every-page is ⌘F twice or ⌥⌘F rather than the usual ⇧⌘F.
 - Search is view state for the session, never saved, and never changes the text. It is in the main window only; the menu bar panel has no search (it's for glancing and quick edits).
 
+## Sublines (built, Dec 2026)
+A quiet note that belongs to a line, as in Dynalist: smaller, under the item's own words, with no bullet and no answer.
+- **⇧↵ goes to a line's subline and back**, making one if there's none. From the item it lands at the end of its sublines; from a subline, at the end of the item (or in the heading, when the item is the open page). Before this ⇧↵ did what Enter does, and on a blank line or in a code block it still does. On a phone it's a key on the key row.
+- **Enter in a subline goes on in it** (owner's call, 1 Jan 2027, after trying the other way), because a note is often more than one line. On an empty last line it's done, and the next line of the page opens. (In Dynalist, Enter makes a new line in a note too, and ⇧↵ leaves it.) Backspace in an empty subline removes it. A subline and an item are never joined by Backspace or Delete at their edge: the caret only crosses over.
+- **It's part of its item, not under it.** It's never a step, whatever it says (`- 20` included), and an item with only a subline is still a step. It moves, indents, folds, checks, hides and is copied and shared with its item. Tab, ⌥⇧↑↓, ⌘⇧↵, ⌘. and *Plan for* used in it act on the item. A folded item keeps its subline on show (owner's call); a zoomed one has it under the heading.
+- Links, tags and bold work in it. Search finds its words, and an item that's found brings its subline.
+- **In the text it's `//> `, indented, right under its item** or another of its sublines. In the file it's written without a bullet, so it's the list item's own next line and Markdown apps show it as part of the item. Anywhere else (at the left edge, after a blank line, in code) `//> ` is the comment it always was. The mark is never drawn on a subline. A plain indented line couldn't be used: it already means a child note, or a step if it has a number.
+
 ## Hide done (built, Dec 2026)
 The owner: "One feature we should adopt from Dynalist is the show/hide completed feature."
 - **⇧⌘H**, the **View menu** (the sliders at the top right of the window), View → Hide Done in the Mac menu bar (ticked while on), or Settings → Page → *Hide done lines*. Off by default. One switch for every page and both windows (saved in settings as `hideDone`), like Dynalist's, because "I only want to see what's left" is a mood, not a property of one page. ⌘H was taken by Hide Dynadoro.
@@ -298,7 +306,7 @@ The owner picked four of five prototypes (`prototypes/delight/`; the receipt was
 - Press on a line's number and drag up or down to turn it: fives for minutes (ones below five, or with ⇧), half hours, whole pomodoros. Later times roll as they change. It types into the text; one ⌘Z undoes the drag and Esc cancels it. A sideways drag still selects, a click still places the caret.
 
 ### A page as a link
-- The Share button on a page offers two choices: **Edit together** (a live link, docs/SYNC.md) and **Send a copy** (owner: two look-alike buttons were confusing). File → Send a Copy as a Link (⇧⌘C) sends a copy.
+- The Share button on a page offers **Edit together** (a live link, docs/SYNC.md), **View only** and **Send a copy** (owner: one button, as two look-alike ones were confusing). File → Send a Copy as a Link (⇧⌘C) sends a copy.
 - A copy: The whole page is in the link, after the `#`, so it never reaches a server. Ticks come off: you send the plan, not your day.
 - It opens in the browser version, which offers "Open in the Mac app". A page that arrives is added to yours and nothing is replaced.
 
@@ -313,6 +321,17 @@ The owner picked four of five prototypes (`prototypes/delight/`; the receipt was
 - At narrow widths the "numbers are minutes / pomodoros" label under the title is hidden for space, and the menu bar panel never shows it; the placeholder and the guide still say it.
 - The menu bar panel's answer column is narrow, so long answers (`? focus` → "3h 50m of fo…") are cut off. Widening it wraps task names instead, which is worse.
 - Signed ad hoc and built for `arm64` only; fine for this Mac, not for distribution (no Developer ID signing or notarisation yet).
+
+## View-only links, and sharing one line (built, Dec 2026)
+Owner: "View only version of the link. Zoomed in view only: if I have opened a particular bullet and shared it, then it should show that particular bullet only and not the rest." How it works and what holds: docs/SYNC.md, "View-only links".
+
+- **Share is about what's open.** On a page, the page. Zoomed into a line, that line and what's under it, for a view-only link and for a copy. The first words in the menu say which one.
+- Nothing else about the page goes with a line: not its name, not the lines above, not what's logged.
+- Whoever opens a view-only link sees changes as they're made and can't make any. The server refuses their writes; it isn't only a hidden editor. Their screen says "View only" and offers **Keep a copy**.
+- Pomodoros logged and start times aren't shown to them: the first isn't shared, the second would be worked out from their clock.
+- Each link ends by itself: ending the view-only one leaves the editable one, and the other way round. A line that's deleted takes its link with it, and the app says so.
+- The page's Share menu lists the lines shared by themselves, so none is forgotten.
+- Editing one line together isn't offered. The same words would have two sources (docs/SYNC.md, "Not built").
 
 ## Sync and accounts (built, Dec 2026)
 Local-first: everything keeps working offline with no account. Live links need no account. An optional account (Google first, Apple later) syncs everything between your own devices, end-to-end encrypted. This replaces "no account, no sync" for the browser version. The code is public and anyone may run their own server; running it for people is the paid part. Design: `docs/SYNC.md`.

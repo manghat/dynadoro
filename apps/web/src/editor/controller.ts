@@ -3,7 +3,7 @@
 import { history, historyKeymap, isolateHistory } from "@codemirror/commands";
 import { Compartment, EditorSelection, EditorState, Prec, Transaction } from "@codemirror/state";
 import { BlockType, EditorView, keymap, placeholder } from "@codemirror/view";
-import type { ActionPart, Command, CommandResult, Core, Doc, Line, Row } from "@dynadoro/core";
+import { itemOf, type ActionPart, type Command, type CommandResult, type Core, type Doc, type Line, type Row } from "@dynadoro/core";
 import { Merge } from "@dynadoro/sync";
 import type { CaretMark, LedgerProps } from "../shell/ports";
 import { baseKeys } from "./basekeys";
@@ -154,7 +154,7 @@ export class Controller {
   }
   private fromCore(why: "local" | "sync" | "tick") {
     if (this.quietly || !this.core.doc(this.docId)) return;
-    if (this.doc.text !== this.text) { this.waiting = why === "sync" ? "sync" : "local"; this.catchUp(); } else this.sync();
+    if (this.doc.text !== this.text) { this.waiting = why === "sync" ? "sync" : "local"; this.catchUp(); } else this.sync(false, why === "sync");
   }
   private waiting: "local" | "sync" = "sync";
   /** Takes in what the core has and the page doesn't. Never while someone is composing: it waits for the word to end. */
@@ -178,7 +178,7 @@ export class Controller {
         annotations: [external.of(true), Transaction.addToHistory.of(why === "local"), isolateHistory.of("full"), Transaction.userEvent.of("core")],
       });
     } else if (caret) this.view.dispatch({ selection: caret });
-    this.base = to; this.sync(true);
+    this.base = to; this.sync(true, why === "sync");
   }
   /** Runs a command and puts the caret where it belongs afterwards: `line` keeps the same place in the same words. */
   run(cmd: Command, place?: (r: CommandResult) => { line: number; fromEnd: number; span?: number } | null): CommandResult {
@@ -210,10 +210,11 @@ export class Controller {
 
   // ─── What shows ───
   private viewSig() { const d = this.doc; return [d.zoom ?? "", JSON.stringify(d.folded), this.core.state.settings.hideDone, this.props.search?.q ?? "", this.props.tag ?? ""].join("\u0000"); }
-  /** The core may have changed anything: look at folds, zoom, search and answers again. */
-  sync(keep = false) {
+  /** The core may have changed anything: look at folds, zoom, search and answers again. `theirs`: another device did it. */
+  sync(keep = false, theirs = false) {
     const s = this.viewSig(), moved = s !== this.sig; this.sig = s;
-    if (moved) { this.project(false); this.land(); } else if (keep || this.core.state.settings.hideDone) this.project(true); else this.refresh();
+    // A fold made on another device doesn't take the line you're on.
+    if (moved) { this.project(theirs); this.land(); } else if (keep || this.core.state.settings.hideDone) this.project(true); else this.refresh();
   }
   /** An edit can put lines under a fold, or out from under one. What shows is always what the core says shows. */
   private agree() {
@@ -228,7 +229,7 @@ export class Controller {
     for (let i = hidden.length; i < state.doc.lines; i++) hidden.push(i < v.from || i > v.to);
     const zoomed = v.root != null && v.root >= 0, L = this.core.lines(d);
     let pad = 0;
-    if (zoomed) { let min = Infinity; for (let i = v.from; i <= v.to; i++) if (L[i] && L[i].ind >= 0) min = Math.min(min, L[i].ind); pad = min === Infinity ? L[v.root!].ind + 2 : min; }
+    if (zoomed) { let min = Infinity; for (let i = v.from; i <= v.to; i++) if (L[i] && L[i].ind >= 0 && !(L[i].type === "sub" && L[i].at === v.root)) min = Math.min(min, L[i].ind); pad = min === Infinity ? L[v.root!].ind + 2 : min; }
     const caretLine = state.doc.lineAt(state.selection.main.head).number - 1, was = state.field(hiddenField), shown = (n: number) => !hiddenAt(was, state.doc.line(n + 1).from);
     // The blank line you're about to write on isn't in the branch yet, but it's where you are.
     if (this.view.hasFocus && zoomed && caretLine > v.to && !state.doc.line(caretLine + 1).text.trim()) {
@@ -240,7 +241,7 @@ export class Controller {
     clearTimeout(this.settleT); this.settleT = 0;
     if (wait) this.settleT = window.setTimeout(this.settle, wait);
     this.root = zoomed ? v.root : null;
-    const effect = setHidden.of({ hidden, pad });
+    const effect = setHidden.of({ hidden, pad, last: v.to });
     this.view.dispatch({ effects: effect });
     // A caret left on a line that no longer shows goes to the one it's now under.
     const head = this.view.state.selection.main.head, r = hiddenAt(this.view.state.field(hiddenField), head), span = shownSpan(this.view.state);
@@ -367,6 +368,8 @@ export class Controller {
     const hit = s.find((p) => y >= top + p.top && y < top + p.top + p.height);
     return hit ? hit.line : -1;
   }
+  /** The item at a height: a subline there stands for its own. */
+  itemAtY(y: number) { const n = this.lineAtY(y); return n < 0 ? n : itemOf(this.page(this.view.state).lines, n); }
   /** The keyboard came up or the bars moved: the line being written on stays in sight. */
   keepInSight() { if (this.view.hasFocus && !this.view.composing) this.view.dispatch({ effects: EditorView.scrollIntoView(this.view.state.selection.main.head) }); }
   hover(line: number) { if (line !== this.hoverLine) { this.hoverLine = line; this.tell(); } }
@@ -384,7 +387,7 @@ export class Controller {
   /** Caret on a line, which is opened if something hides it and scrolled to only if it's out of view. */
   focusLine(line: number, o: { col?: number; glow?: boolean } = {}) {
     if (!this.bring(line)) return this.focus();
-    const l = this.view.state.doc.line(line + 1), pos = Math.min(l.to, Math.max(textStart(l), l.from + (o.col ?? l.length))), sees = this.sees(line); this.placed = false;
+    const l = this.view.state.doc.line(line + 1), pos = Math.min(l.to, Math.max(textStart(this.view.state, l), l.from + (o.col ?? l.length))), sees = this.sees(line); this.placed = false;
     this.view.dispatch({ selection: { anchor: pos }, effects: sees ? [] : EditorView.scrollIntoView(pos, { y: "center" }) }); this.view.focus(); if (o.glow) this.flash(line);
   }
   reveal(line: number, o: { glow?: boolean } = {}) {

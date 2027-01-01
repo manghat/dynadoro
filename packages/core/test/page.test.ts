@@ -72,7 +72,7 @@ test("colours", () => each((r) => {
       if (L[i]!.type === "code" || /\([^)]*[[*_`~h(]/.test(raw)) return; // code has no hook; the shipped spans can overlap in brackets
       const l = { ...L[i]!, est: L[i]!.type === "group" ? est[i] : undefined } as PLine, on: string[][] = Array.from({ length: raw.length }, () => []);
       for (const t of c.tokens(raw, d.kind, l)) for (let k = t.from; k < t.to; k++) on[k]!.push(...t.cls.split(" "));
-      const want = painted(o.T.hlLine(raw, was.kind, W[i].type === "group" ? est[i] : undefined));
+      const want = painted(W[i].type === "sub" ? o.T.hlSub(raw) : o.T.hlLine(raw, was.kind, W[i].type === "group" ? est[i] : undefined));
       if (want.length === raw.length) expect(on.map((x) => x.sort().join(" ")), raw).toEqual(want);
     });
   }
@@ -89,6 +89,18 @@ test("checking, moving, dropping and editing carry everything along", () => each
   c.onDocText(d, to.join("\n")); o.T.onDocText(was, to.join("\n"));
   const kept = (x: any) => x.docs.map((y: any) => [y.text, y.progress, y.folded, y.took, y.zoom]);
   expect(plain(kept(c.S))).toEqual(plain(kept(o.T.state())));
+}), 120_000);
+
+test("a line cut out to share is that line and what's under it, and nothing else", () => each((r) => {
+  for (const [d, was] of pages(r)) {
+    const L = c.parseLines(d.text, d.kind), lines = d.text.split("\n");
+    for (let i = -1; i <= lines.length; i++) {
+      const b = c.branchPage(d, i); expect(plain(b)).toEqual(plain(o.T.branchPage(was, i)));
+      if (!b) continue;
+      expect(Object.keys(b).sort()).toEqual(["kind", "name", "text"]);
+      expect(b.text.split("\n").map((x) => x.trim())).toEqual(lines.slice(i, L[i]!.end! + 1).map((x) => x.trim()));
+    }
+  }
 }), 120_000);
 
 test("page lists, zoom headings, search, tags and links", () => each((r) => {

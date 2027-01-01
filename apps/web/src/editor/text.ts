@@ -1,6 +1,6 @@
 // Plain-text helpers the editor needs on its own: indentation, a number's next value, where a dragged line may land,
 // and the smallest set of changes between two versions of a page. No DOM, no CodeMirror state.
-import type { Kind, Line, Unit } from "@dynadoro/core";
+import { SUB_RE, codeFences, type Kind, type Line, type Unit } from "@dynadoro/core";
 
 export const leadOf = (raw: string) => /^[ \t]*/.exec(raw)![0];
 /** Indentation in columns: a tab counts as two, as the parser has it. */
@@ -11,6 +11,17 @@ export const dedent = (raw: string, n: number) => {
   while (i < raw.length && c < n && (raw[i] === " " || raw[i] === "\t")) { c += raw[i] === "\t" ? 2 : 1; i++; }
   return raw.slice(i);
 };
+/** How long each line's subline mark (`//> `) is, 0 for a line that isn't one. As the parser has it: indented, right under
+ *  an item or another of its sublines. The mark is never drawn, so the caret treats it like indentation. */
+export function subMarks(text: string): number[] {
+  if (!text.includes("//>")) return [];
+  const raws = text.split("\n"), code = codeFences(raws); let host = Infinity;
+  return raws.map((raw, i) => {
+    const lead = leadOf(raw), ind = columns(lead), m = i in code || ind <= host ? null : SUB_RE.exec(raw.slice(lead.length));
+    if (m) return m[0].length;
+    host = i in code || !raw.trim() ? Infinity : ind; return 0;
+  });
+}
 export const CHECK_RE = /^(?:✓|✔|\[x\])\s*/i;
 export const BOX_RE = /^[-*+]\s+\[( |x|X)\](?=\s|$)\s*/;
 
@@ -34,7 +45,7 @@ export function dropDepths(L: Line[], moved: [number, number][], at: number, abo
   const lo = Math.max(min, B ? B.depth : 0), hi = A ? A.depth + 1 : 0, res: DropDepth[] = [];
   for (let d = lo; d <= hi; d++) {
     let ind: number;
-    if (A && d === A.depth + 1) { const kid = L.find((x) => x.parent === A.line && x.type !== "blank"); ind = kid ? kid.ind : A.ind + 2; }
+    if (A && d === A.depth + 1) { const kid = L.find((x) => x.parent === A.line && x.type !== "blank" && x.type !== "sub"); ind = kid ? kid.ind : A.ind + 2; }
     else if (A) { let x = A; while (x.depth > d) x = L[x.parent]; ind = x.ind; }
     else ind = B ? B.ind : L[moved[0][0]].ind;
     res.push({ depth: d, ind });
