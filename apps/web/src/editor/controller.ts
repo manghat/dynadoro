@@ -4,7 +4,7 @@ import { history, historyKeymap, isolateHistory } from "@codemirror/commands";
 import { Compartment, EditorSelection, EditorState, Prec, Transaction } from "@codemirror/state";
 import { BlockType, EditorView, keymap, placeholder } from "@codemirror/view";
 import { itemOf, type ActionPart, type Command, type CommandResult, type Core, type Doc, type Line, type Row } from "@dynadoro/core";
-import { Merge } from "@dynadoro/sync";
+import { Merge } from "@dynadoro/sync/merge";
 import type { CaretMark, LedgerProps } from "../shell/ports";
 import { baseKeys } from "./basekeys";
 import { clipboard, keys } from "./commands";
