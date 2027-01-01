@@ -1,82 +1,65 @@
 # 29 · Editing one bullet together: report
 
-**Don't ship this yet.** It's built in both apps and holds when every device on the owner's account is up to date. With a Mac on 2.10 or earlier signed in to the same account, it isn't safe:
+**Ready to merge.** Built in both apps, merged with main `2e27b05`. Not pushed, installed or deployed.
 
-- **A private line can be shared.** If the older Mac moves the shared bullet while another device writes in the same place, that writing can land under the bullet, and the next newer device sends it. Reproduced directly with 2.9.4's merge.
-- **Lines can leave the other person's copy, or double.** 8 of 250 random runs with a 2.9.4 Mac failed: 7 with lines missing on the other side (they stay on the owner's page), 1 with a line there twice.
-
-The older app merges the page whole and doesn't know where the bullet ends. Newer devices can't repair it afterwards: it looks the same as the owner moving those lines on purpose. The brief says to stop and report when the random test can't be made to pass reliably, so this stops here.
-
-**Safe to take now: `aa280ee` alone.** It fixes a doubling bug that is already on main, in 2.10 and in 2.9.4, without this feature: a line moved on one device and changed on another came back as two. It applies to main by itself.
-
-It's on `ux/line-edit`: not pushed, merged, installed or deployed. Never ship `0f2acf4` without `05f302b`, which fixes a leak of a private line between up-to-date devices.
+The owner's call (1 Jan 2027): don't spend more on older Mac versions, be pragmatic, wrap up. The pause for older apps was already built and passing, so it stays.
 
 ## What's built
-Open a bullet, Share → **Edit together**, send the link. The other person gets that bullet and what's under it as a page of their own, and changes go both ways. The page's Share menu lists the bullets edited together. Ending the link leaves both sides with what they have. Web app and `web/`; no CSS, server or state shape changes.
+Open a bullet, Share → **Edit together**, send the link. The other person gets that bullet and what's under it as a page of their own, and changes go both ways. Ending the link leaves both sides with what they have. No server or state shape changes.
+
+**It pauses rather than risk sharing something private.** When an older app changes the page, or someone with the whole page changes the bullet, nothing more goes either way until the owner looks and chooses Resume in Share.
 
 ## Decisions and why
-The full design is in `docs/SYNC.md`, "Editing one line together".
+The design is in `docs/SYNC.md`, "Editing one line together".
 
-- **One place decides a shared bullet's words:** the account if the page is in one and isn't shared whole, otherwise one device. An edit then has one way in and can't meet itself coming round another way.
-- **The link's record is kept in the account's settings** (`line.<id>`). Versions up to 2.10 carry settings they don't know, and drop other unknown parts.
-- **The bullet is merged apart from the rest of the page,** so nothing beside it can slip in under it.
+- **One place decides a shared bullet's words:** the account, or one device when there's no account or the page is also shared whole. If that one device is gone for good, end the link and make a new one.
+- **The bullet is merged apart from the rest of the page,** so nothing beside it slips in under it.
+- **Newer devices leave a print of the text they wrote.** A missing or wrong print is how an older app's change is noticed before anything is sent.
 - **When it isn't certain which line is the shared one, nothing is sent or taken in.**
-
-## Commits
-| | |
-|---|---|
-| `dddf28f` | The design |
-| `606bb7d` | The random-edit test, before the feature |
-| `0f2acf4` | The feature |
-| `aa280ee` | The merge fix, for main |
-| `05f302b` | The leak fix, a harder random test, a direct test for each bug found |
-| this one | Report, docs, a selector in a browser test |
+- **A bullet too long for its room** stops being resent, says so, and goes through once it's shortened.
 
 ## Existing functions changed
-- **`web/sync/client.js`:** `syncAccount`, `syncRoom`, `share`, `join`, `sync`, `go`, `accountTurn`, `sending`, `forget`, `agreed`, `withViews`, `plain`, `snapshot`, `firstJoin`, `put`, `follow`, `locate`, `signOutHere`, `deleteAccount`, `active`.
-- **`web/sync/merge.js`:** `mergeText` (calls the new `moves`).
+- **`web/sync/client.js`:** `syncAccount`, `syncRoom`, `share`, `join`, `sync`, `go`, `accountTurn`, `sending`, `forget`, `agreed`, `withViews`, `plain`, `snapshot`, `firstJoin`, `put`, `follow`, `locate`, `signOutHere`, `deleteAccount`, `active`. The size check and the `joined()` hook from main are both kept.
+- **`web/sync/merge.js`:** exports `identity`. The doubling fix is already on main.
 - **`web/app.js`:** `syncHost`, `renderShareMenu`, `editable`, `stopShare`, `liveLink`, `renderShareBtn`.
 - **`apps/web/src`:** `platform/index.ts`, `platform/sync.ts`, `shell/items.tsx`, `menus.tsx`, `ports.ts`. **`packages/sync`:** types and the test's mock.
 
 ## Tested
-Random runs on `05f302b`, 250 each. Every run adds, deletes, ticks and re-numbers lines, including at the left edge and straight after the bullet, with dropped connections, lost answers and reloads.
+Random runs on the merge, `03835a5`. Each adds, deletes, ticks, renumbers and moves lines, the bullet too, with dropped connections, lost answers and reloads. No private line got out in any.
 
-| | Bullet moved too | Passed |
-|---|---|---|
-| Two devices each | yes | 250 |
-| Without accounts | yes | 250 |
-| On a page also shared whole, with an account | yes | 250 |
-| On a page also shared whole, without | yes | 250 |
-| **With a 2.9.4 Mac on the account** | no | **242, 8 failed** |
-| Whole-page link, for comparison | no | 250 |
-| Whole-page link with a 2.9.4 Mac | no | 250 |
+| | Passed |
+|---|---|
+| Two devices each | 250 of 250 |
+| On a page someone else edits | 250 of 250 |
+| Page shared whole, no account | 250 of 250 |
+| Page shared whole, with an account | 100 of 100 |
+| Without accounts | 100 of 100 |
+| With a Mac on 2.9.4 | 250 of 250 |
+| With a Mac on 2.10 | 250 of 250 |
+| With a Mac on 2.11 | 250 of 250 |
+| Shared page, and a Mac on 2.10 | 250 of 250 |
 
-The test allows a line that someone *deleted* to come back twice, which I loosened along the way. Any other line must be there exactly once. In these runs it never happened, so it could be made strict again.
+Stopped after the owner's call, so only run before the merge (`8c49889`), where all passed: two older Macs at once (500), a page someone edits in 2.10 (250).
 
 | | |
 |---|---|
-| Sync tests on `05f302b` | files 95 pass, 6 skipped; Redis 101 pass |
-| Markdown and push tests | 25 pass |
-| `bun run test` | core 70, sync 107, web 107, all pass |
-| `check-types`, `lint`, `node --check` | clean |
-| Whole browser suite | 434 pass, 265 skipped, 1 failed |
+| Sync, markdown and push tests | files 121 pass, 6 skipped; Redis 102 pass |
+| Unit tests | core 115 and sync 107 pass; web 113 of 114. The one failure is `push.test.ts` (see Known limits); that file alone then passed 3 times of 3 |
+| Types, lint | clean |
+| Whole browser suite | 457 pass, 281 skipped, 0 failed |
 | `./build.sh` | builds; `app.js`, `client.js` and `merge.js` in it match |
-| `aa280ee` alone on main | sync tests: files 76 pass, 6 skipped; Redis 82 pass. Markdown and push 25 pass |
-| `aa280ee`, 60,000 random merges | lines doubled by this bug: 3,308 before, 0 after; none lost |
 
-- **The one browser failure was the test's own selector:** on a phone two buttons are called "Stop sharing". Fixed in this commit; that file then passed at both sizes (10 pass, 2 skipped). The whole suite wasn't run again.
-- **The normal sync suite can fail now and then** on this branch: it includes 12 random runs with the 2.9.4 Mac.
-- Brief 27's gaps are covered: a line inside a code block, and a viewer losing the connection.
+## Known limits
+- **One unexplained failure, before the merge:** 1 run of 250 with someone else editing the whole page. One of the owner's lines ended up beside the bullet and missing from the other person's copy. The owner kept it and nothing private got out. Four replays and 250 new runs passed.
+- **A deleted line can come back,** rarely twice, when it was deleted on one device and changed on another. The test allows it.
+- **Already on main, not from this work:** lines with nearly identical names, moved on two devices at once, can double or go missing when a page merges. 2,290 of 20,000 deliberately extreme cases; none of 20,000 with distinct names.
+- **`push.test.ts` can fail on a busy Mac.** It gives the app a fixed 120 or 450 ms to send. Same code and test as main.
 
 ## Not tested
-- 2.10 itself as the older Mac. Only 2.9.4 was; 2.10 merges the same way.
-- The Mac app's own window: it was built, not opened.
+- The Mac app's own window: built, not opened.
 - WebKit, Firefox, tablet size, the light theme, a screen reader.
 - The live server or real Upstash.
-- This branch merged with today's main. `aa280ee` on main: no browser suite, `bun run test` or Mac build.
+- Together with Dates, which also changes `web/sync/merge.js`. After merging it, run `node --test tests/sync.test.mjs`.
 
 ## Open questions for the owner
-1. **How should this be released?**
-   - **Pause when an older app has written (my suggestion).** Versions up to 2.10 drop parts of the account they don't know. A mark kept there would go missing after one writes, and a newer device could pause the bullet before sending anything. Not built or tested. It needs the random test to pass with both 2.9.4 and 2.10.
-   - **Wait until every Mac on the account is updated.** Nothing to build, but nothing stops an older one signing in later.
-2. **On a page that's also shared whole, one device keeps the bullet.** If that device is gone for good, the link has to be ended and made again. Is that acceptable?
+None.

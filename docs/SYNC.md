@@ -104,7 +104,7 @@ A view-only page isn't one of the viewer's pages. It's read into memory and show
 It shows only what's true for someone else. Pomodoros logged aren't shared, and start times would come from the viewer's clock, so neither is shown, and `?` questions that need them have no answer.
 
 ## Editing one line together
-Agreed as brief 29 (Jan 2027). **Built on a branch, not released.** Older apps pause it: see "When an app that doesn't know the line changed it". Open a line, Share → Edit together: whoever has the link edits that line and what's under it. Nothing else on the page reaches them, and what they write lands only inside it.
+Agreed as brief 29 (Jan 2027). **Built, not released yet.** Older apps pause it: see "When an app that doesn't know the line changed it". Open a line, Share → Edit together: whoever has the link edits that line and what's under it. Nothing else on the page reaches them, and what they write lands only inside it.
 
 ### Which source decides
 **A shared line's room hangs off one place only.** Its words enter the owner's side at one point and leave from the same point, so an edit has one way in and can't meet itself coming round another way. That point is the line's *keeper*:
