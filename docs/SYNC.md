@@ -32,6 +32,7 @@ Google says who you are but gives no secret to encrypt with. So:
 | Progress, folds | Per line; if both changed, the device that syncs last wins (counts: the higher). A fold made elsewhere never hides the line you're on |
 | The line you have open (zoom) | Doesn't sync: it's where you are, so each device keeps its own (Jan 2027; it used to follow whoever opened a line last, which moved the caret mid-word). The stored page keeps the value it had, for copies up to 2.9.4 |
 | Settings | Per setting; if both changed, the device that syncs last wins |
+| Folders | In the settings as `folders: { list, at: { pageId: path } }`, not on the pages: an app from before folders passes settings on untouched, but takes fields it doesn't know off every page. Merged per page and per folder (`mergeFolders`). A deleted folder comes back if a page was put in it meanwhile. Joining an account adds both sides' folders together |
 | Running timer | One timer across devices; the latest action (start, pause, done) wins |
 | Wins, streak | Counted once, however many devices saw it |
 

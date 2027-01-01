@@ -1,5 +1,6 @@
 // The saved state: a first visit's, and older shapes brought up to today's, exactly as the shipped app does it.
 import type { AppState, Doc, Kind, PlanItem, Run, Settings } from "./types";
+import { tidyFolders } from "./folders";
 import { KEY_SEP } from "./text";
 
 // The Mac app keeps a few settings a browser has no use for (barStyle, pal …). They sync, so they're here too.
@@ -47,11 +48,11 @@ export const isSample = (d: Doc): boolean => !Object.keys(d.progress || {}).leng
 /** Where new ids and times come from. */
 export interface Source { now(): number; uid(): string }
 export const blankDoc = (src: Source, kind: Kind, name = "", text = ""): Doc =>
-  ({ id: src.uid(), kind, name, text, progress: {}, took: {}, folded: {}, zoom: null, created: src.now(), file: null, meta: [] });
+  ({ id: src.uid(), kind, name, text, progress: {}, took: {}, folded: {}, zoom: null, created: src.now(), dir: "", file: null, meta: [] });
 
 function fresh(src: Source): AppState {
   const a = blankDoc(src, "plan", "Today", SAMPLE_PLAN), b = blankDoc(src, "project", "Launch", SAMPLE_PROJECT);
-  return { v: 4, current: a.id, docs: [a, b], settings: defaults(), pomoStreak: 0, run: null, onDisk: false, folder: null, unsynced: [], wins: { day: "", n: 0 } };
+  return { v: 4, current: a.id, docs: [a, b], settings: defaults(), pomoStreak: 0, run: null, onDisk: false, folder: null, folders: null, unmade: [], unsynced: [], wins: { day: "", n: 0 } };
 }
 
 const isObj = (x: unknown): x is Record<string, any> => !!x && typeof x === "object";
@@ -74,8 +75,16 @@ export function migrateFrom(saved: unknown, src: Source): AppState {
     d.progress = d.progress || {}; d.took = isObj(d.took) ? d.took : {}; d.text = d.text || ""; d.name = d.name || ""; if (!d.id) d.id = src.uid();
     d.folded = isObj(d.folded) ? d.folded : {}; if (d.zoom === undefined) d.zoom = null;
     if (typeof d.file !== "string" || !d.file) d.file = null;
+    if (typeof d.dir !== "string") d.dir = "";
     d.meta = Array.isArray(d.meta) ? d.meta.filter((x) => typeof x === "string") : [];
   });
+  // An app from before folders kept the account's among its settings, untouched: they move to the pages here.
+  const kept = s.settings.folders; delete s.settings.folders;
+  if (!Array.isArray(s.folders)) {
+    s.folders = null;
+    if (kept) { const f = tidyFolders(kept); s.folders = f.list; s.docs.forEach((d) => { if (f.at[d.id]) d.dir = f.at[d.id]!; }); }
+  }
+  s.unmade = Array.isArray(s.unmade) ? s.unmade.filter((x) => typeof x === "string") : [];
   if (!s.docs.length) return fresh(src);
   if (!s.docs.some((d) => d.id === s.current)) s.current = s.docs[0]!.id;
   if (s.run && !s.docs.some((d) => d.id === s.run!.docId)) s.run = null;
@@ -94,7 +103,7 @@ function fromV1(s: Record<string, any>, src: Source): AppState {
   const settings = defaults();
   for (const k of ["pomo", "short", "long", "longEvery", "autoBreak"]) if (old[k] != null) (settings as Record<string, unknown>)[k] = old[k];
   settings.sound = old.sound === false ? "off" : "bowl";
-  const out: AppState = { v: 4, current: s.mode === "project" ? proj.id : plan.id, docs: [plan, proj], settings, pomoStreak: s.pomoStreak || 0, run: null, onDisk: false, folder: null, unsynced: [], wins: { day: "", n: 0 } };
+  const out: AppState = { v: 4, current: s.mode === "project" ? proj.id : plan.id, docs: [plan, proj], settings, pomoStreak: s.pomoStreak || 0, run: null, onDisk: false, folder: null, folders: null, unmade: [], unsynced: [], wins: { day: "", n: 0 } };
   const r = s.run;
   try {
     if (r && Array.isArray(r.segs) && ["running", "paused", "ready"].includes(r.phase)) {

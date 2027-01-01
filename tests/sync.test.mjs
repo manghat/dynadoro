@@ -56,6 +56,51 @@ test('merge: deleting a page loses to editing it', () => {
   assert.equal(M.mergeVault({ pages: { x: p } }, { pages: {}, order: [] }, { pages: { x: { ...p, text: 'b' } }, order: ['x'] }).pages.x.text, 'b');
 });
 
+// ─── Folders ───
+const F = (list, at = {}) => ({ list, at });
+const vault = (ids, folders, extra = {}) => ({ pages: Object.fromEntries(ids.map((id) => [id, page(id)])), order: ids, settings: { pomo: 25, ...(folders ? { folders } : {}), ...extra } });
+const folders = (b, m, t) => M.mergeVault(b, m, t).settings.folders;
+test('folders: safe paths, parents listed, one spelling; tidying twice changes nothing', () => {
+  const f = M.tidyFolders(F(['Work/Site', '../x', '.git/y', 'work/Other', ''], { b: 'WORK/site', a: 'Cafe\u0301', c: '', d: 7 }));
+  assert.deepEqual(f, F(['Work', 'Work/Site', 'x', 'y', 'Work/Other', 'Caf\u00e9'], { a: 'Caf\u00e9', b: 'Work/Site' }));
+  assert.deepEqual(M.tidyFolders(f), f);
+  assert.deepEqual(M.tidyFolders(null), F([]));
+});
+test('folders: a move here and a new folder there both land', () => {
+  const b = vault(['p', 'q'], F(['A'], { p: 'A' }));
+  assert.deepEqual(folders(b, vault(['p', 'q'], F(['A'], { p: 'A', q: 'A' })), vault(['p', 'q'], F(['A', 'B'], { p: 'A' }))), F(['A', 'B'], { p: 'A', q: 'A' }));
+});
+test('folders: a deleted folder stays deleted, unless a page was put in it meanwhile', () => {
+  const b = vault(['p'], F(['A', 'B'])), gone = vault(['p'], F(['B']));
+  assert.deepEqual(folders(b, gone, b), F(['B']));
+  assert.deepEqual(folders(b, gone, vault(['p'], F(['A', 'B'], { p: 'A' }))), F(['B', 'A'], { p: 'A' }));
+});
+test('folders: renamed on one device while a page is added to it on the other: neither is lost', () => {
+  const b = vault(['p'], F(['A'], { p: 'A' })), r = folders(b, vault(['p'], F(['Z'], { p: 'Z' })), vault(['p', 'q'], F(['A'], { p: 'A', q: 'A' })));
+  assert.equal(r.at.p, 'Z'); assert.equal(r.at.q, 'A'); assert.deepEqual([...r.list].sort(), ['A', 'Z']);
+});
+test('folders: a device that has never had one leaves the other’s alone', () => {
+  const t = vault(['p'], F(['A'], { p: 'A' }));
+  assert.deepEqual(folders(vault(['p']), vault(['p']), t), t.settings.folders);
+  assert.equal(folders(vault(['p']), vault(['p']), vault(['p'])), undefined);
+});
+test('folders: a page deleted elsewhere takes its place with it', () => {
+  const b = vault(['p', 'q'], F(['A'], { p: 'A', q: 'A' })), t = vault(['q'], F(['A'], { q: 'A' }));
+  assert.deepEqual(folders(b, b, t), F(['A'], { q: 'A' }));
+});
+test('folders: merged in either order, three devices settle (random edits)', () => {
+  let seed = 11; const rnd = (n) => (seed = (seed * 16807) % 2147483647) % n, names = ['A', 'B', 'A/B', 'a', 'C/D', 'B/C'], ids = ['p', 'q', 'r'];
+  const any = () => M.tidyFolders(F(names.filter(() => rnd(2)), Object.fromEntries(ids.filter(() => rnd(2)).map((id) => [id, names[rnd(names.length)]]))));
+  for (let i = 0; i < 500; i++) {
+    const b = vault(ids, any()), m = vault(ids, any()), t = vault(ids, any()), out = M.mergeVault(b, m, t);
+    assert.deepEqual(M.tidyFolders(out.settings.folders), out.settings.folders);
+    // The other device, with what it had as its base, takes it as it is; then nothing moves any more.
+    assert.deepEqual(M.mergeVault(t, t, out).settings.folders, out.settings.folders);
+    assert.deepEqual(M.mergeVault(out, out, out).settings.folders, out.settings.folders);
+    for (const id of ids) if (M.same(b.settings.folders.at[id], t.settings.folders.at[id])) assert.equal(out.settings.folders.at[id]?.toLowerCase(), m.settings.folders.at[id]?.toLowerCase());
+  }
+});
+
 test('recovery key round trips, forgiving the usual slips', () => {
   const key = Buffer.alloc(32, 7).toString('base64url');
   const r = C.toRecovery(key);
@@ -253,6 +298,23 @@ test('account: a device that lost its pages doesn’t delete them everywhere', a
   assert.deepEqual(Object.keys(b.docs).sort(), ['x', 'y']);
 });
 
+test('folders: two devices that each have some join up, and one from before folders passes them on', async () => {
+  sub = 'person-folders';
+  const a = device({ x: page('one', 'One') }), b = device({ y: page('two', 'Two') }), old = device();
+  a.settings.folders = F(['Clients'], { x: 'Clients' }); b.settings.folders = F(['Home'], { y: 'Home' });
+  await signIn(a); await signIn(b); await b.sync.enterKey(a.sync.recoveryKey());
+  await b.sync.sync(); await a.sync.sync();
+  assert.deepEqual(a.settings.folders.at, { x: 'Clients', y: 'Home' }); assert.deepEqual(b.settings.folders, a.settings.folders);
+  // The device() here is the old app: it keeps settings it doesn't know, and knows nothing of folders.
+  await signIn(old); await old.sync.enterKey(a.sync.recoveryKey()); await old.sync.sync();
+  old.docs.z = page('three', 'Three'); await old.sync.sync(); await a.sync.sync();
+  assert.deepEqual(a.settings.folders.at, { x: 'Clients', y: 'Home' }); assert.equal(a.docs.z.text, 'three');
+  // And it's quiet afterwards: nobody writes the same thing back and forth.
+  const version = async () => (await (await ask('/api/vault?v=0', JSON.parse(a.saved).account.token)).json()).version;
+  await b.sync.sync(); await old.sync.sync(); const v = await version();
+  for (let i = 0; i < 3; i++) for (const d of [a, b, old]) await d.sync.sync();
+  assert.equal(await version(), v);
+});
 test('account: a sign-in finishes on the server it started with', async () => {
   sub = 'person-4';
   const d = device();

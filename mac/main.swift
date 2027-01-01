@@ -92,6 +92,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
 
     // Pages on disk (see the extension at the bottom)
     var pagesDir: URL!
+    var knownDirs: [String] = [], shownDirs: [String] = [] // the folders in it, and those worth showing (Listing)
     var known: [String: String] = [:]      // file name → the bytes Dynadoro last wrote or read there
     var missing = Set<String>()            // files gone in the last scan (dropped only if still gone in the next)
     var pendingFiles: [String] = []        // iCloud files not downloaded yet (their pages are kept from the copy)
@@ -1324,8 +1325,10 @@ extension AppDelegate {
     func moveLocalPagesToDefault() {
         let fm = FileManager.default, from = localPagesDir, to = defaultPagesDir
         guard to.standardizedFileURL != from.standardizedFileURL,
-              let old = try? fm.contentsOfDirectory(atPath: from.path).filter(Self.isPageName), !old.isEmpty else { return }
-        if let there = try? fm.contentsOfDirectory(atPath: to.path), there.contains(where: { Self.isPageName($0) || $0.hasSuffix(".md.icloud") }) { return }
+              fm.fileExists(atPath: from.path) else { return }
+        let l = Self.scan(from), old = Set((l.files + l.waiting + l.shown).map { $0.split(separator: "/").first.map(String.init) ?? $0 })
+        let t = Self.scan(to)
+        guard !old.isEmpty, t.files.isEmpty, t.waiting.isEmpty else { return }
         try? fm.createDirectory(at: to, withIntermediateDirectories: true)
         for n in old where !fm.fileExists(atPath: to.appendingPathComponent(n).path) {
             try? fm.moveItem(at: from.appendingPathComponent(n), to: to.appendingPathComponent(n))
@@ -1346,6 +1349,8 @@ extension AppDelegate {
         }
         // First launch of the Markdown build: keep the old state file exactly as it was.
         if let s = state, ((s["v"] as? Double) ?? 0) < 4 { backupState(tag: "pre-markdown") }
+        // First launch of the build with folders: the same.
+        if let s = state, s["docs"] != nil, s["folders"] == nil { backupState(tag: "pre-folders") }
         rescanAll()
         watchPages()
     }
@@ -1392,6 +1397,17 @@ extension AppDelegate {
     func isSafeName(_ n: String) -> Bool {
         !n.isEmpty && !n.contains("/") && !n.hasPrefix(".") && n.utf8.count < 250 && Self.isPageName(n)
     }
+    // A folder inside the pages folder ("Clients/Northwind"): never hidden, never a way out of it.
+    func isSafeDir(_ p: String) -> Bool {
+        let parts = p.split(separator: "/", omittingEmptySubsequences: false)
+        return !p.isEmpty && parts.count <= Self.maxDepth && parts.allSatisfy { !$0.isEmpty && !$0.hasPrefix(".") && $0.utf8.count < 250 && !$0.contains("\0") }
+    }
+    // A page's file, in the pages folder or a folder in it.
+    func isSafePath(_ p: String) -> Bool {
+        let u = p as NSString, dir = u.deletingLastPathComponent
+        return !p.hasPrefix("/") && isSafeName(u.lastPathComponent) && (dir.isEmpty ? !p.contains("/") : isSafeDir(dir) && p == dir + "/" + u.lastPathComponent)
+    }
+    static let maxDepth = 12
     func read(_ u: URL) -> String? {
         guard let d = try? Data(contentsOf: u) else { return nil }
         return String(data: d, encoding: .utf8) ?? String(decoding: d, as: UTF8.self)
@@ -1419,7 +1435,52 @@ extension AppDelegate {
 
     // MARK: Listing and watching
 
-    struct Listing { var ok: Bool; var error: String; var files: [String: String]; var pending: [String] }
+    // `dirs` is every folder in it. `shown` leaves out folders that only hold other things (pictures, say).
+    struct Listing { var ok: Bool; var error: String; var files: [String: String]; var pending: [String]; var dirs: [String] = []; var shown: [String] = [] }
+
+    // Pages by path ("Clients/Northwind/Site.md"), in the folder and the folders in it. Not hidden folders, links to other
+    // places, bundles, or code (a folder with .git in it, node_modules): their Markdown isn't anyone's pages.
+    // `waiting` is in iCloud, not on this Mac. `closed` are folders that couldn't be read.
+    struct Scan { var files: [String] = [], waiting: [String] = [], dirs: [String] = [], shown: [String] = [], closed: [String] = [] }
+    static func scan(_ root: URL) -> Scan {
+        let fm = FileManager.default
+        var out = Scan()
+        // Whether there's a page somewhere in it, and whether it's empty.
+        func walk(_ rel: String, _ depth: Int) -> (pages: Bool, empty: Bool) {
+            let dir = rel.isEmpty ? root : root.appendingPathComponent(rel, isDirectory: true)
+            guard let names = try? fm.contentsOfDirectory(atPath: dir.path) else { out.closed.append(rel); return (true, false) }
+            var pages = false, empty = true
+            for n in names.sorted() where n != ".DS_Store" {
+                let path = rel.isEmpty ? n : rel + "/" + n
+                if n.hasPrefix(".") {
+                    if n.hasSuffix(".icloud") { // evicted: ".Name.md.icloud"
+                        empty = false
+                        let real = String(n.dropFirst().dropLast(7))
+                        if isPageName(real) { out.waiting.append(rel.isEmpty ? real : rel + "/" + real); pages = true }
+                    }
+                    continue
+                }
+                let v = try? dir.appendingPathComponent(n).resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey, .isPackageKey])
+                guard v?.isDirectory == true else {
+                    empty = false
+                    if isPageName(n) { out.files.append(path); pages = true }
+                    continue
+                }
+                if v?.isSymbolicLink == true || v?.isPackage == true || n == "node_modules" || depth >= maxDepth
+                    || fm.fileExists(atPath: dir.appendingPathComponent(n).appendingPathComponent(".git").path) { empty = false; continue }
+                // Accents one way ("é", not "e" + accent), as the web side writes them.
+                let sub = path.precomposedStringWithCanonicalMapping
+                out.dirs.append(sub)
+                let at = out.shown.count, r = walk(sub, depth + 1)
+                if r.pages || r.empty || out.shown.count > at { out.shown.insert(sub, at: at); pages = pages || r.pages }
+                empty = false
+            }
+            return (pages, empty)
+        }
+        _ = walk("", 0)
+        return out
+    }
+
     func listPages() -> Listing {
         let fm = FileManager.default
         var isDir: ObjCBool = false
@@ -1429,21 +1490,21 @@ extension AppDelegate {
         } else if !isDir.boolValue {
             return Listing(ok: false, error: "\(folderDisplay) isn’t a folder.", files: [:], pending: [])
         }
-        guard let names = try? fm.contentsOfDirectory(atPath: pagesDir.path) else {
+        let found = Self.scan(pagesDir)
+        if found.closed.contains("") {
             return Listing(ok: false, error: "Dynadoro can’t open \(folderDisplay). If macOS asked about access, allow it in System Settings → Privacy & Security → Files and Folders.", files: [:], pending: [])
         }
-        var files: [String: String] = [:], pending: [String] = []
-        for n in names {
-            // iCloud keeps evicted files as ".Name.md.icloud": ask for it, and keep the page until it arrives.
-            if n.hasPrefix("."), n.hasSuffix(".icloud") {
-                let real = String(n.dropFirst().dropLast(7))
-                if Self.isPageName(real) { pending.append(real); try? fm.startDownloadingUbiquitousItem(at: pagesDir.appendingPathComponent(real)) }
-                continue
-            }
-            guard Self.isPageName(n) else { continue }
-            if let s = read(pagesDir.appendingPathComponent(n)) { files[n] = s } else { pending.append(n) }
+        var l = Listing(ok: true, error: "", files: [:], pending: [], dirs: found.dirs, shown: found.shown)
+        // In iCloud but not here: ask for it, and keep the page until it arrives.
+        for f in found.waiting { l.pending.append(f); try? fm.startDownloadingUbiquitousItem(at: pagesDir.appendingPathComponent(f)) }
+        for f in found.files { if let s = read(pagesDir.appendingPathComponent(f)) { l.files[f] = s } else { l.pending.append(f) } }
+        // A folder that can't be read hasn't lost its pages: keep what was there.
+        for d in found.closed {
+            l.pending += Set(known.keys).union(pendingFiles).filter { $0.hasPrefix(d + "/") }
+            for k in knownDirs where k.hasPrefix(d + "/") { l.dirs.append(k) }
+            for k in shownDirs where k.hasPrefix(d + "/") { l.shown.append(k) }
         }
-        return Listing(ok: true, error: "", files: files, pending: pending)
+        return l
     }
 
     // What the web side needs to know about the folder. `full` adds every file's contents, as last read or written
@@ -1453,6 +1514,7 @@ extension AppDelegate {
         if full {
             d["files"] = known.keys.sorted().map { ["file": $0, "md": known[$0]!] } + pendingFiles.map { ["file": $0, "pending": true] }
             d["names"] = Array(known.keys) + pendingFiles
+            d["dirs"] = knownDirs; d["shown"] = shownDirs
         }
         return d
     }
@@ -1470,6 +1532,7 @@ extension AppDelegate {
         let l = listPages()
         diskOK = l.ok; diskError = l.error
         known = l.files; pendingFiles = l.pending; missing = []
+        knownDirs = l.dirs; shownDirs = l.shown
     }
 
     func watchPages() {
@@ -1504,6 +1567,8 @@ extension AppDelegate {
         let cameBack = !diskOK
         diskOK = true; diskError = ""
         pendingFiles = l.pending
+        let dirsChanged = l.dirs != knownDirs || l.shown != shownDirs
+        knownDirs = l.dirs; shownDirs = l.shown
         if cameBack { known = l.files; missing = []; var d = diskInfo(full: true); d["full"] = true; pushDisk(d); return }
         var changed: [[String: String]] = [], removed: [String] = []
         for (f, md) in l.files where known[f] != md { changed.append(["file": f, "md": md]); known[f] = md }
@@ -1512,8 +1577,8 @@ extension AppDelegate {
         for f in gone where missing.contains(f) { removed.append(f); known[f] = nil }
         missing = gone.subtracting(removed)
         if !missing.isEmpty { scheduleScan(1.0) }
-        if changed.isEmpty && removed.isEmpty { return }
-        pushDisk(["ok": true, "error": "", "changed": changed, "removed": removed, "names": Array(l.files.keys) + l.pending])
+        if changed.isEmpty && removed.isEmpty && !dirsChanged { return }
+        pushDisk(["ok": true, "error": "", "changed": changed, "removed": removed, "names": Array(l.files.keys) + l.pending, "dirs": l.dirs, "shown": l.shown])
     }
 
     func applicationDidBecomeActive(_ notification: Notification) { scheduleScan(0.1) }
@@ -1522,9 +1587,23 @@ extension AppDelegate {
 
     func handleSave(_ body: [String: Any], from w: WKWebView?) {
         var reply: [String: Any] = [:]
-        if let pages = body["pages"] as? [[String: Any]], !pages.isEmpty { reply = writePages(pages, verify: false) }
+        // Deleted pages first, then folders renamed as a whole (with whatever else is in them), then the pages.
         for r in body["removed"] as? [[String: Any]] ?? [] {
             if let id = r["id"] as? String, let f = r["file"] as? String { trashPage(id: id, file: f) }
+        }
+        let dirs = body["dirs"] as? [String: Any]
+        var pages = body["pages"] as? [[String: Any]] ?? []
+        for r in dirs?["renames"] as? [[String: String]] ?? [] {
+            guard let a = r["from"], let b = r["to"], renameDir(a, b) else { continue }
+            // Their files went along, so that's where each page's file is now.
+            for i in pages.indices { if let p = pages[i]["prev"] as? String, p.hasPrefix(a + "/") { pages[i]["prev"] = b + p.dropFirst(a.count) } }
+        }
+        for d in dirs?["make"] as? [String] ?? [] { makeDir(d) }
+        if !pages.isEmpty { reply = writePages(pages, verify: false) }
+        for d in dirs?["drop"] as? [String] ?? [] { dropDir(d) }
+        if dirs != nil {
+            let now = Self.scan(pagesDir)
+            if now.closed.isEmpty { knownDirs = now.dirs; shownDirs = now.shown; reply["dirs"] = now.dirs; reply["shown"] = now.shown }
         }
         if let s = body["data"] as? String {
             latestState = s
@@ -1533,6 +1612,51 @@ extension AppDelegate {
             if let w, let other = liveViews.first(where: { $0 !== w }) { other.evaluateJavaScript("window.Tempo && window.Tempo.external(\(s))", completionHandler: nil) }
         }
         if !reply.isEmpty, let w { pushDisk(reply, to: w) }
+    }
+
+    // Makes a folder and those above it. One there already under another case ("clients") takes the new spelling.
+    @discardableResult func makeDir(_ path: String) -> Bool {
+        guard isSafeDir(path) else { return false }
+        let fm = FileManager.default
+        var at = ""
+        for part in path.split(separator: "/").map(String.init) {
+            let parent = pagesDir.appendingPathComponent(at, isDirectory: true), want = at.isEmpty ? part : at + "/" + part
+            let names = (try? fm.contentsOfDirectory(atPath: parent.path)) ?? []
+            if !names.contains(part), let other = names.first(where: { $0.lowercased() == part.lowercased() }) {
+                renameDir(at.isEmpty ? other : at + "/" + other, want)
+            }
+            let u = pagesDir.appendingPathComponent(want, isDirectory: true)
+            var isDir: ObjCBool = false
+            if fm.fileExists(atPath: u.path, isDirectory: &isDir) {
+                // Never write through a link to somewhere else.
+                guard isDir.boolValue, (try? u.resourceValues(forKeys: [.isSymbolicLinkKey]))?.isSymbolicLink != true else { return false }
+            } else {
+                guard (try? fm.createDirectory(at: u, withIntermediateDirectories: false)) != nil else { return false }
+            }
+            at = want
+        }
+        return true
+    }
+    // The whole folder in one move. Never onto something that's there; then its pages move one by one instead (writePages).
+    @discardableResult func renameDir(_ from: String, _ to: String) -> Bool {
+        guard isSafeDir(from), isSafeDir(to), from != to else { return false }
+        let a = pagesDir.appendingPathComponent(from), b = pagesDir.appendingPathComponent(to), fm = FileManager.default
+        guard fm.fileExists(atPath: a.path), !fm.fileExists(atPath: b.path) || from.lowercased() == to.lowercased() else { return false }
+        let up = (to as NSString).deletingLastPathComponent
+        if !up.isEmpty, up != (from as NSString).deletingLastPathComponent { guard makeDir(up) else { return false } }
+        guard rename(a.path, b.path) == 0 else { return false }
+        func moved(_ f: String) -> String { f.hasPrefix(from + "/") ? to + f.dropFirst(from.count) : f }
+        known = Dictionary(known.map { (moved($0.key), $0.value) }, uniquingKeysWith: { x, _ in x })
+        missing = Set(missing.map(moved)); pendingFiles = pendingFiles.map(moved)
+        return true
+    }
+    // Takes a folder away only when nothing is left in it. Anything Dynadoro doesn't know stays where it is.
+    func dropDir(_ path: String) {
+        guard isSafeDir(path) else { return }
+        let u = pagesDir.appendingPathComponent(path, isDirectory: true), fm = FileManager.default
+        guard let names = try? fm.contentsOfDirectory(atPath: u.path), names.allSatisfy({ $0 == ".DS_Store" }) else { return }
+        if !names.isEmpty { try? fm.removeItem(at: u.appendingPathComponent(".DS_Store")) }
+        rmdir(u.path) // refuses if something arrived meanwhile
     }
 
     // The next name in the folder that is free, or already this page's.
@@ -1557,14 +1681,16 @@ extension AppDelegate {
         var wrote: [[String: String]] = [], failed: [String] = [], err = ""
         try? fm.createDirectory(at: pagesDir, withIntermediateDirectories: true)
         for p in pages {
-            guard let id = p["id"] as? String, let want = p["file"] as? String, let md = p["md"] as? String, isSafeName(want) else { continue }
-            let prev = (p["prev"] as? String).flatMap { isSafeName($0) ? $0 : nil }
+            guard let id = p["id"] as? String, let want = p["file"] as? String, let md = p["md"] as? String, isSafePath(want) else { continue }
+            let prev = (p["prev"] as? String).flatMap { isSafePath($0) ? $0 : nil }
+            let dir = (want as NSString).deletingLastPathComponent
+            if !dir.isEmpty, !makeDir(dir) { failed.append(id); err = "Dynadoro couldn’t make the folder “\(dir)” in \(folderDisplay)."; continue }
             let file = freeName(want, id: id, prev: prev)
             let dest = pagesDir.appendingPathComponent(file)
             if let prev, prev != file {
                 let src = pagesDir.appendingPathComponent(prev)
                 // Only move a file that is still this page's (rename(2) also handles a change of case).
-                if fm.fileExists(atPath: src.path), read(src).flatMap({ Self.idOf($0) }) == id,
+                if fm.fileExists(atPath: src.path), isPage(src, prev, id),
                    !fm.fileExists(atPath: dest.path) || prev.lowercased() == file.lowercased() {
                     if rename(src.path, dest.path) == 0 { known[file] = known[prev]; known[prev] = nil }
                 }
@@ -1596,16 +1722,26 @@ extension AppDelegate {
         try? Data(s.utf8).write(to: dir.appendingPathComponent(name), options: .atomic)
     }
 
+    // Still this page's file: it has the page's id, or no id at all and the words Dynadoro read there (a file someone else
+    // wrote, in a folder, is left as it is until the page changes).
+    func isPage(_ u: URL, _ file: String, _ id: String) -> Bool {
+        guard let s = read(u) else { return false }
+        if let has = Self.idOf(s) { return has == id }
+        return known[file] == s
+    }
+
     // A deleted page's file goes to the Trash (never deleted outright), and only if it's still that page's.
     func trashPage(id: String, file: String) {
-        guard isSafeName(file) else { return }
+        guard isSafePath(file) else { return }
+        // Its folder may have been renamed a moment ago, before the page heard of it.
+        let file = known[file] == nil ? known.first(where: { Self.idOf($0.value) == id })?.key ?? file : file
         let u = pagesDir.appendingPathComponent(file)
-        guard let s = read(u), Self.idOf(s) == id else { return }
+        guard isPage(u, file, id) else { return }
         do { try FileManager.default.trashItem(at: u, resultingItemURL: nil) }
         catch {
             let dir = supportDir.appendingPathComponent("deleted", isDirectory: true)
             try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-            try? FileManager.default.moveItem(at: u, to: dir.appendingPathComponent("\(Int(Date().timeIntervalSince1970))-\(file)"))
+            try? FileManager.default.moveItem(at: u, to: dir.appendingPathComponent("\(Int(Date().timeIntervalSince1970))-\(u.lastPathComponent)"))
         }
         known[file] = nil; missing.remove(file)
     }
@@ -1665,7 +1801,8 @@ extension AppDelegate {
             while fm.fileExists(atPath: dir.path) { dir = base.appendingPathComponent("Dynadoro pages \(f.string(from: Date())) \(n)", isDirectory: true); n += 1 }
             guard (try? fm.createDirectory(at: dir, withIntermediateDirectories: true)) != nil else { return }
             for x in files {
-                guard let name = x["name"] as? String, let md = x["md"] as? String, self.isSafeName(name) else { continue }
+                guard let name = x["name"] as? String, let md = x["md"] as? String, self.isSafePath(name) else { continue }
+                try? fm.createDirectory(at: dir.appendingPathComponent(name).deletingLastPathComponent(), withIntermediateDirectories: true)
                 try? Data(md.utf8).write(to: dir.appendingPathComponent(name), options: .atomic)
             }
             NSWorkspace.shared.activateFileViewerSelecting([dir])
@@ -1673,7 +1810,7 @@ extension AppDelegate {
     }
 
     func revealPage(_ file: String?) {
-        if let file, isSafeName(file), FileManager.default.fileExists(atPath: pagesDir.appendingPathComponent(file).path) {
+        if let file, isSafePath(file), FileManager.default.fileExists(atPath: pagesDir.appendingPathComponent(file).path) {
             NSWorkspace.shared.activateFileViewerSelecting([pagesDir.appendingPathComponent(file)])
         } else { NSWorkspace.shared.open(pagesDir) }
     }

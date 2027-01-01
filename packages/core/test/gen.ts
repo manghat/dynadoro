@@ -41,5 +41,5 @@ export function pageText(r: Rand, max = 14, asked = true): string {
   return out.join("\n");
 }
 export function page(r: Rand, id: string, kind: Kind = r.pick(["plan", "project"]), name = id, max = 14): Doc {
-  return { id, kind, name, text: pageText(r, max), progress: {}, took: {}, folded: {}, zoom: null, created: 0, updated: 0, file: null, meta: [] };
+  return { id, kind, name, text: pageText(r, max), progress: {}, took: {}, folded: {}, zoom: null, created: 0, updated: 0, dir: "", file: null, meta: [] };
 }
