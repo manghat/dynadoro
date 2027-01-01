@@ -21,7 +21,7 @@ export function command(s: Shell, id: KeyId): void {
     case "palette": return ui.set({ palette: !u.palette, sheet: null });
     case "jump":
       showSide(s); if (size() === "desktop") requestAnimationFrame(() => { s.side.jump.current?.focus(); s.side.jump.current?.select(); }); return;
-    case "find": return s.openFind();
+    case "find": { const q = document.getElementById("set-find") as HTMLInputElement | null; if (!q) return s.openFind(); q.focus(); return q.select(); } // Settings has its own
     case "findAll": return s.openSearch(u.find?.q);
     case "next": case "prev": { const d = s.page(); if (!u.find || !d) return s.openFind(); const n = core.find(u.find.q, d.id).length; if (n) ui.set({ find: { ...u.find, i: (u.find.i + (id === "next" ? 1 : -1) + n) % n } }); return; }
     case "back": s.back(); return;
