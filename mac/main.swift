@@ -1868,12 +1868,46 @@ extension AppDelegate {
         p.prompt = "Use This Folder"
         p.beginSheetModal(for: window) { [weak self] resp in
             guard let self, resp == .OK, let u = p.url, u.standardizedFileURL != self.pagesDir.standardizedFileURL else { return }
-            self.pagesDir = u
-            self.rescanAll()
-            self.watchPages()
-            var d = self.diskInfo(full: true); d["switched"] = true
-            self.pushDisk(d)
+            self.checkFolder(u)
         }
+    }
+    // Every Markdown file in the folder becomes a page, so one that holds other things is asked about first (FolderCheck).
+    func checkFolder(_ u: URL) {
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            let found = FolderCheck.look(u)
+            DispatchQueue.main.async { self?.askAbout(u, found) }
+        }
+    }
+    func askAbout(_ u: URL, _ found: FolderCheck.Answer) {
+        let name = FileManager.default.displayName(atPath: u.path), a = NSAlert()
+        switch found {
+        case .fine: return useFolder(u)
+        case .general:
+            a.messageText = "Keep your pages in a folder of their own?"
+            a.informativeText = "“\(name)” holds all kinds of files, and every Markdown file in it would become a page. Dynadoro can use a folder called “Dynadoro” inside it instead."
+            a.addButton(withTitle: "Use “Dynadoro” Inside It")
+        case .many(let n, let more):
+            let count = NumberFormatter.localizedString(from: NSNumber(value: n), number: .decimal)
+            a.messageText = n == 0 ? "“\(name)” is a very large folder" : "Turn \(more ? "more than " : "")\(count) files into pages?"
+            a.informativeText = (n == 0 ? "Every Markdown file in it would become a page." : "“\(name)” has Markdown files that Dynadoro didn’t write. All of them would become pages.") + " If you sync, they’d go to your account too. A folder this big can also be slow."
+            a.addButton(withTitle: "Choose Another…")
+            a.addButton(withTitle: "Use This Folder")
+        }
+        a.addButton(withTitle: "Cancel") // Esc
+        showWindow()
+        a.beginSheetModal(for: window) { [weak self] r in
+            if found == .general, r == .alertFirstButtonReturn { self?.useFolder(u.appendingPathComponent("Dynadoro", isDirectory: true)) }
+            if found != .general, r == .alertFirstButtonReturn { DispatchQueue.main.async { self?.chooseFolder() } } // once this sheet has gone
+            if found != .general, r == .alertSecondButtonReturn { self?.useFolder(u) }
+        }
+    }
+    func useFolder(_ u: URL) {
+        guard u.standardizedFileURL != pagesDir.standardizedFileURL else { return }
+        pagesDir = u
+        rescanAll()
+        watchPages()
+        var d = diskInfo(full: true); d["switched"] = true
+        pushDisk(d)
     }
 }
 
