@@ -143,3 +143,7 @@ test("the map: a click anywhere on a project shows its steps, and another puts t
   const all = () => el(o, "#mapAll"); click(o, "f/Work"); all().click(); expect(steps()).toEqual(["Cut", "One", "Two"]); expect(all().textContent).toBe("Hide all steps");
   o.T.setMap(false); o.T.setMap(true); expect(steps()).toHaveLength(3); all().click(); expect(steps()).toEqual([]); o.close();
 });
+test("renaming a pinned page whose folder is folded opens the folder", () => {
+  const o = open({ settings: { pins: ["w"] } }); click(o, "f/Work"); expect(tree(o)).not.toContain("  Wire");
+  o.T.editRow(o.T.node("w")); expect((el(o, "#sideTree .edit") as HTMLInputElement).value).toBe("Wire"); o.close();
+});
