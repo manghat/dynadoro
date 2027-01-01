@@ -17,7 +17,7 @@ Decided with the owner, 1 Jan 2027: charge from launch, not "free for now". $24 
 
 - **Off without the Polar keys** (`server/billing.mjs`, `server/README.md`), so a server someone runs themselves never charges.
 - **Polar knows who has paid.** The server keeps a note of its answer. The webhook isn't believed, so it isn't checked for a signature either: it only makes the server ask Polar again, so a late, lost, repeated or made-up one can't change the answer. Without any webhook, a payment is still found when the app next looks, and the server asks about a paying account once a day, as Polar charges for a renewal 15 minutes after saying it has happened.
-- **Only sending changes needs a plan** (`402` on `PUT /api/vault`). Reading never does, so a new device can always fetch what's there. Live and view-only links aren't touched.
+- **Only sending changes needs a plan** (`402` on `PUT /api/vault`). Reading never does, so a new device can always fetch what's there. Live and view-only links aren't touched, with one exception: a line edited together that the account already keeps waits until sync is back, as its words travel through the account ("Editing one line together"). Nothing is lost on either side. One shared after sync has stopped is kept by that device and works.
 - **When it has stopped**, the app keeps the account and the pages, fetches what it hadn't seen once, and then leaves the server alone, asking about the plan every 10 minutes (15 seconds after a visit to the checkout). Each device rings for itself, as nothing tells it that another one will. What was written meanwhile goes out after paying.
 - **Three days' grace** on a renewal, for a card being retried or Polar being down. Polar takes a subscription off the customer's state as soon as a renewal fails, and retries the card for three weeks, so the server looks for past-due ones too and counts from the failure. Until Polar gives up, the app points to Manage for a new card and doesn't sell a second subscription. None after cancelling: that ends on the day it was paid to.
 - **The trial** starts at the first look at the plan, so accounts from before this get one too. Its end is kept for 400 days under the scrambled Google ID, so deleting an account and coming back doesn't start another.
@@ -119,8 +119,102 @@ A view-only page isn't one of the viewer's pages. It's read into memory and show
 
 It shows only what's true for someone else. Pomodoros logged aren't shared, and start times would come from the viewer's clock, so neither is shown, and `?` questions that need them have no answer.
 
-### Not built
-Editing a single line together. The same lines would then have two sources, the page and the line's own room, and merging both ways is what doubled lines in 2.9.
+## Editing one line together
+Agreed as brief 29 (Jan 2027). **Built, not released yet.** Older apps pause it: see "When an app that doesn't know the line changed it". Open a line, Share → Edit together: whoever has the link edits that line and what's under it. Nothing else on the page reaches them, and what they write lands only inside it.
+
+### Which source decides
+**A shared line's room hangs off one place only.** Its words enter the owner's side at one point and leave from the same point, so an edit has one way in and can't meet itself coming round another way. That point is the line's *keeper*:
+
+| The page | Keeper | So |
+|---|---|---|
+| is in an account, with no link to the whole page | **the account** | any of the owner's devices may carry words between the two, one at a time |
+| isn't in an account, or is shared as a whole too | **one device** (`by`) | only that device carries them |
+
+Whole pages do it the other way: there the link decides and the account holds a copy. That doesn't carry over to part of a page. A Mac on 2.9.4 doesn't know about the line's link and writes what it changes into the account, so the account can't be only a copy.
+
+To the other person it's an ordinary live link (`L`) to a page of their own. So the server and the link's format don't change, an app on 2.9.4 can open one, and their own account and devices work as for any live link.
+
+### When the account is the keeper
+The account says, in the same write as the page's text, which version of the room that text already has. So the two can't get out of step, and if two devices try at once the account takes one and the other looks again.
+
+1. **In:** a device reads the room, merges what's new into the line *in the account's copy of the page*, and writes both back. The words show on its own screen only once the account has taken them.
+2. **Out:** the page's words go to the account first, with the name of the write about to be made to the room and its words (`out`). Only then are they sent to the room. If the answer is lost, or that device goes away, any other finds the name in what the room has (`past`) and knows those words are the owner's own.
+
+If the room doesn't name either (40 writes later, or someone on 2.9.2 or earlier wrote), the version nearest to what the room says now is taken as the starting point, and the older if that's a tie: a deleted line may come back, but none goes missing.
+
+A device on 2.9.4 is one more writer to the account. It passes the entry on with the settings, as it does for view-only links.
+
+### When one device is the keeper
+It merges the room into its own page and sends from there, as for a whole page, noting each write before it's sent. The owner's other devices show the line as shared and can end it. If that device is off, words wait on both sides until it's back.
+
+- **Signing in** hands a line to the account: page, room version and unanswered writes in one write. From just before that write until its outcome is known, the device leaves the room alone.
+- **Sharing the whole page** as well takes the line back from the account first, and only then makes the page's link. If an older Mac makes the page's link, the first newer device to see it takes the line.
+- **The page's link ending** hands it to the account again.
+- **Signing out** leaves the account's lines to the other devices. A line this device keeps stays with it.
+
+### What's stored
+Entry: `{ d: page, s, r, k, o: secret that ends it, t, i: the line's words and place, h: hash of the page's text when placed, v: room version, b: the line's words at v, n: name of the write that made v, nt: the title last sent, out, by }`. In the account it's among the settings as `line.<id>`, for the same reason as `link.<id>`, and `0` once ended. A device also keeps, for itself, where each line is in its page and in the account's copy. Nothing in the app's own state changes, so there's no migration.
+
+The room has `{ kind, name, text, past }`, as any live link has: made from the line and what's under it alone, by one function (`cutLine` in `web/sync/client.js`).
+
+### What's inside the line
+**Indentation alone decides**, also in code blocks: the line, and everything after it that's further in. An unclosed ``` can otherwise pair with one further down the page and take in what's between.
+
+What comes from the room is put in order before it goes on the page (`inside`):
+- The first line with words is the shared line. Its depth on the page is the owner's.
+- Any other line at the left edge moves in one level, with what's under it. The other person sees it move in too.
+- Blank lines at the edges stay in the room. They're someone about to type, and aren't put on the page or taken away.
+- Everything deleted: what's under the line goes, the line itself stays. What they write next replaces its words.
+
+Their page's name follows the line's title, with the next words sent. Renaming their page doesn't rename the line.
+
+### Case by case
+| | |
+|---|---|
+| Renamed, ticked | Ordinary edits, either side. Both at once: as in "When edits overlap" |
+| Indented or moved within the page, by the owner | The link follows. Edits made inside it meanwhile go with it: the line is merged apart from the rest of the page, which has only a marker where it goes. A 2.9.4 device merges the page whole, so there "moving a line while another edits it can leave both copies" still holds |
+| Indented by the other person | No change on the page; it moves back on theirs |
+| Moved to another page, or deleted, by the owner | Nothing more goes either way. Back within a minute (ten, if it went on another device), by undo or paste, and it carries on, with what the other person wrote meanwhile. After that the link ends; they keep their copy |
+| Deleted by the other person | The line stays, what's under it goes. If they delete only its title, the next line takes its place |
+| Sublines, folds, code | Sublines and code are text and go along. Folds and logged pomodoros aren't sent |
+| A shared line inside a shared line | Two rooms, one keeper. Each is merged in turn |
+| A shared line on a shared page | One device keeps the line, as above |
+| View-only and editable links to one line | Separate records and keys. Ending one leaves the other |
+| The other person has an account | Their page is theirs, with a live link, as today |
+| Ending it | The room is deleted and the entry becomes `0`. Both sides keep what they have. The page was already whole in the account, so there's nothing to put back |
+| The page deleted | The link ends |
+
+When it isn't certain which line is the shared one, nothing is sent or taken in (see "Following the line"). That includes a page both sides changed where the line can't be found on one of them: merging it whole could have put a line from the rest of the page in under it.
+
+### When an app that doesn't know the line changed it
+Versions before this feature (2.12 and earlier) merge a page whole and don't know where the shared line ends. So can someone with the link to the whole page. A private line can land under the shared one, or a line meant for it beside it, and afterwards that looks the same as the owner doing it on purpose. So it's noticed before anything is sent, and the line is **paused**: nothing goes to the other person or comes from them until its owner has looked and resumed.
+
+- **The prints.** With each text a newer device writes, it leaves `g`, a hash of the page's text, and `c`, a hash of the line with what's under it. Older apps can't. In the account they're in the line's entry; in a whole page's room they're in `c`, by the line's `q` (8 characters that say nothing about it).
+- **In an account, any change an older app makes to that page's text pauses the line**, also one beside it. Its timer, its settings and its other pages don't.
+- **On a page that's shared whole**, someone editing elsewhere on it in a newer app pauses nothing: `c` still fits. A change in the line does, and so does any write by an older app, which drops the prints.
+- **`mess`:** a device that merged the page whole while it had words of its own to add vouches for nothing until the others have all of it. It pauses the line again, because the owner can't have seen that merge.
+- **While paused** the page is merged whole, like any other. Your own devices go on as usual.
+- **Resuming** (Share, with the line open) is for the page as the owner sees it. If it changes before the account has heard, it stays paused. On a page that's shared whole, only the device that keeps the line can resume it.
+
+With an older Mac in regular use on that page, this pauses often. Updating it is the way out, and the app says so.
+
+### Known limits
+- Versions up to 2.10 can double a line by themselves when they merge a page, shared or not (fixed in 2.11). The line is paused by then, so the owner sees it before the other person does.
+- On a page that's shared whole too, a line of it you deleted while someone there changed it can come back beside the shared line, where the other person doesn't see it.
+- On a page that's shared whole too, if someone there moves the shared line while one of your devices adds a line under it, the new one can stay where the shared line was. It's on your page, beside the shared line, and the other person doesn't see it. Nothing pauses, because what's under the shared line didn't change. The other way round, a private line landing under it, always changes `c`, so that does pause.
+- On a page that's shared whole too, only one of the owner's devices keeps the line. If that device is gone for good, end the link and make a new one.
+
+- A shared line too long for its room (400,000 characters once packed) says so and isn't sent until it's shorter. The page still syncs between your own devices.
+
+### Three rules the random test taught
+- What came from the account is noted as agreed before anything is waited for. Otherwise an app closed in between takes those words for its own, and they double.
+- A line that crosses the shared one's edge is settled before the parts are merged (`across`). Otherwise it's new in one part and gone from another, and stays in both if the other side changed or moved it too.
+- After a merge, nothing may be under the marker that stands for a shared line (`clear` in `mergeAround`). Otherwise a line from the rest of the page is shared by mistake.
+
+Tests: "edited together" in `tests/sync.test.mjs` (random edits, and case by case; `RUNS`, `SEED` and `TRACE=1` help with a failure) and `apps/web/e2e/edit-together.spec.ts`.
+
+### What it costs
+An idle check asks once for the account and once per shared line, as for any live link. An edit is one write to the account and one to the room, and the account notes the room's new version at the next check, or with the next edit.
 
 ## When an answer is lost
 A write can land while its answer doesn't come back. The client notes each write before sending it (`sent` in its own state): the first 16 characters, which are random and so name that write. Its words go in `said`, apart from the names, so that 2.9.2 can still read `sent` if someone goes back to it. What's stored also carries `past`, the names (8 characters each) of the last 40 writes it was built on. So a device finds its own write even when others have written on top, and what it said then is what was last agreed. Without that, its own words would be merged as someone else's: a changed number would leave two lines, and a deleted line would come back.
@@ -155,6 +249,7 @@ Edits go out 0.9s after a pause in the typing, or every 4s without one. On a pag
 The 45s rule lets a pause made on another device arrive before this one rings. With the Mac window hidden and nothing running, the menu bar panel can be up to 2 minutes behind another device.
 
 ## When edits overlap
+- A line moved on one side and changed on the other is one line, in its new place, with the change (`moves` in `web/sync/merge.js`; after 2.10). Only when its name is on the page once.
 - Two changes to one line join if they're in different places (words, or the estimate). If one side is the other with more typed, the longer one stays. The same words changed two ways: both lines are kept.
 - What arrived becomes "last agreed" the moment it's in the app, even if this device's own send is then refused. Otherwise the other person's words look like this device's edit on the next try, and come back as a second line.
 - A page with a live link also syncs through the account. The link decides its words, also while it can't be reached (they wait on the device). The account carries a copy, put there only by the device that wrote them, and never over words the link hasn't had. If that server is down, a shared page's words don't move between your own devices either, until it's back.

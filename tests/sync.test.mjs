@@ -3,7 +3,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
 import { createServer } from 'node:http';
-import { mkdtemp, readdir, readFile, rm } from 'node:fs/promises';
+import { mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { execFileSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createRequire } from 'node:module';
@@ -212,26 +213,29 @@ function cutOut(p, line) {
   let end = line; while (end + 1 < l.length && l[end + 1].trim() && ind(l[end + 1]) > ind(l[line])) end++;
   return { kind: p.kind, name: l[line].trim().replace(/ - .*/, ''), text: l.slice(line, end + 1).map((x) => x.slice(ind(l[line]))).join('\n') };
 }
-function device(pages = {}) {
+function device(pages = {}, client = C) {
   const d = {
     docs: structuredClone(pages), settings: { pomo: 25, theme: 'dark' }, run: null, notes: [], n: 0, net: true, samples: new Set(), saved: null, hang: null, held: [], lose: 0, // how many writes land without their answer getting here
   };
   const host = {
     pages: () => structuredClone(d.docs), order: () => Object.keys(d.docs),
     extras: () => structuredClone({ settings: d.settings, wins: { day: '', n: 0 }, pomoStreak: 0, run: d.run }),
-    apply: (v) => { d.docs = Object.fromEntries(v.order.map((id) => [id, structuredClone(v.pages[id])])); d.settings = { ...v.settings }; d.run = structuredClone(v.run.v); },
+    apply: (v) => { d.docs = Object.fromEntries(v.order.map((id) => [id, structuredClone(v.pages[id])])); d.settings = { ...v.settings }; d.run = structuredClone(v.run.v); d.applied?.(); },
     page: (id) => (d.docs[id] ? { ...d.docs[id] } : null),
-    applyPage: (id, p) => { Object.assign(d.docs[id], p); },
+    applyPage: (id, p) => { Object.assign(d.docs[id], p); d.applied?.(); },
     addPage: (p) => { const id = `got${d.n++}${Math.random()}`; d.docs[id] = { ...p }; return id; },
-    branch: (id, line) => cutOut(d.docs[id], line), untouched: (id) => d.samples.has(id), busy: () => false, backup: () => {}, changed: () => {}, note: (t) => d.notes.push(t),
+    branch: (id, line) => cutOut(d.docs[id], line), title: (kind, line) => cutOut({ kind, text: line }, 0)?.name ?? '', untouched: (id) => d.samples.has(id), busy: () => false, backup: () => {}, changed: () => {}, note: (t) => d.notes.push(t),
   };
-  d.sync = C.createSync({ host, server: base, storage: { get: () => d.saved, set: (s) => { d.saved = s; } }, fetch: async (u, o) => {
+  // `use`: the app on this device replaced by another version, with what it had kept.
+  d.use = (c) => { d.sync = c.createSync({ host, server: base, storage: { get: () => d.saved, set: (s) => { d.saved = s; } }, fetch: async (u, o) => {
     if (!d.net) throw new TypeError('offline');
+    if (d.flaky?.()) throw new TypeError('never got there');
     if (d.hang?.(String(u), o)) await new Promise((ok, no) => d.held.push({ ok, no })); // no answer, until a test lets go
     const res = await fetch(u, o);
     if (d.lose && o.method === 'PUT' && res.ok) { d.lose--; throw new TypeError('the answer was lost'); }
     return res;
-  } });
+  } }); };
+  d.use(client);
   return d;
 }
 const page = (text, name = 'Today') => ({ kind: 'plan', name, text });
@@ -838,7 +842,7 @@ const send = (method, path, body, token) => fetch(base + path, { method, headers
 /** Everything the server has stored, as text. */
 async function stored() {
   if (onRedis) return [...redis.data].map(([k, x]) => [k, x.v]);
-  const out = []; for (const kind of await readdir(dir)) for (const f of await readdir(join(dir, kind))) out.push([`:${kind}:${f.replace(/\.json$/, '')}`, await readFile(join(dir, kind, f), 'utf8')]);
+  const out = []; for (const kind of await readdir(dir)) for (const f of (await readdir(join(dir, kind))).filter((n) => n.endsWith('.json'))) out.push([`:${kind}:${f.replace(/\.json$/, '')}`, await readFile(join(dir, kind, f), 'utf8')]);
   return out;
 }
 const SECRET = L('Sam’s surprise party', '  Book the zeppelin - 20', 'Launch', '  Copy - 30', '    Hero', '    Pricing', '  Build - 60', 'Quarterly numbers - 25');
@@ -1019,6 +1023,328 @@ test('the line you have open stays on your device', async () => {
   a.docs.p.text += '\n  b'; await a.sync.sync(); await b.sync.sync(); assert.match(b.docs.p.text, /b$/); assert.equal(b.docs.p.zoom ?? null, null, 'nor does it go along with an edit');
 });
 
+// ─── Editing one line together (docs/SYNC.md) ───
+/** The client as Macs on that version have it, or null where the tag isn't (a shallow clone). */
+const oldOnes = new Map(), OLD = process.env.OLD?.split(',') ?? ['v2.9.4', 'v2.10', 'v2.12'], AT = { 'v2.12': '07a4f2a' };
+test.after(async () => { for (const x of oldOnes.values()) if (x) await rm(x.at, { recursive: true, force: true }); });
+async function oldClient(tag) {
+  if (!oldOnes.has(tag)) {
+    const at = await mkdtemp(join(tmpdir(), 'dyna-old-'));
+    try { for (const f of ['client.js', 'merge.js']) await writeFile(join(at, f), execFileSync('git', ['show', `${AT[tag] ?? tag}:web/sync/${f}`], { cwd: new URL('..', import.meta.url), stdio: ['ignore', 'pipe', 'ignore'] })); oldOnes.set(tag, { at, client: require(join(at, 'client.js')) }); }
+    catch { await rm(at, { recursive: true, force: true }); oldOnes.set(tag, null); }
+  }
+  return oldOnes.get(tag)?.client ?? null;
+}
+const depth = (x) => x.length - x.trimStart().length;
+/** Where the shared line is, by the word in it that nobody changes. */
+const endOf = (l, i) => { let e = i; for (let n = i + 1; n < l.length; n++) { if (!l[n].trim()) continue; if (depth(l[n]) <= depth(l[i])) break; e = n; } return e; };
+const tidy = (t) => t.replace(/^\s*\n|\n\s*$/g, '').split('\n').map((x) => (x.trim() ? x : '')).join('\n');
+
+const seenPauses = [], madeTwice = [];
+async function randomEdits(seed, { old = [], account = true, whole = false, reader = '', guests = 2, steps = 26, asPage = false } = {}) {
+  const start = seed; const rnd = (n) => (seed = (seed * 16807) % 2147483647) % n, say = `seed ${start} ${JSON.stringify({ old, account, whole, reader, guests })}`;
+  const word = () => Array.from({ length: 8 }, () => 'abcdefghijklmnopqrstuvwxyz'[rnd(26)]).join('');
+  next(`both-${start}-${old}-${whole}-${account}-${reader}`);
+  const outside = new Set(), inside = new Set(), gone = new Set(), by = new Map(), fresh = (set, who) => { const w = word(); set.add(w); by.set(w, who); return w; };
+  const o1 = device(), owners = [o1]; const O = (w) => fresh(outside, w), I = (w) => fresh(inside, w), root = `root${word()}`;
+  o1.docs.p = page(L(O(o1), `  ${O(o1)} - 5`, O(o1), `  ${root} - 10`, `    ${I(o1)}`, `    ${I(o1)} - 5`, `  ${O(o1)}`, O(o1)), `private${word()}`);
+  if (asPage) { outside.clear(); inside.clear(); o1.docs.p = page(L(`${root} - 10`, `  ${I(o1)}`, `  ${I(o1)} - 5`), 'x'); }
+  if (account) {
+    await signIn(o1); const o2 = device(); owners.push(o2); for (const v of old) owners.push(device({}, await oldClient(v)));
+    for (const d of owners.slice(1)) { await signIn(d); await d.sync.enterKey(o1.sync.recoveryKey()); }
+  }
+  const pageUrl = whole ? await o1.sync.share('p') : null; if (whole) await o1.sync.sync();
+  const code = codeOf(asPage ? await o1.sync.share('p') : await o1.sync.shareLine('p', 3)); await o1.sync.sync();
+  for (const d of owners) await d.sync.sync();
+  sub = `guest-${start}-${old}-${whole}-${account}-${reader}`; const g1 = device(), id = await g1.sync.join(code), others = [g1];
+  if (guests > 1) { await signIn(g1); const g2 = device(); others.push(g2); await signIn(g2); await g2.sync.enterKey(g1.sync.recoveryKey()); }
+  // Someone with the link to the whole page, who may see all of it and doesn't know where the line ends.
+  const r1 = reader ? device({}, reader === 'new' ? C : await oldClient(reader)) : null, rid = r1 && await r1.sync.join(codeOf(pageUrl)), pagers = [...owners, ...(r1 ? [r1] : [])];
+  const all = [...pagers, ...others], docOf = (d) => d.docs[d === r1 ? rid : owners.includes(d) ? 'p' : id];
+  // Older versions can double a line by themselves when they merge a page, shared or not: up to 2.10 any line that moved,
+  // 2.11 one that got a date too. 2.12 doesn't. Whoever has it
+  // twice first made it: if that's one of those, it isn't the link's doing.
+  const theirsTwice = new Set(), twice = new Set(), older = new Set([...owners.slice(2), ...(r1 && reader === 'v2.10' ? [r1] : [])]);
+  const count = (d) => { const t = docOf(d)?.text ?? ''; for (const w of [...by.keys(), root]) if (!twice.has(w) && t.split(w).length > 2) { twice.add(w); if (older.has(d)) theirsTwice.add(w); } };
+  for (const d of all) d.applied = () => count(d);
+  // The owner looks at what's under a paused line, puts it right, and goes on.
+  let resumed = 0;
+  const pausedAt = (d) => { const t = docOf(d)?.text.split('\n') ?? []; return t.findIndex((x, i) => x.includes(root) && d.sync.pausedLine?.('p', i)); };
+  const look = async (d) => {
+    const at = pausedAt(d); if (at < 0 || !d.sync.pausedLine('p', at).here) return false; const l = docOf(d).text.split('\n'), end = endOf(l, at), has = (x, set) => [...set].some((w) => x.includes(w)), pad = ' '.repeat(depth(l[at]));
+    // What's private goes out, what was meant for inside goes back, and a second copy an older app made goes.
+    const seen = new Set(), once = (x) => { const w = /[a-z]{8,}/.exec(x)?.[0]; if (!w || !theirsTwice.has(w)) return true; if (seen.has(w)) return false; seen.add(w); return true; };
+    const own = l.slice(at + 1, end + 1).filter((x) => !has(x, outside) && !x.includes(root)).filter(once), strays = l.slice(at + 1, end + 1).filter((x) => has(x, outside)).map((x) => x.trim()), rest = [...l.slice(0, at), ...l.slice(end + 1)].filter((x) => !x.includes(root));
+    const back = rest.filter((x) => has(x, inside)).filter(once).map((x) => `${pad}  ${x.trim()}`), n = l.slice(0, at).filter((x) => !has(x, inside) && !x.includes(root)).length, kept = rest.filter((x) => !has(x, inside)), all = [...strays, ...kept.slice(0, n)].filter(once);
+    // Where a second copy went, what was under it mustn't end up under the shared line.
+    const below = kept.slice(n).filter(once); for (let i = 0; i < below.length && (!below[i].trim() || depth(below[i]) > depth(l[at])); i++) below[i] = below[i].trim() && pad + below[i].trim();
+    docOf(d).text = [...all, l[at], ...own, ...back, ...below].join('\n'); d.sync.follow();
+    const now = docOf(d).text.split('\n').findIndex((x) => x.includes(root)), r = d.sync.lineOf('p', now); trace('looked'); if (!r) return false; try { await d.sync.resumeLine(r); resumed++; } catch {} trace('resumed'); return true;
+  };
+  const room = C.readLink(code), spied = async () => { const x = onRedis ? redis.data.get([...redis.data.keys()].find((k) => k.endsWith(`:rooms:${room.r}`))).v : await readFile(join(dir, 'rooms', `${room.r}.json`), 'utf8'); const t = JSON.stringify(await C.open(room.k, JSON.parse(x).data)); for (const w of [...outside, 'private']) assert.ok(!t.includes(w), `${say}: “${w}” is in the room: ${t}`); };
+  // Whose the dates on a line are: someone who sees it, often not whoever wrote it.
+  const dated = new Map(), dater = (w) => { const who = outside.has(w) ? pagers : all; return who[[...w].reduce((n, c) => n + c.charCodeAt(0), 0) % who.length]; };
+  let wild = true; for (const d of all) d.flaky = () => wild && !rnd(9);
+  const edit = (d) => {
+    const doc = docOf(d); if (!doc) return; const mine = pagers.includes(d), l = doc.text.split('\n'), at = l.findIndex((x) => x.includes(root)), end = at < 0 ? -1 : endOf(l, at), how = asPage ? 4 + rnd(10) : rnd(14);
+    const put = () => { doc.text = l.join('\n'); if (d.sync.follow) d.sync.follow(); };
+    const wordIn = (x) => /[a-z]{8,}/.exec(x)?.[0];
+    if (mine && how < 3) { // outside the line
+      const spots = l.flatMap((_, i) => (i <= at || i > end + 1 || at < 0 ? [i] : [])), i = spots[rnd(spots.length)];
+      if (i === at || !l[i]?.trim() || how) { const after = rnd(2) ? end + 1 : l.length, deep = i > end ? (after === end + 1 ? rnd(2) * depth(l[at]) : 0) : i > 0 && i <= at ? Math.min(depth(l[i]), depth(l[i - 1]) + 2) : 0; l.splice(i > end ? after : i, 0, ' '.repeat(deep) + O(d)); return put(); }
+      const w = wordIn(l[i]); if (w && outside.has(w) && (i + 1 >= l.length || depth(l[i + 1]) <= depth(l[i]))) { gone.add(w); l.splice(i, 1); } return put();
+    }
+    if (at < 0) return;
+    if (mine && how === 3) { // the line moves, with what's under it
+      const block = l.splice(at, end - at + 1); const tops = l.flatMap((x, i) => (x.trim() && !depth(x) ? [i] : [])), to = rnd(2) ? l.length : tops[rnd(tops.length)] ?? l.length, cut = depth(block[0]);
+      l.splice(to, 0, ...block.map((x) => x.slice(Math.min(cut, depth(x))))); return put();
+    }
+    if (how > 11) { // a date on a line, the shared one too, set, changed or taken off; each line's dates are one device's, its size another's
+      const spots = l.flatMap((x, i) => { const w = wordIn(x); return w && dater(w) === d ? [i] : []; }), i = spots[rnd(spots.length)]; if (i === undefined) return;
+      const w = wordIn(l[i]), day = `2027-0${rnd(9) + 1}-1${rnd(10)}`, date = ['', ` !${day}`, ` !by ${day}`, ' !every fri', ' !20', ` !${day} !by 2028-01-01`][rnd(6)];
+      l[i] = l[i].replace(/ !.*$/, '') + date; dated.set(w, date); return put();
+    }
+    const i = at + 1 + rnd(end - at + 1), base = depth(l[at]);
+    if (how < 8) { l.splice(i, 0, ' '.repeat(mine || asPage || rnd(4) ? base + 2 : base) + I(d) + (rnd(2) ? ' - 5' : '')); return put(); }
+    const n = at + 1 + rnd(Math.max(1, end - at)); if (n > end || !l[n].trim()) return; const w = wordIn(l[n]);
+    if (how === 8 && (n === end || depth(l[n + 1]) <= depth(l[n]))) { gone.add(w); l.splice(n, 1); }
+    else if (how === 9 && by.get(w) === d) l[n] = l[n].replace(/^(.*?)(?: - \d+)?( !.*)?$/, (_, a, b = '') => `${a} - ${rnd(90) + 1}${b}`);
+    else if (how === 10 && !/✓/.test(l[n])) l[n] = l[n].replace(/\S/, (c) => `✓ ${c}`);
+    else if (how === 11 && !mine) l.push('');
+    put();
+  };
+  // TRACE=1 SEED=… RUNS=1 writes down every change to every copy.
+  if (process.env.TRACE) console.log(`RUN ${say}`);
+  const logged = all.map(() => ''); function trace(what) { if (process.env.TRACE) all.forEach((d, i) => { const t = docOf(d)?.text ?? ''; if (t !== logged[i]) console.log(`${what} · ${i}${pausedAt(d) >= 0 ? ' paused' : ''}: ${t.split('\n').join(' | ')}`); logged[i] = t; }); }
+  const spy = process.env.TRACE && setInterval(() => trace('sync'), 0);
+  const work = [];
+  for (let k = 0; k < steps; k++) {
+    const d = all[rnd(all.length)]; trace('sync'); edit(d); trace(`edit ${k}`);
+    if (!rnd(6)) { const x = all[rnd(all.length)]; x.net = !x.net; }
+    if (!rnd(7)) all[rnd(all.length)].lose = 1;
+    if (!rnd(9)) all[rnd(all.length)].sync.reload();
+    if (rnd(3)) work.push(d.sync.sync()); if (!rnd(2)) work.push(all[rnd(all.length)].sync.sync());
+    if (!rnd(3)) await Promise.all(work.splice(0)); else await new Promise((ok) => setTimeout(ok, rnd(8)));
+    if (!rnd(8)) await spied();
+    if (old.length || reader) { const o = owners[rnd(2) % owners.length]; if (!rnd(3) && pausedAt(o) >= 0) await look(o); }
+  }
+  wild = false; for (const d of all) { d.net = true; d.lose = 0; } await Promise.all(work); clearInterval(spy); trace('sync');
+  const settled = async () => { for (let k = 0; k < 7; k++) { for (const d of all) { await d.sync.sync(); trace(`end ${k}`); } ahead += 21e3; } };
+  await settled(); await spied();
+  if (rnd(2)) for (const d of owners.slice(2)) { d.use(C); older.delete(d); trace('updated'); } // or they stay as they are, and do nothing
+  for (let k = 0; k < 3 && owners.some((d) => pausedAt(d) >= 0); k++) { for (const d of owners.slice(0, 2)) if (await look(d)) break; await settled(); await spied(); }
+  const pauses = all.flatMap((d) => d.notes).filter((x) => /paused/.test(x)).length; seenPauses.push(pauses, resumed); madeTwice.push(theirsTwice.size);
+  if (!old.length && !reader) assert.equal(pauses, 0, `nothing to pause for: ${say}`);
+  assert.ok(!owners.some((d) => pausedAt(d) >= 0), `it goes on: ${say}`);
+  const text = o1.docs.p.text, l = text.split('\n'), at = l.findIndex((x) => x.includes(root)), dump = () => `${say}\n${all.map((d, i) => `── ${i}\n${docOf(d)?.text}`).join('\n')}`;
+  for (const d of owners) assert.equal(d.docs.p.text, text, `the owner's devices agree: ${dump()}`);
+  for (const d of others) assert.equal(docOf(d).text, docOf(g1).text, `the other person's devices agree: ${dump()}`);
+  assert.ok(at >= 0, `the line is there: ${dump()}`);
+  const shared = l.slice(at, endOf(l, at) + 1).map((x) => x.slice(Math.min(depth(x), depth(l[at])))).join('\n');
+  assert.equal(tidy(docOf(g1).text), tidy(shared), `both sides have the same: ${dump()}`);
+  // A line someone deleted while two others each changed it can come back as both (as with a link to a whole page).
+  for (const w of [...outside, ...inside, root]) {
+    const n = text.split(w).length - 1; if (n === 2 && gone.has(w) && process.env.ALL) console.log(`TWICE ${say}`);
+    assert.ok(n === 1 || ((gone.has(w) || theirsTwice.has(w)) && (n <= 2 || theirsTwice.has(w)) && (n || gone.has(w))), `“${w}” is there ${n} times${gone.has(w) ? ' (deleted)' : ''}: ${dump()}`);
+    // Someone with the whole page wrote it, or it was deleted and their change brought it back: it may be beside the line.
+    if (!outside.has(w) && r1 && (by.get(w) === r1 || gone.has(w))) assert.ok(docOf(g1).text.split(w).length - 1 <= n, `“${w}” is only with the other person: ${dump()}`);
+    else if (!outside.has(w)) assert.equal(docOf(g1).text.split(w).length - 1, n, `“${w}” on both sides: ${dump()}`); else for (const d of others) assert.ok(!d.saved.includes(w) && !JSON.stringify(d.docs).includes(w), `“${w}” reached the other person: ${dump()}`);
+  }
+  // With nothing older about and nothing put right by hand, each line has the dates it was last given.
+  if (!old.length && !reader) for (const [w, date] of dated) if (!gone.has(w)) assert.equal(/ !.*$/.exec(l.find((x) => x.includes(w)))?.[0] ?? '', date, `the dates of “${w}”: ${dump()}`);
+  await spied(); for (const d of others) assert.ok(!/private/.test(JSON.stringify(d.docs) + d.saved), say);
+  const was = all.map((d) => [d.saved && JSON.parse(d.saved).version, docOf(d).text]); for (const d of all) await d.sync.sync();
+  assert.deepEqual(all.map((d) => [d.saved && JSON.parse(d.saved).version, docOf(d).text]), was, `and they're done: ${say}`);
+}
+const RUNS = +process.env.RUNS || 12, FROM = +process.env.SEED || 1000;
+for (const [what, o] of Object.entries({ ...(process.env.ASPAGE ? { 'BASELINE': { asPage: true }, 'OLDBASE': { asPage: true, old: ['v2.9.4'] } } : {}),
+  'two devices each': {}, ...Object.fromEntries(OLD.map((v) => [`and a Mac on ${v.slice(1)}`, { old: [v] }])), 'and two older Macs': { old: ['v2.9.4', 'v2.10'] },
+  'without accounts': { account: false, guests: 1 }, 'on a page that’s shared too': { whole: true }, 'on a shared page without an account': { whole: true, account: false, guests: 1 },
+  'on a page someone else edits': { whole: true, reader: 'new' }, 'on a page someone edits in 2.10': { whole: true, reader: 'v2.10' }, 'on a shared page, and a Mac on 2.10': { whole: true, old: ['v2.10'] },
+})) test(`a line edited together, ${what}: nothing lost, doubled or shown (random edits)`, async (t) => {
+  for (const v of [...(o.old ?? []), ...(o.reader && o.reader !== 'new' ? [o.reader] : [])]) if (!(await oldClient(v))) return t.skip(`the tag ${v} isn’t here`);
+  const failed = []; seenPauses.length = madeTwice.length = 0; for (let i = 0; i < RUNS; i++) await randomEdits(FROM + i * 7919, o).catch((e) => failed.push(e));
+  if (process.env.ALL) { failed.forEach((e) => console.log('ALL ' + e.message.split('\n')[0].slice(0, 300))); console.log(`RESULT ${what}: ${RUNS - failed.length}/${RUNS}, paused in ${seenPauses.filter((n, i) => !(i % 2) && n).length}, resumed ${seenPauses.filter((_, i) => i % 2).reduce((a, b) => a + b, 0)}, doubled by the older app itself in ${madeTwice.filter(Boolean).length}`); }
+  if (failed.length) assert.fail(`${failed.length} of ${RUNS} runs failed. The first: ${failed[0].stack}`);
+});
+// ─── Case by case ───
+const bullet = () => page(L('Sam’s surprise party', 'Launch', '  Copy - 30', '    Hero', '    Pricing', '  Build - 60', 'Quarterly numbers - 25'), 'Private notebook');
+const under1 = (d) => { const l = d.docs.p.text.split('\n'), i = l.findIndex((x) => /Hero/.test(x)) - 1; return l.slice(i, endOf(l, i) + 1).map((x) => x.slice(depth(l[i]))).join('\n'); };
+const settle = async (...ds) => { for (let i = 0; i < 4; i++) for (const d of ds) await d.sync.sync(); };
+const change = async (d, id, f) => { d.docs[id].text = f(d.docs[id].text); d.sync.follow(); await d.sync.sync(); };
+/** The owner with two devices (or one and no account), someone else, and the page's "Copy" edited together. */
+async function together(who, account = true) {
+  next(who); const a = device({ p: bullet() }), b = account ? device() : null;
+  if (account) { await signIn(a); await signIn(b); await b.sync.enterKey(a.sync.recoveryKey()); }
+  const url = await a.sync.shareLine('p', 2); await settle(...[a, b].filter(Boolean));
+  const g = device(), id = await g.sync.join(codeOf(url)); return { a, b, g, id, url };
+}
+for (const account of [true, false]) test(`a line edited together, ${account ? 'in an account' : 'without one'}: renamed, ticked, moved, indented, emptied, by either side`, async () => {
+  const { a, b, g, id, url } = await together(`both-cases-${account}`, account), all = [a, b, g].filter(Boolean);
+  assert.deepEqual(g.docs[id], { kind: 'plan', name: 'Copy', text: L('Copy - 30', '  Hero', '  Pricing') }); assert.equal(await a.sync.shareLine('p', 2), url, 'one link to a line');
+  await change(a, 'p', (t) => t.replace('Copy - 30', '✓ Words - 45')); await change(g, id, (t) => t.replace('  Pricing', '  Prices\n  Footer')); await settle(...all);
+  assert.equal(g.docs[id].text, L('✓ Words - 45', '  Hero', '  Prices', '  Footer')); assert.equal(under1(a), g.docs[id].text);
+  // Moved to the top level and the end of the page, while the other person writes in it.
+  g.docs[id].text = g.docs[id].text.replace('Hero', 'Hero by g');
+  await change(a, 'p', () => L('Sam’s surprise party', 'Launch', '  Build - 60', 'Quarterly numbers - 25', '✓ Words - 45', '  Hero', '  Prices', '  Footer')); await settle(...all);
+  assert.equal(a.docs.p.text, L('Sam’s surprise party', 'Launch', '  Build - 60', 'Quarterly numbers - 25', '✓ Words - 45', '  Hero by g', '  Prices', '  Footer'));
+  // The left edge, a subline, a line above, and the whole of it indented: all of it stays inside, in its order.
+  await change(g, id, (t) => L('  ✓ Words - 45', '    //> a subline', ...t.split('\n').slice(1).map((x) => `  ${x}`), 'Left edge', '  its own', '')); await settle(...all);
+  assert.equal(under1({ docs: { p: { text: a.docs.p.text.replace('  //> a subline\n', '') } } }), L('✓ Words - 45', '  Hero by g', '  Prices', '  Footer', '  Left edge', '    its own'));
+  assert.equal(tidy(g.docs[id].text), L('✓ Words - 45', '  //> a subline', '  Hero by g', '  Prices', '  Footer', '  Left edge', '    its own')); assert.match(a.docs.p.text, /^Sam’s.*\nLaunch\n {2}Build - 60\nQuarterly numbers - 25\n✓ Words/);
+  // Everything deleted by the other person: the line stays. What they write next takes its place.
+  await change(g, id, () => ''); await settle(...all); assert.equal(a.docs.p.text, L('Sam’s surprise party', 'Launch', '  Build - 60', 'Quarterly numbers - 25', '✓ Words - 45')); assert.equal(g.docs[id].text, '');
+  await change(g, id, () => 'Fresh start'); await settle(...all); assert.equal(a.docs.p.text.split('\n').at(-1), 'Fresh start'); assert.equal(g.docs[id].text, 'Fresh start');
+  if (b) assert.equal(b.docs.p.text, a.docs.p.text);
+});
+test('a line edited together, renamed by both at once: both names stay, inside it, the same on every side', async () => {
+  const { a, b, g, id } = await together('both-rename');
+  a.docs.p.text = a.docs.p.text.replace('Copy - 30', 'Words - 30'); a.sync.follow(); g.docs[id].text = g.docs[id].text.replace('Copy - 30', 'Texts - 30'); await settle(a, g, b);
+  const t = g.docs[id].text; assert.match(t, /Words/); assert.match(t, /Texts/); assert.equal(t.split('\n').filter((x) => !/^ /.test(x)).length, 1); assert.equal(b.docs.p.text, a.docs.p.text);
+  for (const w of ['Hero', 'Pricing', 'Words', 'Texts']) { assert.equal(t.split(w).length, 2, w); assert.equal(a.docs.p.text.split(w).length, 2, w); } assert.ok(!/party|Build|Quarterly/.test(t));
+});
+for (const account of [true, false]) test(`a line edited together, deleted ${account ? 'in an account' : 'without one'}: an undo brings it back with what was written meanwhile, and after a minute the link ends`, async () => {
+  const { a, b, g, id } = await together(`both-gone-${account}`, account), all = [a, b, g].filter(Boolean), whole = a.docs.p.text, without = whole.split('\n').filter((_, i) => i < 2 || i > 4).join('\n');
+  await change(a, 'p', () => without); await settle(...all); assert.match(g.docs[id].text, /Hero/);
+  await change(g, id, (t) => `${t}\n  meanwhile`); await settle(...all); assert.equal(a.docs.p.text, without);
+  await change(a, 'p', () => whole); await settle(...all); assert.equal(a.docs.p.text, whole.replace('    Pricing', '    Pricing\n    meanwhile')); assert.ok(a.sync.lineOf('p', 2));
+  // On another page it isn't this line any more.
+  a.docs.q = page('Elsewhere', 'Q'); await change(a, 'p', () => without); ahead += 61e3; await settle(...all);
+  assert.deepEqual(a.notes, ['The line you shared is gone, so its live link has ended.']); assert.equal(g.sync.linked(id), null); assert.match(g.docs[id].text, /meanwhile/); assert.equal(a.docs.p.text, without); if (b) { assert.equal(b.docs.p.text, without); assert.deepEqual(b.sync.together('p'), []); }
+});
+test('a line edited together, with dates: they go both ways, join with a new size, and the page’s own stay home', async () => {
+  const { a, b, g, id } = await together('both-dates');
+  a.docs.p.kind = 'project'; a.docs.p.meta = ['due: 2027-09-09'];
+  await change(a, 'p', (t) => t.replace('Copy - 30', 'Copy - 30 !by 2027-02-01').replace('Quarterly numbers - 25', 'Quarterly numbers - 25 !2027-08-08')); await settle(b, g);
+  assert.match(g.docs[id].text, /^Copy - 30 !by 2027-02-01$/m);
+  // Each changes a part of the same lines before hearing of the other's.
+  a.docs.p.text = a.docs.p.text.replace('Hero', 'Hero - 15').replace('Copy - 30', 'Copy - 45'); g.docs[id].text = g.docs[id].text.replace('Hero', 'Hero !every fri').replace('02-01', '02-03'); a.sync.follow(); g.sync.follow();
+  await settle(a, g, b); const want = L('Copy - 45 !by 2027-02-03', '  Hero - 15 !every fri', '  Pricing');
+  assert.equal(under1(a), want); assert.equal(under1(b), want); assert.equal(tidy(g.docs[id].text), want);
+  assert.match(b.docs.p.text, /^Quarterly numbers - 25 !2027-08-08$/m); assert.deepEqual(a.docs.p.meta, ['due: 2027-09-09']);
+  assert.ok(!/2027-0[89]|Quarterly/.test(JSON.stringify(g.docs) + g.saved), 'nothing else of the page reached them');
+});
+test('a line edited together, ended from either of your devices: everyone keeps what they have, and it stays ended', async () => {
+  const { a, b, g, id, url } = await together('both-end'); const view = await a.sync.shareView('p', 2); await settle(a, b);
+  await change(g, id, (t) => `${t}\n  from g`); await settle(a, b, g);
+  const was = a.docs.p.text; assert.match(was, /from g/); assert.match((await see(view)).text, /from g/, 'who only looks sees it too');
+  await b.sync.stopLine(b.sync.lineOf('p', 2)); await settle(a, b, g); assert.equal(g.sync.linked(id), null); assert.ok(await see(view), 'the view-only link goes on');
+  g.docs[id].text += '\n  after'; await settle(g, a, b); for (const d of [a, b]) { assert.equal(d.docs.p.text, was); assert.deepEqual(d.sync.together('p'), []); } await assert.rejects(device().sync.join(codeOf(url)), (e) => e.status === 404);
+  const again = await a.sync.shareLine('p', 2); await a.sync.stopView(a.sync.viewOf('p', 2)); await ended(view); assert.ok(await device().sync.join(codeOf(again)), 'and the other way round');
+});
+test('a line inside a line, both edited together: each person has only theirs', async () => {
+  const { a, b, g, id } = await together('both-nested'); const outer = await a.sync.shareLine('p', 1); await settle(a, b); const h = device(), all = [a, b, g, h], big = await h.sync.join(codeOf(outer));
+  g.docs[id].text += '\n  from g'; h.docs[big].text = h.docs[big].text.replace('    Hero', '    Hero by h').replace('  Build - 60', '  Build - 90'); await settle(...all);
+  assert.equal(g.docs[id].text, L('Copy - 30', '  Hero by h', '  Pricing', '  from g')); assert.equal(h.docs[big].text, L('Launch', '  Copy - 30', '    Hero by h', '    Pricing', '    from g', '  Build - 90'));
+  assert.equal(a.docs.p.text, L('Sam’s surprise party', h.docs[big].text, 'Quarterly numbers - 25')); assert.equal(b.docs.p.text, a.docs.p.text);
+  await change(h, big, (t) => t.replace('  Build - 90\n', '').replace('Launch', 'Launch\n  Build - 90')); await settle(...all); assert.match(g.docs[id].text, /^Copy/); assert.ok(!/Build/.test(g.docs[id].text));
+});
+test('a line edited together, then its page shared too, then not: one device keeps it, then the account again', async () => {
+  const { a, b, g, id } = await together('both-page'), by = (d) => Object.values(JSON.parse(d.saved).lines)[0].by, h = device();
+  const pid = await h.sync.join(codeOf(await a.sync.share('p'))); await settle(a, b, g, h); assert.ok(by(a)); assert.equal(by(b), by(a));
+  await change(g, id, (t) => `${t}\n  from g`); await change(h, pid, (t) => `${t}\nfrom h`); await change(b, 'p', (t) => t.replace('Hero', 'Hero by b')); await settle(a, b, g, h);
+  const want = L('Sam’s surprise party', 'Launch', '  Copy - 30', '    Hero by b', '    Pricing', '    from g', '  Build - 60', 'Quarterly numbers - 25', 'from h'); for (const t of [a.docs.p.text, b.docs.p.text, h.docs[pid].text]) assert.equal(t, want); assert.equal(g.docs[id].text, L('Copy - 30', '  Hero by b', '  Pricing', '  from g'));
+  await a.sync.stop('p'); await settle(a, b, g); assert.equal(by(a), undefined); assert.equal(by(b), undefined);
+  a.net = false; await change(g, id, (t) => `${t}\n  once more`); await settle(b, g); assert.match(b.docs.p.text, /from g\n {4}once more\n {2}Build/, 'so any device carries it'); a.net = true; await settle(a, b); assert.equal(a.docs.p.text, b.docs.p.text);
+});
+test('a line edited together before signing in, and after signing out', async () => {
+  const { a, g, id } = await together('both-join', false); g.docs[id].text += '\n  before'; await g.sync.sync(); await signIn(a); const b = device(); await signIn(b); await b.sync.enterKey(a.sync.recoveryKey()); await settle(a, b, g);
+  assert.match(b.docs.p.text, /before/); assert.equal(b.sync.together('p').length, 1); await a.sync.signOut(); assert.equal(a.sync.together('p').length, 0);
+  a.docs.p.text += '\nsigned out'; await change(g, id, (t) => `${t}\n  after`); await settle(b, g, a); assert.match(b.docs.p.text, /before\n {4}after/); assert.ok(!/after/.test(a.docs.p.text));
+  await signIn(a); await settle(a, b, g); assert.equal(a.docs.p.text, b.docs.p.text); assert.match(a.docs.p.text, /before\n {4}after[^]*signed out/); assert.equal(a.sync.together('p').length, 1);
+});
+test('what’s in a shared line goes by indentation: a code block left open takes nothing in', async () => {
+  const text = L('Plan', '  ```', '  a = 1', 'Secret', '  ```', '  b = 2', '  ```'); next('both-code'); const a = device({ p: page(text) }), g = device(), id = await g.sync.join(codeOf(await a.sync.shareLine('p', 0)));
+  assert.equal(g.docs[id].text, L('Plan', '  ```', '  a = 1')); await change(g, id, (t) => `${t}\n  \`\`\`\n  \`\`\``); await settle(a, g); assert.ok(!/Secret|b = 2/.test(JSON.stringify(g.docs) + g.saved)); assert.equal(a.docs.p.text, L('Plan', '  ```', '  a = 1', '  ```', '  ```', 'Secret', '  ```', '  b = 2', '  ```'));
+});
+test('someone pressing Enter at the end of a shared line keeps their new line', async () => {
+  const { a, b, g, id } = await together('both-blank'); await change(g, id, (t) => `${t}\n  `); await change(a, 'p', (t) => t.replace('Hero', 'Hero 2')); await settle(a, b, g);
+  assert.equal(g.docs[id].text, L('Copy - 30', '  Hero 2', '  Pricing', '  ')); assert.match(a.docs.p.text, /Pricing\n {2}Build/);
+});
+test('with nothing new, a line edited together costs one look', async () => {
+  const { a, b, g } = await together('both-cost'); await settle(a, b, g); const real = globalThis.fetch, asked = []; globalThis.fetch = (u, o) => { if (String(u).startsWith(`${base}/api/`)) asked.push(`${o?.method} ${new URL(u).pathname.split('/')[2]}`); return real(u, o); };
+  try { await a.sync.sync(); } finally { globalThis.fetch = real; } assert.deepEqual(asked.sort(), ['GET rooms', 'GET vault']);
+});
+test('closed just as the account’s words reach the page: they aren’t taken for its own, and don’t double', async () => {
+  const { a, b, g, id } = await together('both-closed'); b.docs.p.text = b.docs.p.text.replace('    Pricing', '    Pricing\n    from b'); b.sync.follow();
+  await change(g, id, (t) => `${t}\n  from g`); await settle(a, g);
+  b.applied = () => { b.applied = null; queueMicrotask(() => b.sync.reload()); }; await b.sync.sync(); assert.equal(b.applied, null); assert.match(b.docs.p.text, /from g/);
+  await change(g, id, () => L('Copy - 30', 'Left edge', '  Hero', '  Pricing', '  from g')); await settle(a, b, g);
+  for (const t of [a.docs.p.text, b.docs.p.text, g.docs[id].text]) for (const w of ['from g', 'from b', 'Hero', 'Pricing']) assert.equal(t.split(w).length, 2, `${w}: ${t}`);
+});
+// ─── An app that doesn't know where the line ends ───
+const inRoom = async (url) => { const l = C.readLink(codeOf(url)); return JSON.stringify(await C.open(l.k, (await (await send('GET', `/api/rooms/${l.r}?v=0`)).json()).data)); };
+const resume = (d, n) => d.sync.resumeLine(d.sync.lineOf('p', n));
+for (const v of OLD) test(`an older app (${v}) on the account writes in the page: paused both ways until the owner has looked`, async (t) => {
+  if (!(await oldClient(v))) return t.skip('no such tag here');
+  const { a, b, g, id, url } = await together(`pause-${v}`), o = device({}, await oldClient(v)); await signIn(o); await o.sync.enterKey(a.sync.recoveryKey()); await settle(a, b, o, g);
+  // Its timer, its settings and its other pages are no reason to.
+  o.run = { docId: 'p', phase: 'work' }; o.sync.touchedRun(); o.docs.z = page('Other', 'Z'); await settle(o, a, b); assert.ok(a.docs.z); assert.equal(a.sync.pausedLine('p', 2), null);
+  o.docs.p.text = o.docs.p.text.replace('    Pricing', '    Pricing\n    private'); await settle(o, a, b);
+  for (const d of [a, b]) { assert.deepEqual(d.sync.pausedLine('p', 2), { why: 'old', here: true }); assert.equal(d.notes.filter((x) => /“Copy” together is paused/.test(x)).length, 1, 'said once'); }
+  await change(a, 'p', (x) => x.replace('Hero', 'Hero by a')); await change(g, id, (x) => `${x}\n  from g`); await settle(a, b, o, g);
+  assert.doesNotMatch(await inRoom(url), /private|by a/); assert.doesNotMatch(a.docs.p.text, /from g/); assert.match(b.docs.p.text, /Hero by a/, 'your own devices go on');
+  await change(b, 'p', (x) => x.replace('    private\n', '')); await resume(b, 2); await settle(b, a, o, g);
+  assert.equal(g.docs[id].text, L('Copy - 30', '  Hero by a', '  Pricing', '  from g')); assert.equal(under1(a), g.docs[id].text); assert.equal(a.sync.pausedLine('p', 2), null);
+  o.docs.p.text += '\nonce more'; await settle(o, a); assert.equal(a.sync.pausedLine('p', 2).why, 'old', 'and again the next time');
+});
+test('resuming is for what the owner saw: if the page changes first, it stays paused', async (t) => {
+  if (!(await oldClient('v2.10'))) return t.skip('no such tag here');
+  const { a, b, g, url } = await together('pause-race'), o = device({}, await oldClient('v2.10')); await signIn(o); await o.sync.enterKey(a.sync.recoveryKey()); await settle(a, b, o, g);
+  o.docs.p.text += '\nold'; await settle(o, a, b); o.docs.p.text = o.docs.p.text.replace('    Hero', '    Hero\n    private'); await o.sync.sync();
+  await assert.rejects(resume(a, 2)); assert.ok(a.sync.pausedLine('p', 2)); assert.doesNotMatch(await inRoom(url), /private/);
+  a.net = false; await assert.rejects(resume(a, 2)); a.net = true; assert.ok(a.sync.pausedLine('p', 2));
+});
+test('a page shared whole: someone there editing elsewhere pauses nothing, and in the line it does', async () => {
+  const { a, b, g, id, url } = await together('pause-page'), h = device(), pid = await h.sync.join(codeOf(await a.sync.share('p'))), all = [a, b, h, g]; await settle(...all);
+  await change(h, pid, (t) => `${t}\nfrom h`); await change(b, 'p', (t) => t.replace('Hero', 'Hero by b')); await settle(...all);
+  assert.equal(a.sync.pausedLine('p', 2), null); assert.match(g.docs[id].text, /Hero by b/);
+  await change(h, pid, (t) => t.replace('    Pricing', '    Pricing\n    h in it')); await settle(...all);
+  assert.deepEqual(a.sync.pausedLine('p', 2), { why: 'page', here: true }); assert.deepEqual(b.sync.pausedLine('p', 2), { why: 'page', here: false }); assert.doesNotMatch(await inRoom(url), /h in it/);
+  await assert.rejects(resume(b, 2)); await resume(a, 2); await settle(...all); assert.match(g.docs[id].text, /h in it/); assert.equal(b.sync.pausedLine('p', 2), null);
+});
+test('a line taken into or out of the shared one on one device, and changed or moved on another, is there once', () => {
+  const b = L('Top', 'Bullet', '  one', '  two', 'Out', 'End'), at = (t) => t.split('\n').indexOf('Bullet');
+  const go = (m, t) => { const o = C.mergeAround(b, m, t, [{ b: at(b), m: at(m), t: at(t) }]), l = o.text.split('\n'); assert.equal(l[o.at[0]], 'Bullet'); return [o.text, l.slice(o.at[0], endOf(l, o.at[0]) + 1).join('\n')]; };
+  const into = L('Top', 'Bullet', '  one', '  two', '  Out', 'End'), out = L('Top', 'Bullet', '  two', 'Out', 'one', 'End');
+  for (const swap of [false, true]) {
+    const both = (m, t) => (swap ? go(t, m) : go(m, t));
+    assert.equal(both(into, b.replace('Out', '✓ Out'))[1], L('Bullet', '  one', '  two', '  ✓ Out'));
+    assert.equal(both(into, into.replace('Out', '✓ Out'))[1], L('Bullet', '  one', '  two', '  ✓ Out'), 'put back on both, and ticked on one');
+    assert.equal(both(out, b.replace('one', '✓ one'))[0], L('Top', 'Bullet', '  two', 'Out', '✓ one', 'End'));
+    assert.equal(both(into, L('Top', 'Bullet', '  Out', '  one', '  two', 'End'))[0].split('Out').length, 2, 'to two places in it');
+  }
+});
+test('lines crossing the edge of a shared one on both sides: each there once, and only one the owner put there is in it (random)', () => {
+  let seed = 41; const rnd = (n) => (seed = (seed * 16807) % 2147483647) % n;
+  for (let round = 0; round < 20000; round++) {
+    const names = ['apricot', 'bicycle', 'cupboard', 'dolphin', 'envelope', 'fjord', 'guitar', 'hazelnut'].slice(0, 4 + rnd(5)), start = names.map((n) => ({ n, in: !rnd(2), tick: false }));
+    const text = (v) => L('Top', ...v.out1.map((x) => (x.tick ? '✓ ' : '') + x.n), 'Bullet', ...v.in.map((x) => `  ${x.tick ? '✓ ' : ''}${x.n}`), 'Mid', ...v.out2.map((x) => (x.tick ? '✓ ' : '') + x.n), 'End');
+    const first = { out1: start.filter((x, i) => !x.in && i % 2), in: start.filter((x) => x.in), out2: start.filter((x, i) => !x.in && !(i % 2)) };
+    const edit = () => { const v = structuredClone(first); for (let k = rnd(4); k >= 0; k--) { const all = Object.values(v).filter((p) => p.length), p = all[rnd(all.length)], i = rnd(p.length); if (rnd(2)) p[i].tick = true; else { const [x] = p.splice(i, 1), to = Object.values(v)[rnd(3)]; to.splice(rnd(to.length + 1), 0, x); } } return v; };
+    const x = edit(), y = edit(), [b, m, t] = [first, x, y].map(text), at = (s) => s.split('\n').indexOf('Bullet'), o = C.mergeAround(b, m, t, [{ b: at(b), m: at(m), t: at(t) }]), l = o.text.split('\n'), block = l.slice(o.at[0], endOf(l, o.at[0]) + 1).join('\n'), say = JSON.stringify({ round, b, m, t, out: o.text });
+    for (const n of names) {
+      assert.equal(o.text.split(n).length, 2, `${n}: ${say}`); const was = (v) => v.in.some((q) => q.n === n);
+      if (!was(x) && !was(y)) assert.ok(!block.includes(n), `${n} is shared: ${say}`); if (was(x) && was(y)) assert.ok(block.includes(n), `${n} left: ${say}`);
+      if ([x, y].some((v) => Object.values(v).flat().find((q) => q.n === n).tick)) assert.ok(o.text.includes(`✓ ${n}`), `${n} lost its tick: ${say}`);
+    }
+  }
+});
+test('the shared line moved while another device writes in that spot: what it wrote stays outside', () => {
+  const b = L('Home', '  paint', 'Launch', '  Copy', '    Hero', 'Last'), moved = L('Home', '  paint', 'Copy', '  Hero', 'Launch', 'Last'), wrote = L('Home', '  paint', '  private', 'Launch', '  Copy', '    Hero', 'Last');
+  for (const [m, t, at] of [[moved, wrote, { b: 3, m: 2, t: 4 }], [wrote, moved, { b: 3, m: 4, t: 2 }]]) {
+    const out = C.mergeAround(b, m, t, [at]), l = out.text.split('\n'); assert.equal(l[out.at[0]], 'Copy');
+    assert.equal(l.slice(out.at[0], endOf(l, out.at[0]) + 1).join('\n'), L('Copy', '  Hero')); assert.equal(out.text.split('private').length, 2, out.text);
+  }
+});
+for (const account of [true, false]) test(`a line edited together that grows too long ${account ? 'in an account' : 'without one'}: it says so, and goes on once it’s shorter`, async () => {
+  const { a, b, g, id } = await together(`line-long-${account}`, account), all = [a, b, g].filter(Boolean), was = a.docs.p.text;
+  const long = Array.from({ length: 1500 }, () => `    ${randomBytes(300).toString('base64')}`).join('\n');
+  await change(a, 'p', (t) => t.replace('    Pricing', `    Pricing\n${long}`)); await a.sync.sync(); assert.match(a.sync.status().error, /too (long|big) to sync/); assert.equal(g.docs[id].text, L('Copy - 30', '  Hero', '  Pricing'));
+  await change(a, 'p', () => was.replace('Hero', 'Hero 2')); await settle(...all); assert.equal(a.sync.status().error, '');
+  await change(g, id, (t) => `${t}\n  from g`); await settle(...all);
+  assert.equal(g.docs[id].text, L('Copy - 30', '  Hero 2', '  Pricing', '  from g')); assert.equal(under1(a), g.docs[id].text); if (b) assert.equal(b.docs.p.text, a.docs.p.text);
+});
 test('an account too big to open again is never sent, and says why', async () => {
   next('too-big'); const line = 'the same few words, over and over, which pack down to nearly nothing\n', a = device({ p: page('small') }); await signIn(a); await a.sync.sync();
   const b = device(); await signIn(b); await b.sync.enterKey(a.sync.recoveryKey()); await b.sync.sync(); assert.equal(b.docs.p.text, 'small');

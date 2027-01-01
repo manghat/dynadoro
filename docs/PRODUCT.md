@@ -373,7 +373,17 @@ Owner: "View only version of the link. Zoomed in view only: if I have opened a p
 - Pomodoros logged and start times aren't shown to them: the first isn't shared, the second would be worked out from their clock.
 - Each link ends by itself: ending the view-only one leaves the editable one, and the other way round. A line that's deleted takes its link with it, and the app says so.
 - The page's Share menu lists the lines shared by themselves, so none is forgotten.
-- Editing one line together isn't offered. The same words would have two sources (docs/SYNC.md, "Not built").
+
+## Editing one line together (built on a branch Jan 2027, not released)
+Owner, on hearing that Edit together covered whole pages only: "No we need the real deal." A menu item that shares the whole page from inside a bullet was turned down. How it works: docs/SYNC.md, "Editing one line together".
+
+- **Edit together is about what's open**, like the rest of Share. With a line open, the link gives that line and what's under it, and nothing else of the page.
+- **What the other person writes stays inside the line.** A line they put at the left edge moves in under it. They can rename it, tick it and delete what's under it, but not remove it from your page.
+- Moving or indenting the line is yours. The link follows it within the page.
+- Deleting the line, or moving it to another page, ends the link after a minute, so an undo keeps it. They keep their copy.
+- A line can have an editable link and a view-only one. Each ends by itself.
+- **It pauses rather than risk sharing something private** (Jan 2027). When an older version of Dynadoro changes the page, or someone with the whole page changes the line, nothing more goes either way until you've looked and chosen Resume in Share. It may pause more often than it has to.
+- **On a page that's shared whole too, one device keeps the line.** If that device is gone, end the link and make it again.
 
 ## Sync and accounts (built, Dec 2026)
 Local-first: everything keeps working offline with no account. Live links need no account. An optional account (Google first, Apple later) syncs everything between your own devices, end-to-end encrypted. This replaces "no account, no sync" for the browser version. The code is public and anyone may run their own server; running it for people is the paid part. Design: `docs/SYNC.md`.

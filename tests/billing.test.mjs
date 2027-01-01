@@ -40,7 +40,7 @@ async function world(t, extra = {}) {
   w.hook = (id) => fetch(`${w.base}/api/billing/hook`, { method: 'POST', body: JSON.stringify({ type: 'customer.state_changed', data: { external_id: id, active_subscriptions: [{ product_id: 'py' }] } }) });
   w.device = (text) => {
     const d = { docs: text ? { p: { kind: 'plan', name: 'Today', text } } : {}, notes: [], saved: null, calls: [] };
-    const host = { pages: () => structuredClone(d.docs), order: () => Object.keys(d.docs), extras: () => ({ settings: {}, wins: { day: '', n: 0 }, pomoStreak: 0, run: null }), apply: (v) => { d.docs = structuredClone(v.pages); }, page: (id) => d.docs[id] || null, applyPage: (id, p) => Object.assign(d.docs[id], p), addPage: () => 'x', branch: () => null, untouched: () => false, busy: () => false, backup() {}, changed() {}, note: (x) => d.notes.push(x) };
+    const host = { pages: () => structuredClone(d.docs), order: () => Object.keys(d.docs), extras: () => ({ settings: {}, wins: { day: '', n: 0 }, pomoStreak: 0, run: null }), apply: (v) => { d.docs = structuredClone(v.pages); }, page: (id) => (d.docs[id] ? { ...d.docs[id] } : null), applyPage: (id, p) => Object.assign(d.docs[id], p), addPage: (p) => { d.docs.g = { ...p }; return 'g'; }, branch: () => true, title: (_, line) => line, untouched: () => false, busy: () => false, backup() {}, changed() {}, note: (x) => d.notes.push(x) };
     d.sync = C.createSync({ host, server: w.base, storage: { get: () => d.saved, set: (s) => { d.saved = s; } }, fetch: (u, o) => { d.calls.push(`${o.method} ${String(u).replace(w.base, '')}`); return fetch(u, o); } });
     d.old = () => { const s = JSON.parse(d.saved); s.account.planAt = 0; d.saved = JSON.stringify(s); d.sync.reload(); }; // time for another look at the plan
     return d;
@@ -89,6 +89,26 @@ test('live links go on without a plan', async (t) => {
   d.docs.p.text = 'Write - 45'; await d.sync.sync();
   const l = C.readLink(url.split('#p=')[1]), room = await (await fetch(`${l.s}/api/rooms/${l.r}`)).json();
   assert.equal((await C.open(l.k, room.data)).text, 'Write - 45');
+});
+test('a line edited together waits while sync has stopped, and both sides’ words meet after paying', async (t) => {
+  const w = await world(t), d = w.device('Plan\n  Copy\n    Hero\nMine'), g = w.device(); await w.signIn(d);
+  const url = await d.sync.shareLine('p', 1), settle = async () => { for (let i = 0; i < 4; i++) { await d.sync.sync().catch(() => {}); await g.sync.sync(); } };
+  await settle(); await g.sync.join(url.split('#p=')[1]); await settle(); assert.equal(g.docs.g.text, 'Copy\n  Hero');
+  await w.expire(); d.docs.p.text = d.docs.p.text.replace('Hero', 'Hero\n    Owner'); d.sync.follow(); g.docs.g.text += '\n  Guest'; await settle();
+  assert.equal(d.sync.account().plan.state, 'ended'); assert.match(d.docs.p.text, /Owner/); assert.match(g.docs.g.text, /Guest/); assert.doesNotMatch(g.docs.g.text, /Mine/);
+  await d.sync.checkout('year'); w.sub(d); await w.hook(d.sync.account().id); d.old(); await settle();
+  for (const x of [d.docs.p.text, g.docs.g.text]) for (const word of ['Hero', 'Owner', 'Guest']) assert.equal(x.split(word).length, 2, `${word} in ${x}`);
+  assert.doesNotMatch(g.docs.g.text, /Mine/);
+});
+for (const when of ['just before sync stops', 'after it has stopped']) test(`a line shared ${when} goes both ways without a plan`, async (t) => {
+  const w = await world(t), d = w.device('Plan\n  Copy\n    Hero'), g = w.device(); await w.signIn(d); await w.expire();
+  const settle = async () => { for (let i = 0; i < 4; i++) { await d.sync.sync().catch(() => {}); await g.sync.sync(); } };
+  if (when.startsWith('after')) { d.docs.p.text += '\nMore'; await settle(); assert.equal(d.sync.account().plan.state, 'ended'); }
+  const url = await d.sync.shareLine('p', 1); await settle(); assert.equal(d.sync.account().plan.state, 'ended');
+  await g.sync.join(url.split('#p=')[1]); g.docs.g.text += '\n  Guest'; await settle(); assert.match(d.docs.p.text, /Guest/);
+  d.docs.p.text = d.docs.p.text.replace('Hero', 'Hero by me'); d.sync.follow(); await settle(); assert.match(g.docs.g.text, /Hero by me/);
+  await d.sync.checkout('year'); w.sub(d); await w.hook(d.sync.account().id); d.old(); await settle(); // the account takes it over
+  g.docs.g.text += '\n  Later'; await settle(); assert.match(d.docs.p.text, /Later/); assert.equal(d.docs.p.text.split('Guest').length, 2);
 });
 test('paying: the checkout, then what was written meanwhile goes out', async (t) => {
   const w = await world(t), d = w.device('Write - 20'); await w.signIn(d); await w.expire(); d.docs.p.text = 'Write - 30'; d.old(); await d.sync.sync();
