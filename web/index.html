@@ -46,8 +46,19 @@
     </header>
 
     <div class="shell">
-      <nav class="side" id="side" aria-label="Plans and projects">
-        <div class="side-list" id="sideList"></div>
+      <nav class="side" id="side" aria-label="Pages">
+        <div class="side-rail" id="sideRail"></div>
+        <div class="side-main">
+          <div class="side-jump"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><circle cx="10.5" cy="10.5" r="6"/><path d="M15 15l5 5"/></svg><input type="text" id="sideJump" placeholder="Jump to a page, or make one" aria-label="Jump to a page, or make one" spellcheck="false" autocomplete="off"><span class="key">⌘J</span></div>
+          <div class="side-pins" id="sidePins" role="group" aria-label="Pinned"></div>
+          <div class="side-head" id="sideHead"></div>
+          <div class="map-top" id="mapTop"></div>
+          <div class="map-cols"><span>Project<button id="mapAll" data-side="stepsAll" hidden></button></span><span>Next step</span><span>Planned</span><span>Touched</span><span>Pomodoros left</span></div>
+          <div class="side-scroll" id="sideScroll"><div class="side-tree" id="sideTree" role="tree" aria-label="Pages" aria-multiselectable="true" tabindex="0"></div><div id="sideTags"></div></div>
+          <div class="map-days" id="mapDays"></div>
+          <div id="sideUpd"></div>
+        </div>
+        <div class="side-edge" id="sideEdge" title="Drag to resize, or far right for the map. Double-click for the usual width"></div>
         <div class="side-foot">
           <button class="side-set" id="sideSet" data-act="settings" title="Settings  ⌘," aria-label="Settings">
             <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>
@@ -195,6 +206,14 @@
     <div class="toast" id="toast" role="status" aria-live="polite"></div>
     <!-- Every key, in one place (⌘/, Help → Keyboard Shortcuts, the View menu). Filled from KEYS in app.js. -->
     <dialog class="keys-dlg" id="keysDlg" aria-labelledby="keysTitle"></dialog>
+    <!-- Before the first page goes into a folder, when signed in (foldersSafe in app.js). -->
+    <dialog class="ask-dlg" id="folderDlg" aria-labelledby="folderTitle" aria-describedby="folderText">
+      <form method="dialog">
+        <h3 id="folderTitle">Do you use Dynadoro on another Mac?</h3>
+        <p id="folderText">Update it there first, in Settings → Updates. Version 2.10 and older don’t know about folders: they can remove the pages you put in one from your account and move their files to the Trash.</p>
+        <div class="ask-acts"><button class="link-btn" value="" autofocus>Not now</button><button class="primary small" value="ok">All my Macs are updated</button></div>
+      </form>
+    </dialog>
   </div>
 
   <!-- ───────────── Mini timer (the floating window, ⇧⌘M) ───────────── -->

@@ -1118,20 +1118,20 @@ Marketing and planning - 3
   const docById = (id) => S.docs.find((d) => d.id === id);
   const curDoc = () => docById(S.current) || S.docs[0];
   const docName = (d) => d.name || (d.kind === 'plan' ? 'Untitled plan' : 'Untitled project');
-  const sidebarOrder = () => [...S.docs.filter((d) => d.kind === 'plan'), ...S.docs.filter((d) => d.kind === 'project')];
 
   function select(id) {
     if (!docById(id)) return;
-    tagView = null; settingsOn = false; if (tagFilter && tagFilter.docId !== id) tagFilter = null;
+    leaveMap(); tagView = null; settingsOn = false; if (tagFilter && tagFilter.docId !== id) tagFilter = null;
     // Searching this page follows you to the next one; the every-page list steps aside for the page you picked.
     if (find && find.all) find = null; else if (find && id !== S.current) { find.cur = -1; find.from = null; }
     S.current = id; save(); renderAll();
   }
-  function newDoc(kind) {
-    const d = blankDoc(kind);
+  // In the folder you're in, unless told otherwise.
+  function newDoc(kind, dir = curDoc().dir || '', name = '') {
+    const d = { ...blankDoc(kind, name), dir };
     S.docs.push(d); S.current = d.id; settingsOn = false; save();
     renderAll();
-    setTimeout(() => { const n = $(IS_POP ? '#pName' : '#docName'); if (n) n.focus(); }, 60);
+    if (!name) setTimeout(() => { const n = $(IS_POP ? '#pName' : '#docName'); if (n) n.focus(); }, 60);
   }
   function deleteDoc(id) {
     const i = S.docs.findIndex((d) => d.id === id); if (i < 0) return;
@@ -1181,7 +1181,7 @@ Marketing and planning - 3
     return d === from && !pageNamed(path[0]) ? path.join(' › ') : [docName(d), ...path].join(' › ');
   }
   function openPage(d) {
-    const fromTags = !!tagView; tagView = null;
+    leaveMap(); const fromTags = !!tagView; tagView = null;
     if (S.current !== d.id) select(d.id); else if (fromTags) renderAll();
     if (d.zoom) setZoom(d, null);
   }
@@ -1644,7 +1644,8 @@ Marketing and planning - 3
     const progress = fields.progress || {}, took = fields.took || {}, folded = {};
     (fields.folded || []).forEach((k) => { folded[k] = true; });
     const t = fields.created != null ? (isNaN(+fields.created) ? Date.parse(fields.created) : +fields.created) : NaN;
-    return { tempo, id: typeof fields.id === 'string' && fields.id ? fields.id : null, kind, name, text, progress, took, folded,
+    return { tempo, id: typeof fields.id === 'string' && /^[^\s"'<>&`]+$/.test(fields.id) ? fields.id : null, // (it goes into the page's HTML)
+      kind, name, text, progress, took, folded,
       zoom: typeof fields.zoom === 'string' && fields.zoom ? fields.zoom : null, created: isFinite(t) ? t : null, meta: extra };
   }
 
@@ -1688,9 +1689,11 @@ Marketing and planning - 3
     const plan = planFiles(), pages = [];
     S.docs.forEach((d) => {
       const file = plan.get(d.id), now = fileText(d, file);
-      if (written.get(d.id) === now) return;
+      const was = written.get(d.id), md = now.slice(file.length + 1);
+      if (was === now) return;
       written.set(d.id, now);
-      pages.push({ id: d.id, file, prev: d.file, md: now.slice(file.length + 1) });
+      // `moved`: only where it is changed, so native moves the file and leaves what it says alone.
+      pages.push({ id: d.id, file, prev: d.file, md, ...(was && d.file && was.slice(was.indexOf('\n') + 1) === md ? { moved: true } : {}) });
       if (!S.unsynced.includes(d.id)) S.unsynced.push(d.id);
     });
     const removed = removedFiles; removedFiles = [];
@@ -1704,10 +1707,27 @@ Marketing and planning - 3
     if (trash && onDiskNow() && d.file) removedFiles.push({ id: d.id, file: d.file });
   }
   const pageFields = (p) => ({ kind: p.kind, name: p.name, text: p.text, progress: p.progress, took: p.took || {}, folded: p.folded, zoom: p.zoom, meta: p.meta, ...(p.created != null ? { created: p.created } : {}) });
+  // An id made from where a file is and what it says (cyrb53, twice).
+  function fileId(p, file) {
+    const s = `${file.normalize('NFC').toLowerCase()}\n${p.text}`;
+    const hash = (seed) => {
+      let a = 0xdeadbeef ^ seed, b = 0x41c6ce57 ^ seed;
+      for (let i = 0; i < s.length; i++) { const c = s.charCodeAt(i); a = Math.imul(a ^ c, 2654435761); b = Math.imul(b ^ c, 1597334677); }
+      a = Math.imul(a ^ (a >>> 16), 2246822507) ^ Math.imul(b ^ (b >>> 13), 3266489909);
+      b = Math.imul(b ^ (b >>> 16), 2246822507) ^ Math.imul(a ^ (a >>> 13), 3266489909);
+      return (4294967296 * (2097151 & b) + (a >>> 0)).toString(36);
+    };
+    return `f${hash(1)}${hash(2)}`;
+  }
+  // The page an id-less file was, before it was moved in Finder: its own file is gone, and this one has its name and words.
+  // `here`: the files there are now, lowercased.
+  const movedFrom = (p, file, here, not) => S.docs.find((d) => d.file && !(not && not.has(d.id)) && !here.has(d.file.toLowerCase())
+    && leafOf(d.file).toLowerCase() === leafOf(file).toLowerCase() && d.text === p.text) || null;
   function newDocFrom(p, file) {
     const taken = (id) => !id || S.docs.some((d) => d.id === id);
-    // A file with no id yet is matched by its name until the main window writes one into it.
-    const id = taken(p.id) ? uid() : p.id;
+    // A file with no id yet is matched by its name until the main window writes one into it. Every Mac on the same
+    // folder gives it the same one, or an account they share would hold the page once for each of them.
+    const id = [p.id, file && fileId(p, file)].find((x) => !taken(x)) || uid();
     return { ...blankDoc(p.kind), ...pageFields(p), id, file: file || null, dir: dirOf(file) };
   }
   // Once, at boot: keys written before a dangling separator stopped counting as part of a name
@@ -1734,12 +1754,13 @@ Marketing and planning - 3
   // The whole folder (launch, or a newly chosen folder): files win, pages without a file yet are kept.
   function mergeDisk(files) {
     const unsynced = new Set(S.unsynced), seen = new Set(), clean = new Set(), fresh = [];
+    const here = new Set(files.map((f) => f.file.toLowerCase()));
     const parsed = files.map((f) => ({ f, p: f.pending ? null : fromMarkdown(f.md, f.file) }));
     // A page's own file claims its id first, so a Finder copy ("Name copy.md") becomes a page of its own.
     const owns = ({ f, p }) => p && p.id && sameFile((docById(p.id) || {}).file, f.file);
     [...parsed.filter(owns), ...parsed.filter((x) => !owns(x))].forEach(({ f, p }) => {
       if (!p) { const d = S.docs.find((x) => sameFile(x.file, f.file)); if (d) { seen.add(d.id); clean.add(d.id); } return; }
-      const d = p.id ? (seen.has(p.id) ? null : docById(p.id)) : S.docs.find((x) => !seen.has(x.id) && sameFile(x.file, f.file)) || null;
+      const d = p.id ? (seen.has(p.id) ? null : docById(p.id)) : S.docs.find((x) => !seen.has(x.id) && sameFile(x.file, f.file)) || movedFrom(p, f.file, here, seen);
       if (d) {
         seen.add(d.id);
         if (unsynced.has(d.id)) { d.file = f.file; return; } // written here last, never confirmed: this copy is newer
@@ -1775,7 +1796,7 @@ Marketing and planning - 3
     const present = diskNames ? new Set(diskNames.map((n) => n.toLowerCase())) : null;
     (changed || []).forEach((f) => {
       const p = fromMarkdown(f.md, f.file);
-      let d = p.id ? docById(p.id) : S.docs.find((x) => sameFile(x.file, f.file)) || null;
+      let d = p.id ? docById(p.id) : S.docs.find((x) => sameFile(x.file, f.file)) || (present && movedFrom(p, f.file, present));
       if (d && p.id && d.file && !sameFile(d.file, f.file) && (!present || present.has(d.file.toLowerCase()))) d = null; // a copy
       touched = true;
       // Moved or renamed in Finder: the page goes along, also while you're typing in it.
@@ -1793,8 +1814,9 @@ Marketing and planning - 3
       // Only the text changed (the usual outside edit): pomodoros and folds follow renamed lines.
       const carry = JSON.stringify([d.progress, d.folded, d.zoom || null, tookList(d)]) === JSON.stringify([p.progress, p.folded, p.zoom, tookList(p)]);
       if (carry) carryKeys(d, before, p.text);
+      const at = d.file;
       Object.assign(d, pageFields(p), carry ? { progress: d.progress, took: d.took, folded: d.folded, zoom: d.zoom } : {}, { file: f.file });
-      placeFrom(d, f.file);
+      if (at !== f.file) placeFrom(d, f.file); // the same file: a move made here that's still to be saved stands
       S.unsynced = S.unsynced.filter((x) => x !== d.id);
       // Matches its file: nothing to write. Otherwise (no id yet, or carried keys) it's written back.
       if ((p.tempo && samePage(d, { ...p, id: d.id })) || (!p.id && d.dir)) markWritten([d]); else written.delete(d.id);
@@ -1829,7 +1851,10 @@ Marketing and planning - 3
     const files = DISK.files || [];
     if (Array.isArray(DISK.names)) diskNames = DISK.names;
     if (WAS_FRESH) { S.onDisk = true; if (files.length) S.docs = []; }
-    if (S.onDisk) { if (!S.folders && (DISK.shown || []).length) S.folders = DISK.shown.slice(); mergeDisk(files); applyDirs(DISK); }
+    if (S.onDisk) { if (!S.folders && (DISK.shown || []).length) S.folders = DISK.shown.slice();
+      // Folders still to be made are the ones noted before quitting. Any other that isn't there was renamed or deleted in Finder.
+      const unmade = S.unmade; diskDirs = new Set(DISK.dirs || []); mergeDisk(files); S.unmade = unmade; applyDirs(DISK);
+    }
     else if (PRIMARY) migrateToDisk();
   }
   // Native's answers: writes confirmed or failed, the folder's state, outside edits, a migration or a new folder.
@@ -1849,7 +1874,8 @@ Marketing and planning - 3
     (m.failed || []).forEach((id) => written.delete(id)); // tried again on the next save; still unsynced meanwhile
     if (m.switched) { S.folder = m.folder || null; S.docs.forEach((d) => { d.file = null; }); S.unsynced = []; dirtyNow = true; }
     if (m.files && (m.switched || m.migrated === true || m.full)) { mergeDisk(m.files); dirtyNow = true; }
-    if (m.changed || m.removed) applyDisk(m.changed, m.removed);
+    // (A folder whose pages just went with it isn't one still to be made.)
+    if (m.changed || m.removed) { const unmade = S.unmade; applyDisk(m.changed, m.removed); if (m.dirs && S.onDisk) S.unmade = unmade; }
     if (m.dirs && S.onDisk && applyDirs(m)) dirtyNow = true;
     if (dirtyNow) { save(); renderAll(); }
     renderPages();
@@ -1863,10 +1889,17 @@ Marketing and planning - 3
   const under = (p, dir) => p === dir || p.startsWith(`${dir}/`);
   const rebase = (p, from, to) => (under(p, from) ? to + p.slice(from.length) : p);
   const placesNow = () => DynaMerge.tidyFolders({ list: S.folders || [], at: Object.fromEntries(S.docs.filter((d) => d.dir).map((d) => [d.id, d.dir])) });
+  // Gone from disk with the files in it: its pages go in a moment, once they've been missing twice (native's rescan).
+  // It isn't made again meanwhile.
+  function leaving(x) {
+    const ds = S.docs.filter((d) => under(d.dir || '', x)); if (!ds.length || !diskNames) return false;
+    const here = new Set(diskNames.map((n) => n.toLowerCase())), at = `${x}/`.toLowerCase();
+    return ds.every((d) => d.file && d.file.toLowerCase().startsWith(at) && !here.has(d.file.toLowerCase()));
+  }
   function tidyPlaces() {
     if (!S.folders && !S.docs.some((d) => d.dir)) return;
     const f = placesNow(); S.folders = f.list; S.docs.forEach((d) => { d.dir = f.at[d.id] || ''; });
-    if (PRIMARY) S.unmade = onDiskNow() ? S.folders.filter((x) => !diskDirs.has(x)) : [];
+    if (PRIMARY) S.unmade = onDiskNow() ? S.folders.filter((x) => !diskDirs.has(x) && !leaving(x)) : [];
   }
   // The folder a file is in, as the page's. Notes the move, so a folder renamed in Finder keeps its place in the order.
   function placeFrom(d, file) {
@@ -1892,7 +1925,7 @@ Marketing and planning - 3
   // Folders to rename, make and take away. Native removes one only when nothing is left in it.
   function dirPayload() {
     if (!PRIMARY) return null;
-    const have = S.folders || [], renames = dirRenames, make = have.filter((x) => !diskDirs.has(x));
+    const have = S.folders || [], renames = dirRenames, make = have.filter((x) => !diskDirs.has(x) && !leaving(x));
     const drop = shownDirs.filter((x) => !have.includes(x)).sort((a, b) => b.length - a.length);
     dirRenames = [];
     return renames.length || make.length || drop.length ? { dirs: { renames, make, drop } } : null;
@@ -1915,6 +1948,8 @@ Marketing and planning - 3
     if (!from || !to || from === to || (under(to, from) && to !== from)) return null;
     const parent = dirOf(to); if (parent) { const p = folderAt(parent); if (!p) return null; to = p + to.slice(parent.length); }
     if (to.toLowerCase() !== from.toLowerCase()) to = freeFolder(to);
+    if (S.side && Array.isArray(S.side.shut)) S.side = { ...S.side, shut: S.side.shut.map((x) => rebase(x, from, to)) };
+    if (Array.isArray(S.settings.aside)) S.settings.aside = S.settings.aside.map((x) => rebase(x, from, to));
     S.folders = S.folders.map((x) => rebase(x, from, to)); S.docs.forEach((d) => { d.dir = rebase(d.dir || '', from, to); });
     if (onDiskNow() && [...diskDirs].some((x) => under(x, from))) { // as if it's done: another move before the save builds on this one
       dirRenames.push({ from, to });
@@ -2916,7 +2951,7 @@ Marketing and planning - 3
         const hb = host.getBoundingClientRect(), lb = line.getBoundingClientRect(), row = host.querySelector(`.ans-row[data-i="${k}"]`);
         const ab = row ? row.getBoundingClientRect() : lb, fx = document.createElement('div');
         fx.className = 'win-fx'; fx.style.cssText = `top:${lb.top - hb.top}px;height:${lb.height}px`;
-        const cols = ['var(--break-a)', 'var(--break-b)', 'var(--focus-b)', 'var(--text)'];
+        const cols = ['var(--rest)', 'var(--link)', 'var(--accent)', 'var(--text)'];
         for (let i = 0; i < 12; i++) {
           const sp = document.createElement('i'), ang = (i / 12) * Math.PI * 2 + Math.random() * 0.5, dist = 16 + Math.random() * 26;
           sp.style.cssText = `left:${ab.right - hb.left - 22}px;top:${lb.height / 2}px;background:${cols[i % 4]};--dx:${Math.cos(ang) * dist}px;--dy:${Math.sin(ang) * dist}px`;
@@ -3120,6 +3155,9 @@ Marketing and planning - 3
       // Edit → Find (the page usually handles the keys itself first).
       if (c === 'find' || c === 'findAll') return openFind(c === 'findAll');
       if (c === 'findNext' || c === 'findPrev') return findStep(c === 'findNext' ? 1 : -1);
+      if (c === 'jump') { if (!IS_POP) openJump(); return; }
+      if (c === 'map') { if (!IS_POP) setMap(!side.map); return; }
+      if (c === 'newFolder') { if (!IS_POP) newFolder(homeDir()); return; }
       if (c === 'back' || c === 'forward') return navGo(c === 'back' ? -1 : 1);
       if (c === 'zoomIn' || c === 'zoomOut' || c === 'zoomReset') { if (!IS_POP) pageZoom(c === 'zoomIn' ? 1 : c === 'zoomOut' ? -1 : 0); return; }
       cmd(c);
@@ -5122,7 +5160,7 @@ Marketing and planning - 3
           ${row('Call Priya #work/clients', 'a tag. A slash nests it under #work. ⌘-click shows only those lines; the sidebar lists every page')}
           ${startRow}
           ${row('See [[Launch]]', 'a link to another page (or [[Launch › Pricing]] for a line in it). Type [[ to pick one')}
-          ${row('# later', 'a comment (a space after the #)')}`;
+          ${row('# Next week', 'a heading (a space after the #). // starts a comment')}`;
     const outlineFoot = `<p class="g-foot g-outline">Go deeper: <b>Tab</b> / <b>⇧Tab</b> indents a line with everything under it, <b>⌥⇧↑↓</b> moves it, or drag it by the grip that shows in its bullet's place (left or right sets its depth; a selection moves together). Click a bullet (or <b>⌘.</b>) to open that line as its own page, so only that part exists (Start then runs just that part). <b>⌘[</b>, <b>Esc</b> or the path above it goes back. The arrow beside a bullet folds. A parent's own number is its estimate: it counts until its steps add up to more (the extra shows in gold), and the part not split into steps yet shows as <i>spare</i>. In a plan only the steps run.</p>
       <p class="g-foot g-outline">The page is the timer, and every key works while you type: <b>⌘↵</b> starts from the line you're on (or carries on with the run), <b>⌘P</b> pauses, <b>⌘]</b> finishes the block, <b>⌥⌘=</b> adds 5 minutes, <b>⌥⌘P</b> twice ends it. Hover the running line for its controls. Finished early? <b>⌘D</b> (or the line's ✓) checks off the running step: the rest of its time is yours, or the next step starts now (Settings, "When you finish early"). When a block's time runs out unchecked, its line asks if it's done. If you've stepped away when the next focus block is due, it waits for you (Settings, "The next focus block"). <b>⇧⌘F</b> (or clicking the countdown) dims all but the running step; <b>⌘T</b> or the chip at the top goes back to it. <b>⌘\\</b> folds the sidebar away. All of these are in the Timer and View menus.</p>
       <p class="g-foot g-outline">Looking for something? <b>⌘F</b> finds it on this page (the rest dims, <b>↵</b> goes to the next one, <b>Esc</b> puts you there). <b>⌘F</b> again, or <b>⌥⌘F</b>, looks through every page. Words can come in any order, and <b>#tag</b> works too.</p>
@@ -5184,6 +5222,7 @@ Marketing and planning - 3
   const matches = (n) => (n === 1 ? '1 match' : `${n} matches`);
   function openFind(all) {
     if (IS_POP || !findInput) return;
+    leaveMap();
     if (settingsOn) { settingsOn = false; renderAll(); }
     const d = curDoc();
     if (!find) {
@@ -5448,7 +5487,8 @@ Marketing and planning - 3
       : `<span class="rcp-dot"></span><span class="rcp-t">${r.held ? `${esc(seg.title)} is ready` : 'Ready for the next one'}</span>${where}`;
     renderTick();
   }
-  if (!IS_POP) addEventListener('scroll', () => requestAnimationFrame(renderChip), { passive: true });
+  const markScrolled = () => document.body.classList.toggle('scrolled', scrollY > 2);
+  if (!IS_POP) addEventListener('scroll', () => { markScrolled(); requestAnimationFrame(renderChip); }, { passive: true });
 
   // The menu bar panel's summary and start button (the main window's are under the title and on the lines).
   function dockHTML(d, withRun) {
@@ -5504,46 +5544,496 @@ Marketing and planning - 3
       tags.map(([t, n]) => { const s = starterOf(t); return row(t, n, '', `#${t}${s && s.hint ? ` · ${s.hint}` : ''}`); }).join('')}${
       spare.map((s) => row(s.name, 0, ' starter', `#${s.name}${s.hint ? ` · ${s.hint}` : ''}. Type it on any line to use it`)).join('')}</div>`;
   }
-  function renderSide() {
-    const C = 2 * Math.PI * 8, order = sidebarOrder();
-    const item = (d) => {
-      const r = S.run, live = !!r && r.docId === d.id && r.phase !== 'done';
-      let frac = 0, sub;
-      if (d.kind === 'plan') {
-        // What Start would run, so it matches the dock.
-        const v = planSnapshot(d, null);
-        if (live && r.kind === 'plan') { frac = r.index / Math.max(1, r.items.length); sub = `Block ${r.index + 1} of ${r.items.length}`; }
-        else sub = v.length ? `${fmtDur(v.reduce((a, x) => a + x.mins, 0))} · ${plural(v.length, 'block')}` : 'Empty';
-      } else {
-        const st = projectStats(d);
-        frac = st.f ? st.fc / st.f : 0;
-        sub = !st.any ? 'Empty' : `${pageFrac(st).join(' of ')}${wholeP(st.fc) && wholeP(st.f) ? ` pomodoro${Math.round(st.f / S.settings.pomo) === 1 ? '' : 's'}` : ''}`;
-      }
-      // The tooltip is what the collapsed rail shows: the name, where it stands and its ⌘ number.
-      const n = order.indexOf(d) + 1;
-      return `<button class="side-item ${live ? 'live' : ''}" data-doc="${d.id}" aria-current="${!tagView && !settingsOn && d.id === S.current}" title="${esc(docName(d))} · ${esc(sub)}${n <= 9 ? `  ⌘${n}` : ''}">
-        <span class="side-ring"><svg class="mini-ring" viewBox="0 0 20 20"><circle class="mr-track" cx="10" cy="10" r="8"/><circle class="mr-prog ${frac ? '' : 'zero'}" cx="10" cy="10" r="8" stroke-dasharray="${C}" stroke-dashoffset="${C * (1 - frac)}"/></svg></span>
-        <span class="side-text"><span class="side-name">${esc(docName(d))}</span><span class="side-sub">${esc(sub)}</span></span>
-        <span class="side-meta">${live && isActive(r) ? `<span data-live="clock">${fmtClock(remainingMs())}</span>` : ''}</span></button>`;
-    };
-    const plans = S.docs.filter((d) => d.kind === 'plan'), projects = S.docs.filter((d) => d.kind === 'project');
-    setHTML('#sideList',
-      `<div class="side-label"><span>Plans</span><button class="side-add" data-act="newPlan" title="New plan  ⌘N" aria-label="New plan">+<span class="lbl">Plan</span></button></div>
-      ${plans.map(item).join('') || '<button class="side-empty" data-act="newPlan">+ New plan</button>'}
-      <div class="side-label"><span>Projects</span><button class="side-add" data-act="newProject" title="New project  ⇧⌘N" aria-label="New project">+<span class="lbl">Project</span></button></div>
-      ${projects.map(item).join('') || '<button class="side-empty" data-act="newProject">+ New project</button>'}
-      ${tagsHTML()}
-      ${UPD && (UPD.status === 'available' || UPD.status === 'downloading') ? `<button class="side-update" data-act="settings"><span>Dynadoro ${esc(UPD.latest)} is ready</span><b>Update</b></button>` : ''}`);
+  // ─── The sidebar: folders and pages (docs/PRODUCT.md, "Folders and the map") ───
+  // Folders first, then pages, at every level: S.folders and S.docs hold the order. Pinned pages sit on top, and ⌘1–9 and
+  // the folded rail show those. What this window alone knows (folded folders, the width) is in S.side and never syncs.
+  const side = { sel: new Set(), at: null, anchor: null, only: null, ed: null, q: '', hits: [], hi: 0, jumping: false, cur: null, lately: [], rows: [], drag: null, undo: [], draggedAt: 0, map: false, show: 'all', steps: new Set() };
+  const F = 'f/'; // a folder's row id is this and its path; a page's is the page's id
+  const leafOf = (p) => p.slice(p.lastIndexOf('/') + 1), within = (dir, name) => (dir ? `${dir}/${name}` : name);
+  const node = (id) => { if (!id) return null; if (id.startsWith(F)) { const path = folderAt(id.slice(2)); return path ? { id: F + path, path } : null; } const doc = docById(id); return doc ? { id, doc } : null; };
+  const nodeName = (n) => (n.doc ? docName(n.doc) : leafOf(n.path)), nodeDir = (n) => (n.doc ? n.doc.dir || '' : dirOf(n.path));
+  const nodeIn = (n, path) => (n.doc ? under(n.doc.dir || '', path) : under(n.path, path));
+  const foldersIn = (dir) => (S.folders || []).filter((p) => dirOf(p) === dir), pagesIn = (dir) => S.docs.filter((d) => (d.dir || '') === dir);
+  const childrenOf = (dir) => [...foldersIn(dir).map((path) => ({ id: F + path, path })), ...pagesIn(dir).map((doc) => ({ id: doc.id, doc }))];
+  const isShut = (path) => !!(S.side && Array.isArray(S.side.shut) && S.side.shut.includes(path));
+  function setShut(paths, on) { const s = new Set((S.side && S.side.shut) || []); paths.forEach((p) => (on ? s.add(p) : s.delete(p))); S.side = { ...(S.side || {}), shut: [...s].filter(folderAt) }; save(); }
+  const parentsOf = (dir) => dir.split('/').filter(Boolean).map((_, i, a) => a.slice(0, i + 1).join('/'));
+  function revealDir(dir) { const ps = parentsOf(dir).filter(isShut); if (ps.length) setShut(ps, false); if (side.only && !under(dir, side.only)) side.only = null; }
+  // Until you pin or unpin something yourself, your plans are the pinned pages.
+  const pinIds = () => (Array.isArray(S.settings.pins) ? S.settings.pins.filter(docById) : S.docs.filter((d) => d.kind === 'plan').slice(0, 9).map((d) => d.id));
+  const pomosOf = (m) => Math.ceil(m / S.settings.pomo - 1e-6);
+  // Folders set aside: dimmed, and out of every total above them. Kept with the settings, so your other devices agree.
+  const asides = () => (Array.isArray(S.settings.aside) ? S.settings.aside.filter(folderAt) : []);
+  const isAside = (dir, inside = '') => asides().some((p) => under(dir, p) && (!inside || !under(inside, p)));
+  function setAside(path, on) { const a = asides().filter((p) => p !== path); S.settings.aside = on ? [...a, path] : a; commit(); }
+
+  // ── Changing it. Every move, rename and delete can be undone: ⌘Z in the sidebar, or Undo in the note. ──
+  const sideSnap = () => ({ ids: S.docs.map((d) => d.id), docs: S.docs.slice(), dirs: new Map(S.docs.map((d) => [d.id, d.dir || ''])), folders: (S.folders || []).slice(), current: S.current, run: S.run });
+  // `fn` returns the folder moves it made ([from, to]), or false when nothing happened.
+  function sideOp(fn, say) {
+    const before = sideSnap(), moved = fn(); if (moved === false) return false;
+    side.undo.push({ before, after: sideSnap(), moved: moved || [] }); if (side.undo.length > 40) side.undo.shift();
+    if (side.map) side.mapAt = placeKey(); // deleting the page behind the map isn't going somewhere
+    commit(); if (say) sayNote(say, 'Undo', sideUndo, 7000); return true;
+  }
+  function sideUndo() {
+    const u = side.undo.pop(); if (!u) return; if (u.back) { const n = $('#note'); if (n) n.classList.remove('on'); return u.back(); } const { before: b, after: a } = u;
+    u.moved.slice().reverse().forEach(([from, to]) => { if (folderAt(to)) moveFolder(to, from); });
+    const kept = new Set(a.ids), back = b.docs.filter((d) => !kept.has(d.id) && !docById(d.id));
+    back.forEach((d) => { d.file = null; S.docs.push(d); }); // its file is in the Trash: it's written again
+    S.docs.forEach((d) => { if (b.dirs.has(d.id) && b.dirs.get(d.id) !== a.dirs.get(d.id)) d.dir = b.dirs.get(d.id); });
+    const at = new Map(b.ids.map((id, i) => [id, i])), place = (d) => (at.has(d.id) ? at.get(d.id) : 1e9);
+    S.docs = S.docs.map((d, i) => [d, i]).sort((x, y) => place(x[0]) - place(y[0]) || x[1] - y[1]).map((x) => x[0]);
+    const was = new Set(a.folders); // folders that came since, here or from another device, stay
+    if (S.folders || b.folders.length) S.folders = [...new Set([...b.folders, ...(S.folders || []).filter((x) => !was.has(x))])];
+    if (back.some((d) => d.id === b.current)) S.current = b.current;
+    if (!S.run && b.run && back.some((d) => d.id === b.run.docId)) S.run = b.run;
+    if (side.map) side.mapAt = placeKey();
+    settleDocs(); const el = $('#note'); if (el) el.classList.remove('on'); commit();
+  }
+  // The order of the folders inside `dir`; everything else keeps its own.
+  function orderFolders(dir, order) { const out = []; (function go(p) { (p === dir ? order : foldersIn(p)).forEach((x) => { out.push(x); go(x); }); })(''); S.folders = out; }
+  // `after`: the page or folder it lands under; null, first; 'end', last. Folders stay above pages.
+  function placeNodes(nodes, dir, after) {
+    nodes = nodes.filter((n) => !(n.path && under(dir, n.path))); if (!nodes.length) return false;
+    const moved = [], went = nodes.filter((n) => n.path).map((n) => {
+      if (dirOf(n.path) === dir) return n.path;
+      const to = moveFolder(n.path, within(dir, leafOf(n.path))); if (to) moved.push([n.path, to]); return to;
+    }).filter(Boolean), pages = nodes.filter((n) => n.doc).map((n) => docById(n.doc.id)).filter(Boolean);
+    if (went.length) {
+      const rest = foldersIn(dir).filter((p) => !went.includes(p)), i = !after ? 0 : after.path && rest.includes(after.path) ? rest.indexOf(after.path) + 1 : rest.length;
+      orderFolders(dir, [...rest.slice(0, i), ...went, ...rest.slice(i)]);
+    }
+    if (pages.length) {
+      const rest = S.docs.filter((d) => !pages.includes(d)), first = rest.findIndex((d) => (d.dir || '') === dir);
+      const i = after === 'end' ? rest.length : after && after.doc ? rest.findIndex((d) => d.id === after.doc.id) + 1 : first < 0 ? rest.length : first;
+      pages.forEach((d) => { d.dir = dir; }); S.docs = [...rest.slice(0, i), ...pages, ...rest.slice(i)];
+    }
+    tidyPlaces(); revealDir(dir); side.sel = new Set([...went.map((p) => F + p), ...pages.map((d) => d.id)]); side.at = side.anchor = [...side.sel][0]; return moved;
+  }
+  const moveNodes = (nodes, dir, after, quiet) => { const go = () => putNodes(nodes, dir, after, quiet); return dir && nodes.some((n) => nodeDir(n) !== dir) ? foldersSafe(go) : go(); };
+  const manyName = (nodes) => (nodes.length === 1 ? nodeName(nodes[0]) : plural(nodes.length, 'item'));
+  const putNodes = (nodes, dir, after, quiet) => sideOp(() => placeNodes(nodes, dir, after), quiet ? '' : `Moved ${manyName(nodes)} to ${dir ? leafOf(dir) : 'the top level'}`);
+  function removeNodes(nodes) {
+    if (!nodes.length) return;
+    const gone = S.docs.filter((d) => nodes.some((n) => (n.doc ? n.doc.id === d.id : under(d.dir || '', n.path)))), ids = new Set(gone.map((d) => d.id));
+    const i = side.rows.findIndex((n) => nodes.some((x) => x.id === n.id)), near = [...side.rows.slice(Math.max(0, i)), ...side.rows.slice(0, Math.max(0, i)).reverse()].find((n) => n.doc && !ids.has(n.doc.id));
+    const inside = nodes.length === 1 && nodes[0].path && gone.length ? ` and its ${plural(gone.length, 'page')}` : '';
+    sideOp(() => {
+      gone.forEach((d) => { if (S.run && S.run.docId === d.id) S.run = null; forgetFile(d, true); });
+      S.docs = S.docs.filter((d) => !ids.has(d.id)); if (S.folders) S.folders = S.folders.filter((p) => !nodes.some((n) => n.path && under(p, n.path)));
+      if (ids.has(S.current) && near) S.current = near.doc.id;
+      settleDocs(); pickRow(S.current);
+    }, `Deleted ${manyName(nodes)}${inside}`);
+  }
+  function setPins(ids) { S.settings.pins = [...new Set(ids)]; commit(); }
+  const homeDir = () => side.only || curDoc().dir || '';
+  // A Mac on 2.10 or older takes a page that went into a folder for a deleted one, and removes it from the account.
+  // So the first time someone signed in puts pages in folders, this asks them to update their other Macs. Once: it syncs.
+  let folderGo = null;
+  function foldersSafe(go) {
+    const dlg = $('#folderDlg'); if (S.settings.foldersOk || !dlg || !Sync.account()) return go();
+    if (dlg.open) return false;
+    folderGo = go; dlg.returnValue = ''; dlg.showModal(); return false;
+  }
+  function newFolder(dir, nodes) { foldersSafe(() => makeFolder(dir, nodes)); }
+  function makeFolder(dir, nodes) {
+    if (!sideShown()) toggleSide(true); endJump(true); revealDir(dir); const path = addFolder('New folder', dir);
+    if (nodes) putNodes(nodes, path, 'end', true);
+    editRow(node(F + path), !nodes);
+  }
+  function makePage(kind, dir) { endJump(true); revealDir(dir); newDoc(kind, dir); }
+
+  // ── The map (docs/PRODUCT.md, "Folders and the map"): the same tree pulled wide, every project with its next step,
+  // beside the lists you plan on. It lasts until you go somewhere: a page, a search, Settings, or Esc. ──
+  const QUIET = 14, placeKey = () => { const { k, id, zoom, tag } = navPlace(); return JSON.stringify([k, id, zoom, tag]); };
+  function setMap(on) {
+    if (IS_POP || on === side.map) return;
+    if (on && narrowMQ.matches) return sayNote('The map needs a wider window.');
+    if (on) { endJump(true); endEdit(); find = null; tagView = null; settingsOn = false; side.y = scrollY; side.back = document.activeElement === homeEd.ta; side.show = 'all'; side.mapAt = placeKey(); if (side.only) pickRow(F + side.only); }
+    side.map = on; closeSideMenu(); renderAll();
+    if (on) { $('#sideScroll').scrollTop = 0; showRow(); focusTree(); return; }
+    scrollTo(0, side.y || 0); if (side.back) homeEd.ta.focus({ preventScroll: true }); else if (sideShown()) focusTree();
+  }
+  // For whatever takes you to a page: it draws that page itself, right after.
+  function leaveMap() { if (side.map) { side.map = false; applySide(); renderSide(); } }
+  const openSteps = (d) => parseLines(d.text, 'project').filter((l) => l.type === 'task' && isOpen(d, l));
+  const quietDays = (d) => Math.floor((Date.now() - (d.updated || d.created || Date.now())) / 864e5);
+  const fmtAgo = (n) => (n < 1 ? 'today' : n === 1 ? 'yesterday' : n < QUIET ? `${n} days` : n < 60 ? `${Math.round(n / 7)} weeks` : `${Math.round(n / 30)} months`);
+  // Anything that only writes on the lists can be undone as one step, as long as they haven't changed since.
+  function planOp(fn, say) {
+    const plans = () => S.docs.filter((d) => d.kind === 'plan'), was = new Map(plans().map((d) => [d.id, d.text])); fn();
+    const ch = plans().filter((d) => d.text !== (was.get(d.id) || '')).map((d) => ({ id: d.id, was: was.get(d.id) || '', now: d.text })); if (!ch.length) return;
+    side.undo.push({ back() {
+      if (ch.some((c) => { const d = docById(c.id); return !d || d.text !== c.now; })) return sayNote('That list has changed since, so it stays as it is.');
+      if (ch.some((c) => runsNow(docById(c.id), S.run && S.run.curKey) && !parseLines(c.was, 'plan').some((l) => l.key === S.run.curKey))) return sayNote('It’s running. Finish or end it first.');
+      ch.forEach((c) => onDocText(docById(c.id), c.was)); commit();
+    } });
+    sayNote(say(), 'Undo', sideUndo, 7000);
+  }
+  const stepName = (l) => plainText(l.title).replace(TAG_RE, '$1').trim();
+  // The first open step of each project that isn't on a list yet.
+  function planNext(nodes, i) {
+    const ds = nodes.filter((n) => n.doc && n.doc.kind === 'project').map((n) => n.doc), done = []; if (!ds.length || !planLists()[i]) return;
+    planOp(() => ds.forEach((d) => {
+      const on = plannedSteps(), l = openSteps(d).find((x) => !on.has(stepId(d, x.key))); if (!l) return;
+      planFor(d.id, l.line, i); if (plannedSteps().has(stepId(d, l.key))) done.push(stepName(l));
+    }), () => `Added ${done.length === 1 ? done[0] : plural(done.length, 'step')} to ${listName(planLists()[i])}`);
+    if (!done.length && !ds.some((d) => openSteps(d).some((x) => !plannedSteps().has(stepId(d, x.key))))) sayNote(ds.some((d) => openSteps(d).length) ? 'Every step there is planned already.' : 'Nothing is open there.');
+  }
+  const planStep = (at, i) => { const d = docById(at.id); if (d) planOp(() => planFor(d.id, at.line, i), () => (i < 0 ? 'Taken off the list' : `Moved to ${listName(planLists()[i])}`)); };
+  const planItems = (nodes) => (nodes.some((n) => n.doc && n.doc.kind === 'project') ? planLists().slice(0, 9).map((x, i) => [`Next step to ${listName(x)}`, side.map ? String(i + 1) : '', () => planNext(nodes, i)]) : []);
+  function planMenu() {
+    const items = planItems(picked()), el = $('#sideTree .sr.at'); if (!items.length || !el) return sayNote('Choose a project first.');
+    const b = el.getBoundingClientRect(); sideMenu(items, b.left + 40, b.bottom + 2);
+  }
+  // What the map knows of each project: the first list it's on, and the minutes on the first two (Today and Tomorrow, to start).
+  function plannedBy() {
+    const on = plannedSteps(), by = new Map();
+    on.forEach((p, k) => { const id = k.split('\u0000')[0], o = by.get(id) || { i: 99, mins: 0 }; o.i = Math.min(o.i, p.i); if (p.i < 2) o.mins += p.line.focus || p.line.mins || 0; by.set(id, o); });
+    return { on, by };
+  }
+  // The lists, each with its open lines. A line that is a project's step says which project.
+  function daysHTML(on) {
+    const src = new Map(); on.forEach((p, k) => src.set(`${p.plan.id}:${p.line.line}`, k));
+    return planLists().map((x, i) => {
+      const d = listDoc(x), L = d ? parseLines(d.text, 'plan').filter((l) => l.type === 'task' && !l.done) : [], P = d && planSchedule(d);
+      const mins = !d ? 0 : P.live ? Math.max(0, Math.round((P.endT - Date.now()) / 60000)) : planSnapshot(d, null).reduce((a, y) => a + y.mins, 0);
+      const rows = L.map((l) => {
+        const at = `${d.id}:${l.line}`, t = src.has(at) && linkedStep(d, l.name), from = t ? docName(t.doc) : (l.path || []).map(plainText).join(' › '), live = runsNow(d, l.key);
+        return `<div class="dl${l.isBreak ? ' brk' : ''}${live ? ' live' : ''}" data-dl="${at}"><button class="tt" title="Go to it">${esc(t ? stepName(t.line) : stepName(l))}${from ? `<small>${esc(from)}</small>` : ''}</button>${live ? '<span class="num clock" data-live="clock"></span>' : `<span class="num">${l.mins ? fmtDur(l.mins) : ''}</span>`}${t && !live ? `<button class="off" data-off="${t.doc.id}:${t.line.line}" title="Take it off ${esc(docName(d))}" aria-label="Take it off ${esc(docName(d))}">${SI.close}</button>` : ''}</div>`;
+      }).join('');
+      return `<section class="day" data-day="${i}" aria-label="${esc(listName(x))}"><header>${d ? `<button data-openday="${d.id}" title="Open ${esc(docName(d))}">${esc(docName(d))}</button>` : `<b>${esc(x.name)}</b>`}<span>${mins ? `${fmtDur(mins)}${i === 0 ? `, done by ${fmtTime(Date.now() + mins * 60000)}` : ''}` : ''}</span></header>${rows || '<p>Drop a project here to plan its next step.</p>'}</section>`;
+    }).join('') || '<p class="side-say">Add a list in Settings, under Writing.</p>';
   }
 
-  // The sidebar folds away (⌘\, ⌃⌘S, View → Hide Sidebar, or the button by the traffic lights) into a rail of page
-  // rings: the page gets the width, and you still see which pages exist, which one is running and how far each has
-  // come, with ⌘1–9 on each ring's tooltip. Below 780px it hides by itself and opens over the page when asked.
+  // ── Names, in place ──
+  function editRow(n, fresh) { if (!n) return; side.ed = null; revealDir(nodeDir(n)); pickRow(n.id); side.ed = { id: n.id, fresh }; renderSide(true); const i = $('#sideTree .edit'); if (i) { i.focus(); i.select(); } else side.ed = null; }
+  function endEdit(cancel) {
+    const e = side.ed, i = $('#sideTree .edit'); if (!e) return; side.ed = null; const n = node(e.id), v = i ? i.value.trim() : '';
+    if (!n) return renderSide();
+    if (cancel && e.fresh && n.path && !childrenOf(n.path).length) { deleteFolder(n.path); return; }
+    if (cancel || !v || v === nodeName(n)) return renderSide();
+    if (n.doc) { n.doc.name = v.slice(0, 60); n.doc.updated = Date.now(); commit(); return; }
+    sideOp(() => { const to = moveFolder(n.path, within(dirOf(n.path), folderName(v))); if (!to) return false; pickRow(F + to); return [[n.path, to]]; });
+    renderSide();
+  }
+
+  // ── Jump (⌘J): finds a page or folder by any words of its name or folders, or makes one ──
+  const jumpWords = () => side.q.toLowerCase().split(/[\s/]+/).filter(Boolean);
+  function jumpFind() {
+    const w = jumpWords(); side.hits = []; side.hi = 0; if (!w.length) return;
+    let best = -1;
+    (function go(dir) { childrenOf(dir).forEach((n) => {
+      const own = nodeName(n).toLowerCase(), full = `${nodeDir(n)} ${own}`.toLowerCase();
+      if (w.every((x) => full.includes(x)) && w.some((x) => own.includes(x))) {
+        const s = (own.startsWith(w[0]) ? 4 : own.split(/[^\p{L}\p{N}]+/u).some((p) => p.startsWith(w[0])) ? 2 : 0) + w.filter((x) => own.includes(x)).length + (n.doc ? 0.5 : 0);
+        if (s > best) { best = s; side.hi = side.hits.length; } side.hits.push(n);
+      }
+      if (n.path) go(n.path);
+    }); })('');
+  }
+  const jumpParts = () => side.q.split('/').map((x) => x.trim()).filter(Boolean);
+  // "Clients / Northwind / Mailer" makes the folders it needs on the way.
+  function jumpMake() {
+    const parts = jumpParts(), name = parts.pop(); if (!name) return;
+    if (parts.length) return foldersSafe(() => jumpMakeAt(parts, name));
+    jumpMakeAt(parts, name);
+  }
+  function jumpMakeAt(parts, name) {
+    let dir = parts.length ? '' : homeDir(); parts.forEach((x) => { const p = within(dir, folderName(x)); dir = folderAt(p) || addFolder(x, dir); });
+    endJump(true); revealDir(dir); newDoc('project', dir, name); homeEd.focusEnd();
+  }
+  function endJump(quiet) { const i = $('#sideJump'); side.q = ''; side.hits = []; side.jumping = false; if (i) { i.value = ''; i.blur(); } if (!quiet) renderSide(); }
+  function openJump() { leaveMap(); if (!sideShown()) toggleSide(true); const i = $('#sideJump'); i.focus(); i.select(); }
+  const markHits = (s) => { const w = jumpWords(); if (!w.length) return esc(s); const re = new RegExp(`(${w.map((x) => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')})`, 'ig'); return s.split(re).map((x, i) => (i % 2 ? `<mark>${esc(x)}</mark>` : esc(x))).join(''); };
+
+  // ── Drawing ──
+  const SI = {
+    chev: '<svg class="chev" viewBox="0 0 10 10"><path d="M3 1.2 7 5 3 8.8"/></svg>',
+    plan: '<svg class="pplan" viewBox="0 0 14 14"><rect x="1.5" y="2" width="11" height="10.5" rx="2.6"/><path d="M1.5 5.4h11"/></svg>',
+    plus: '<svg viewBox="0 0 16 16"><path d="M8 3.5v9M3.5 8h9"/></svg>', more: '<svg viewBox="0 0 16 16"><path d="M3.6 8h.01M8 8h.01M12.4 8h.01" stroke-width="2.2"/></svg>',
+    fold: '<svg viewBox="0 0 16 16"><path d="M5 2.5 8 5.5l3-3M5 13.5l3-3 3 3"/></svg>', map: '<svg viewBox="0 0 16 16"><path d="M9.5 3H13v3.5M13 3 9 7M6.5 13H3V9.5M3 13l4-4"/></svg>',
+    close: '<svg viewBox="0 0 16 16"><path d="m4.5 4.5 7 7M11.5 4.5l-7 7"/></svg>',
+  };
+  const rowRing = (f) => { const c = 2 * Math.PI * 6; return `<svg class="pring" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6"/>${f > 0 ? `<circle class="on" cx="8" cy="8" r="6" stroke-dasharray="${c}" stroke-dashoffset="${c * (1 - Math.min(1, f))}"/>` : ''}</svg>`; };
+  function pickRow(id, add) { if (!add) side.sel = new Set(); if (id) side.sel.add(id); side.at = id; if (!add) side.anchor = id; }
+  // What's selected, without what's already inside a selected folder, in the order you see it.
+  const picked = () => { const all = side.rows.filter((n) => side.sel.has(n.id)); return all.filter((n) => !all.some((f) => f !== n && f.path && nodeIn(n, f.path))); };
+  function renderSide(force) {
+    if (IS_POP || ((side.ed || side.drag) && !force)) return;
+    if (side.map && side.mapAt !== placeKey()) { side.map = false; applySide(); }
+    const mapOn = side.map;
+    if (S.current !== side.cur) {
+      if (side.cur) side.lately = [side.cur, ...side.lately.filter((x) => x !== side.cur && x !== S.current)].slice(0, 8);
+      side.cur = S.current; revealDir(curDoc().dir || ''); pickRow(S.current); side.scroll = true;
+    }
+    if (side.only && !folderAt(side.only)) side.only = null;
+    const r = S.run, liveId = r && r.phase !== 'done' ? r.docId : null, liveDoc = liveId && docById(liveId), memo = new Map();
+    const stat = (d) => { let s = memo.get(d.id); if (!s) { s = d.kind === 'project' ? projectStats(d) : { mins: planSnapshot(d, null).reduce((a, x) => a + x.mins, 0) }; memo.set(d.id, s); } return s; };
+    const sum = (path) => S.docs.filter((d) => d.kind === 'project' && (!path || under(d.dir || '', path)) && !isAside(d.dir || '', path)).reduce((a, d) => { const s = stat(d); a.left += s.fleft || 0; a.size += s.f || 0; a.n++; return a; }, { left: 0, size: 0, n: 0 });
+    const clock = '<span class="num clock" data-live="clock"></span>';
+    const facts = (n) => { // the number at the end of the row, and the tooltip
+      const live = liveDoc && isActive(r) && (n.doc ? n.doc.id === liveId : isShut(n.path) && under(liveDoc.dir || '', n.path));
+      if (n.doc && n.doc.kind === 'plan') { const m = stat(n.doc).mins; return { num: live ? clock : `<span class="num">${m ? fmtDur(m) : ''}</span>`, tip: m ? fmtDur(m) : 'Empty' }; }
+      const s = n.doc ? { left: stat(n.doc).fleft || 0, size: stat(n.doc).f || 0 } : sum(n.path), p = pomosOf(s.left);
+      return { num: live ? clock : s.size && !p ? '<span class="num ok">✓</span>' : `<span class="num">${p || ''}</span>`, tip: `${n.path && s.n ? `${plural(s.n, 'project')}, ` : ''}${p ? `${plural(p, 'pomodoro')} left` : s.size ? 'all done' : 'nothing estimated yet'}` };
+    };
+    const glyph = (n) => (n.path ? SI.chev : n.doc.kind === 'plan' ? SI.plan : rowRing(stat(n.doc).f ? stat(n.doc).fc / stat(n.doc).f : 0));
+    const here = !tagView && !settingsOn, pins = pinIds();
+    const row = (n, d, o = {}) => {
+      const open = n.path && !isShut(n.path), cur = here && n.id === S.current, f = facts(n), ed = side.ed && side.ed.id === n.id && !o.pin;
+      const off = isAside(n.path || nodeDir(n)), live = liveId && (n.id === liveId || (n.path && !open && under(liveDoc ? liveDoc.dir || '' : '', n.path))), holds = n.path && !open && here && under(curDoc().dir || '', n.path);
+      const k = pins.indexOf(n.id) + 1, where = o.where && nodeDir(n);
+      return `<div class="sr ${n.path ? 'folder' : 'page'}${open ? ' open' : ''}${cur ? ' cur' : ''}${!o.pin && side.sel.has(n.id) ? ' sel' : ''}${!o.pin && side.at === n.id ? ' at' : ''}${live ? ' live' : ''}${holds ? ' holds' : ''}${off ? ' aside' : ''}" data-n="${esc(n.id)}" data-d="${d}"${o.pin ? ' data-pin="1"' : ` role="treeitem" aria-level="${d + 1}" aria-selected="${side.sel.has(n.id)}"${n.path ? ` aria-expanded="${!!open}"` : ''}`} style="--d:${d}" title="${esc(nodeName(n))} · ${esc(f.tip)}${k && k < 10 ? `  ⌘${k}` : ''}">
+        <span class="g">${glyph(n)}</span>${ed ? `<input class="edit" value="${esc(nodeName(n))}" maxlength="60" aria-label="Name" spellcheck="false" autocomplete="off">` : `<span class="nm">${o.hit ? markHits(nodeName(n)) : esc(nodeName(n))}${where ? `<small>${esc(where.replace(/\//g, ' / '))}</small>` : ''}</span>`}${f.num}<span class="acts">${n.path ? `<button data-side="newIn" tabindex="-1" title="New in ${esc(nodeName(n))}" aria-label="New in ${esc(nodeName(n))}">${SI.plus}</button>` : ''}<button data-side="menu" tabindex="-1" title="More" aria-label="More">${SI.more}</button></span></div>`;
+    };
+    let html = ''; side.rows = [];
+    const add = (n, d, o) => { side.rows.push(n); html += row(n, d, o); };
+    // The map's rows: the same tree, with columns. Pages on the lists are beside it, so they aren't here too.
+    const drawMap = () => {
+      const { on, by } = plannedBy(), root = side.only || '', lists = new Set(planLists().map(listDoc).filter(Boolean)), t = sum(root);
+      const mine = S.docs.filter((d) => d.kind === 'project' && (!root || under(d.dir || '', root)) && !isAside(d.dir || '', root)), max = Math.max(1, ...mine.map((d) => stat(d).fleft || 0));
+      const open = mine.filter((d) => stat(d).fleft > 0), keep = side.show === 'all' ? null : new Set(open.filter((d) => (side.show === 'free' ? !by.has(d.id) : quietDays(d) >= QUIET)).map((d) => d.id));
+      const has = (n) => !keep || (n.doc ? keep.has(n.doc.id) : S.docs.some((d) => keep.has(d.id) && under(d.dir || '', n.path)));
+      const cells = (c2, c3, c4, c5, old) => `<span class="c2">${c2}</span><span class="c3">${c3}</span><span class="c4${old ? ' old' : ''}">${c4}</span><span class="c5">${c5}</span>`;
+      (function go(dir, d) { childrenOf(dir).forEach((n) => {
+        if (!has(n) || (n.doc && lists.has(n.doc))) return;
+        side.rows.push(n); const f = facts(n), ed = side.ed && side.ed.id === n.id, folder = !!n.path, proj = !folder && n.doc.kind === 'project', off = isAside(n.path || nodeDir(n)), unfolded = folder ? !!keep || !isShut(n.path) : side.steps.has(n.id), sel = side.sel.has(n.id);
+        const st = proj && stat(n.doc), p = by.get(n.id), steps = proj ? openSteps(n.doc) : [], q = proj ? quietDays(n.doc) : 0;
+        const next = steps[0] ? `<span class="next">${esc(stepName(steps[0]))}${steps.length > 1 ? `<small>+${steps.length - 1}</small>` : ''}</span>` : st && st.f ? 'Done' : 'Nothing written yet';
+        html += `<div class="sr ${folder ? 'folder' : 'page'}${unfolded && (folder || steps.length) ? ' open' : ''}${sel ? ' sel' : ''}${side.at === n.id ? ' at' : ''}${liveId === n.id ? ' live' : ''}${off ? ' aside' : ''}" data-n="${esc(n.id)}" data-d="${d}" role="treeitem" aria-level="${d + 1}" aria-selected="${sel}"${folder || steps.length ? ` aria-expanded="${unfolded}"` : ''} style="--d:${d}"><span class="c1">${folder ? '' : `<span class="g tw">${steps.length ? SI.chev : ''}</span>`}<span class="g">${glyph(n)}</span>${ed ? `<input class="edit" value="${esc(nodeName(n))}" maxlength="60" aria-label="Name" spellcheck="false" autocomplete="off">` : `<span class="nm" title="${esc(nodeName(n))}">${esc(nodeName(n))}</span>`}<span class="acts">${folder ? '' : '<button class="go" data-side="open" tabindex="-1" title="Open the page  ↵">Open</button>'}<button data-side="menu" tabindex="-1" title="More" aria-label="More">${SI.more}</button></span></span>${
+          proj ? cells(next, p ? esc(listName(planLists()[p.i])) : '', fmtAgo(q), `<span class="bar"><i style="width:${st.fleft ? Math.max(3, Math.min(100, (100 * st.fleft) / max)) : 0}%"><b style="width:${p && st.fleft ? Math.min(100, (100 * p.mins) / st.fleft) : 0}%"></b></i></span>${f.num}`, q >= QUIET && !off && st.fleft > 0) : cells(folder && asides().includes(n.path) ? 'Set aside' : '', '', '', f.num)}</div>`;
+        if (folder && unfolded) { if (childrenOf(n.path).length) go(n.path, d + 1); else html += `<div class="side-say" style="margin-left:${26 + d * 16}px">Empty. Drag pages here</div>`; }
+        if (proj && unfolded) steps.forEach((l) => { const w = on.get(stepId(n.doc, l.key)), left = Math.max(0, (l.count != null ? l.count : l.mins) - (n.doc.progress[l.key] || 0));
+          html += `<div class="sr step" data-step="${n.doc.id}:${l.line}" style="--d:${d + 1}"><span class="c1"><span class="g"></span><span class="nm">${esc(stepName(l))}</span></span>${cells(esc((l.path || []).map(plainText).join(' › ')), w ? esc(listName(planLists()[w.i])) : '', '', `<span class="num">${l.count != null ? Math.ceil(left) : fmtDur(left)}</span>`)}</div>`; });
+      }); })(root, 0);
+      if (!side.rows.length) html = `<div class="side-say">${side.show === 'free' ? 'Every project has something planned.' : side.show === 'quiet' ? 'Nothing has gone quiet. Every project was touched in the last two weeks.' : 'Nothing here yet'}</div>`;
+      const pm = mine.reduce((a, d) => a + ((by.get(d.id) || {}).mins || 0), 0), two = planLists().slice(0, 2).map(listName).join(' and '), p = pomosOf(t.left);
+      const crumbs = root ? `<div class="where"><button data-only="">Pages</button>${parentsOf(dirOf(root)).map((x) => ` / <button data-only="${esc(x)}">${esc(leafOf(x))}</button>`).join('')} / <b>${esc(leafOf(root))}</b></div>` : '';
+      setHTML('#mapTop', `<div class="mt">${crumbs}<h1>${p ? `${plural(p, 'pomodoro')} left in ${plural(open.length, 'project')}` : 'Nothing left to do'}</h1><p>${p ? `${fmtDur(t.left)} of focus. ` : ''}${pm ? `${plural(pomosOf(pm), 'pomodoro')} planned for ${esc(two)}.` : two ? `Nothing is planned for ${esc(two)} yet.` : ''}</p></div><div class="seg" role="group" aria-label="Show">${[['all', 'Everything'], ['free', 'Nothing planned'], ['quiet', 'Gone quiet']].map(([v, l]) => `<button data-show="${v}" aria-pressed="${side.show === v}">${l}</button>`).join('')}</div><button class="secondary small" data-side="map" title="Back to the page  Esc">Done</button>`);
+      setHTML('#mapDays', daysHTML(on));
+      const can = S.docs.filter((d) => d.kind === 'project' && openSteps(d).length), all = $('#mapAll'); all.hidden = !can.length;
+      setTextEl(all, can.every((d) => side.steps.has(d.id)) ? 'Hide all steps' : 'Show all steps');
+    };
+    const recent = side.jumping && !side.q ? side.lately.map(node).filter(Boolean).slice(0, 6) : [];
+    if (mapOn) drawMap();
+    else if (side.q) {
+      side.hits = side.hits.map((n) => node(n.id)).filter(Boolean);
+      const parts = jumpParts(), name = parts.pop() || side.q, dir = parts.length ? parts.join(' / ') : homeDir().replace(/\//g, ' / ');
+      side.hits.forEach((n) => add(n, 0, { hit: true, where: true }));
+      html += `<div class="sr make" data-make style="--d:0"><span class="g">${SI.plus}</span><span class="nm">New project “${esc(name)}”${dir ? `<small>in ${esc(dir)}</small>` : ''}</span></div>`;
+    } else if (recent.length) { side.hits = recent; html = '<div class="side-say">Where you were</div>'; recent.forEach((n) => add(n, 0, { where: true })); }
+    else {
+      if (side.jumping) side.hits = [];
+      (function go(dir, d) { childrenOf(dir).forEach((n) => {
+        add(n, d); if (!n.path || isShut(n.path)) return;
+        if (childrenOf(n.path).length) go(n.path, d + 1); else html += `<div class="side-say" style="margin-left:${26 + d * 16}px">Empty. Drag pages here</div>`;
+      }); })(side.only || '', 0);
+      if (!html) html = '<div class="side-say">Nothing here yet</div>';
+    }
+    setHTML('#sideTree', html);
+    if (side.jumping && (side.q || recent.length)) $$('#sideTree .sr').forEach((el, i) => { el.classList.toggle('sel', i === side.hi); el.classList.toggle('at', i === side.hi); el.classList.remove('cur'); });
+    const up = side.only ? [...parentsOf(dirOf(side.only)).map((p) => `<button data-only="${esc(p)}">${esc(leafOf(p))}</button>`), `<b>${esc(leafOf(side.only))}</b>`].map((x) => ` / ${x}`).join('') : '';
+    setHTML('#sideHead', `<span class="where">${side.only ? `<button data-only="">Pages</button>${up}` : 'Pages'}</span>${(S.folders || []).length ? `<button data-side="foldAll" title="Fold or unfold every folder" aria-label="Fold or unfold every folder">${SI.fold}</button>` : ''}<button data-side="map" title="The map: every project at once  ⇧⌘\\" aria-label="Open the map">${SI.map}</button><button data-side="new" title="New page or folder" aria-label="New page or folder" aria-haspopup="true">${SI.plus}</button>`);
+    setHTML('#sidePins', pins.map((id) => row(node(id), 0, { pin: true })).join('') || '<div class="side-say">Drag pages here to keep them at hand.</div>');
+    $('#sidePins').hidden = side.jumping && !!(side.q || recent.length);
+    setHTML('#sideTags', side.q || recent.length ? '' : tagsHTML());
+    setHTML('#sideUpd', UPD && (UPD.status === 'available' || UPD.status === 'downloading') ? `<button class="side-update" data-act="settings"><span>Dynadoro ${esc(UPD.latest)} is ready</span><b>Update</b></button>` : '');
+    setHTML('#sideRail', [...new Set([...pins, S.current, liveId])].map(node).filter((n) => n && n.doc).map((n) => { const k = pins.indexOf(n.id) + 1; return `<button data-n="${n.id}" class="${here && n.id === S.current ? 'cur' : ''}${n.id === liveId ? ' live' : ''}" title="${esc(nodeName(n))} · ${esc(facts(n).tip)}${k && k < 10 ? `  ⌘${k}` : ''}" aria-label="${esc(nodeName(n))}"><span class="g">${glyph(n)}${k && k < 10 && n.id !== liveId ? `<i class="${n.doc.kind}">${k}</i>` : ''}</span></button>`; }).join(''));
+    if (side.scroll) { side.scroll = false; showRow(); }
+  }
+  const showRow = () => { const el = $('#sideTree .sr.at'); if (el && !el.closest('[inert]')) { const b = $('#sideScroll'), r = el.getBoundingClientRect(), s = b.getBoundingClientRect(); if (r.top < s.top) b.scrollTop -= s.top - r.top + 8; else if (r.bottom > s.bottom) b.scrollTop += r.bottom - s.bottom + 8; } };
+  const focusTree = () => $('#sideTree').focus({ preventScroll: true });
+  function openRow(n) { if (narrowMQ.matches) toggleSide(false); select(n.doc.id); pickRow(n.id); renderSide(); }
+  function foldRow(n, deep) { const on = !isShut(n.path); setShut(deep ? (S.folders || []).filter((p) => under(p, n.path)) : [n.path], on); renderSide(); }
+  function showSteps(n) { if (!side.steps.delete(n.id)) side.steps.add(n.id); pickRow(n.id); renderSide(); focusTree(); }
+  // Every project's steps at once, folders opened on the way; again, and they're put away.
+  function showAllSteps() {
+    const ids = S.docs.filter((d) => d.kind === 'project' && openSteps(d).length).map((d) => d.id), on = !ids.every((id) => side.steps.has(id));
+    side.steps = new Set(on ? ids : []); if (on) setShut(S.folders || [], false); renderSide(); focusTree();
+  }
+  const hasSteps = (n) => side.map && !!n.doc && n.doc.kind === 'project' && openSteps(n.doc).length > 0;
+  function showOnly(path) { side.only = path || null; if (path) setShut([path], false); pickRow(null); renderSide(); focusTree(); }
+
+  // ── Menus ──
+  function sideMenu(items, x, y) {
+    closeSideMenu(); const m = document.createElement('div'); m.className = 'side-menu'; m.setAttribute('role', 'menu');
+    m.innerHTML = items.map((i, k) => (i ? `<button role="menuitem" data-m="${k}">${esc(i[0])}<span>${i[1]}</span></button>` : '<hr>')).join(''); document.body.append(m);
+    m.style.left = `${Math.max(8, Math.min(x, innerWidth - m.offsetWidth - 8))}px`; m.style.top = `${Math.max(8, Math.min(y, innerHeight - m.offsetHeight - 8))}px`; m.querySelector('button').focus();
+    m.addEventListener('click', (e) => { e.stopPropagation(); const b = e.target.closest('[data-m]'); if (b) { closeSideMenu(); items[+b.dataset.m][2](); } });
+    m.addEventListener('keydown', (e) => {
+      const bs = [...m.querySelectorAll('button')], i = bs.indexOf(document.activeElement);
+      if (e.key === 'Escape' || e.key === 'Tab') { e.preventDefault(); closeSideMenu(); focusTree(); } else if (/^Arrow(Up|Down)$/.test(e.key)) { e.preventDefault(); bs[(i + (e.key === 'ArrowDown' ? 1 : -1) + bs.length) % bs.length].focus(); }
+      if (!e.metaKey) e.stopPropagation();
+    });
+  }
+  const closeSideMenu = () => { const m = $('.side-menu'); if (m) m.remove(); };
+  const newItems = (dir) => [['New project', '⇧⌘N', () => makePage('project', dir)], ['New plan', '⌘N', () => makePage('plan', dir)], ['New folder', '⌥⌘N', () => newFolder(dir)]];
+  function rowMenu(n, x, y) {
+    if (!side.sel.has(n.id)) pickRow(n.id); renderSide(); const many = picked();
+    if (many.length > 1) return sideMenu([...planItems(many), ...(planItems(many).length ? [null] : []), ['Move into a new folder', '', () => newFolder(nodeDir(many[0]), many)], null, [`Delete ${many.length} items`, '⌫', () => removeNodes(many)]], x, y);
+    const pins = pinIds(), pinned = pins.includes(n.id);
+    sideMenu([...(side.map && n.doc ? [['Open the page', '↵', () => openRow(n)], null] : []), ...(n.path ? [...newItems(n.path), null, ['Show only this', '⌘.', () => showOnly(n.path)], asides().includes(n.path) ? ['Bring back', '', () => setAside(n.path, false)] : ['Set aside', '', () => setAside(n.path, true)]] : [...planItems([n]), ...(planItems([n]).length ? [null] : []), [pinned ? 'Unpin' : 'Pin to the top', '', () => setPins(pinned ? pins.filter((x) => x !== n.id) : [...pins, n.id])]]),
+      ...(nodeDir(n) ? [['Move to the top level', '', () => moveNodes([n], '', 'end')]] : []), null, ['Rename', 'F2', () => editRow(n)], ['Delete', '⌫', () => removeNodes([n])]], x, y);
+  }
+
+  // ── Dragging ──
+  function sideDrop(x, y) {
+    const g = side.drag, pinBox = $('#sidePins').getBoundingClientRect(), box = $('#sideTree').getBoundingClientRect(), mid = (r) => (r.top + r.bottom) / 2;
+    if (side.map) {
+      const el = [...$$('#mapDays .day')].find((d) => { const b = d.getBoundingClientRect(); return x >= b.left && x <= b.right && y >= b.top && y < b.bottom; });
+      if (el) { const i = +el.dataset.day, to = listName(planLists()[i]); if (g.step) return g.step.day === i ? null : { el, plan: i, say: `To ${to}` }; return g.nodes.some((n) => n.doc && n.doc.kind === 'project') ? { el, plan: i, say: `${g.nodes.length > 1 ? 'Next steps' : 'Next step'} to ${to}` } : null; }
+      if (g.step) return null;
+    }
+    if (!$('#sidePins').hidden && y >= pinBox.top - 4 && y < pinBox.bottom && x < pinBox.right + 30) return g.nodes.every((n) => n.doc) ? { el: $('#sidePins'), pin: [...$$('#sidePins .sr')].filter((el) => mid(el.getBoundingClientRect()) < y).length, say: 'Keep at the top' } : null;
+    if (g.pin || x < box.left - 40 || x > box.right + 40) return null;
+    const rows = [...$$('#sideTree .sr[data-n]')].map((el) => ({ el, n: node(el.dataset.n), d: +el.dataset.d, rc: el.getBoundingClientRect() })).filter((r) => r.n && !g.nodes.some((m) => m.id === r.n.id || (m.path && nodeIn(r.n, m.path))));
+    const o = rows.find((r) => y >= r.rc.top && y < r.rc.bottom);
+    if (o && o.n.path) { const f = (y - o.rc.top) / o.rc.height; if (f > 0.25 && f < 0.75) return { el: o.el, dir: o.n.path, after: 'end', spring: isShut(o.n.path) && o.n.path, say: `Into ${nodeName(o.n)}` }; }
+    const i = rows.filter((r) => mid(r.rc) < y).length, prev = rows[i - 1], next = rows[i], root = side.only || '';
+    const hi = prev ? prev.d + (prev.n.path && !isShut(prev.n.path) ? 1 : 0) : 0, lo = Math.min(hi, next ? next.d : 0), d = Math.min(hi, Math.max(lo, Math.round((x - box.left - 14) / 16)));
+    let dir = root, after = null;
+    if (prev) { if (d > prev.d) dir = prev.n.path; else { after = prev.n; for (let k = prev.d; k > d; k--) after = node(F + nodeDir(after)); dir = nodeDir(after); } }
+    // The line shows where it will really be: folders stay above pages.
+    const inDir = rows.filter((r) => nodeDir(r.n) === dir), fs = inDir.filter((r) => r.n.path), pages = g.nodes.some((n) => n.doc);
+    let yy = next ? next.rc.top : prev ? prev.rc.bottom : box.top;
+    if (fs.length && (pages ? !(after && after.doc) : after && after.doc)) { const last = fs[fs.length - 1].n.path, k = rows.filter((r) => nodeIn(r.n, last)).pop(); yy = k.rc.bottom; }
+    return { line: { y: yy - box.top, d }, dir, after, say: dir ? `Into ${leafOf(dir)}` : 'To the top level' };
+  }
+  const clearDrop = () => { $$('#side .into').forEach((el) => el.classList.remove('into')); $$('.drop-line').forEach((l) => l.remove()); };
+  const dimMoving = () => $$('#sideTree .sr[data-n]').forEach((el) => { const n = node(el.dataset.n); el.classList.toggle('moving', !!n && !side.drag.pin && side.drag.nodes.some((m) => m.id === n.id || (m.path && nodeIn(n, m.path)))); });
+  function dragOver(e) {
+    const g = side.drag, x = e.clientX, y = e.clientY; clearDrop(); const t = g.to = sideDrop(x, y);
+    if (t && t.el) t.el.classList.add('into');
+    if (t && t.line) { const l = document.createElement('div'); l.className = 'drop-line'; l.style.cssText = `top:${t.line.y - 1}px;left:${8 + t.line.d * 16}px`; $('#sideTree').append(l); }
+    g.ghost.innerHTML = `${esc(g.label)}${t ? `<small>${esc(t.say)}</small>` : ''}`; g.ghost.style.transform = `translate(${Math.min(x + 14, innerWidth - g.ghost.offsetWidth - 8)}px, ${y + 8}px)`;
+    const sp = (t && t.spring) || null; // rest on a folded folder and it opens
+    if (g.spring !== sp) { clearTimeout(g.springT); g.spring = sp; if (sp) g.springT = setTimeout(() => { if (side.drag !== g) return; setShut([sp], false); renderSide(true); dimMoving(); }, 600); }
+    const b = $('#sideScroll').getBoundingClientRect(); g.edge = y > b.bottom - 30 ? 9 : y < b.top + 20 && y > b.top - 16 ? -9 : 0;
+  }
+  function dragBegin(el, e) {
+    const at = el.dataset.step || el.dataset.dl, [sid, sline] = (at || '').split(':'), day = el.closest('.day');
+    const n = at ? null : node(el.dataset.n); if (!n && !at) return; const pin = !!el.dataset.pin; if (n && (pin || !side.sel.has(n.id))) pickRow(n.id);
+    const nodes = at ? [] : pin ? [n] : picked(), ghost = document.createElement('div'); ghost.className = 'side-ghost'; document.body.append(ghost); document.body.classList.add('side-dragging');
+    side.drag = { nodes, pin, ghost, step: at ? { id: sid, line: +sline, day: day ? +day.dataset.day : -1 } : null, label: at ? el.querySelector('.nm, .tt').firstChild.textContent : manyName(nodes) }; renderSide(true); dimMoving();
+    side.drag.tick = setInterval(() => { if (side.drag && side.drag.edge) $('#sideScroll').scrollTop += side.drag.edge; }, 16); dragOver(e);
+  }
+  function dragFinish(drop) {
+    const g = side.drag, t = g.to; clearInterval(g.tick); clearTimeout(g.springT); g.ghost.remove(); document.body.classList.remove('side-dragging'); clearDrop(); side.drag = null; side.draggedAt = Date.now();
+    $$('#sideTree .moving').forEach((el) => el.classList.remove('moving'));
+    if (!drop || !t) return renderSide();
+    if (t.plan != null) { if (g.step) planStep(g.step, t.plan); else planNext(g.nodes, t.plan); return renderSide(); }
+    if (t.pin != null) { const pins = pinIds(), ids = g.nodes.map((n) => n.doc.id), b = pins.slice(0, t.pin).filter((x) => !ids.includes(x)); return setPins([...b, ...ids, ...pins]); }
+    moveNodes(g.nodes, t.dir, t.after, g.nodes.every((n) => nodeDir(n) === t.dir)); focusTree();
+  }
+
+  // ── Hands ──
+  // ⌥⇧↑/↓ past the one above or below, at the end of a folder out of it; Tab into the folder above, ⇧Tab out.
+  function nudge(n, dir) {
+    const all = (n.path ? foldersIn(nodeDir(n)).map((p) => node(F + p)) : pagesIn(nodeDir(n)).map((d) => node(d.id))), i = all.findIndex((x) => x.id === n.id), at = nodeDir(n);
+    if (all[i + dir]) return moveNodes([n], at, dir > 0 ? all[i + 1] : all[i - 2] || null, true);
+    if (at && at !== side.only) moveNodes([n], dirOf(at), n.path && dir > 0 ? node(F + at) : n.path ? node(F + foldersIn(dirOf(at))[foldersIn(dirOf(at)).indexOf(at) - 1]) : null, true);
+  }
+  function sideRange(id) { const ix = (x) => side.rows.findIndex((n) => n.id === x), a = ix(side.anchor), b = ix(id); if (a < 0 || b < 0) return pickRow(id); side.sel = new Set(side.rows.slice(Math.min(a, b), Math.max(a, b) + 1).map((n) => n.id)); side.at = id; }
+  function treeKey(e) {
+    const i = side.rows.findIndex((n) => n.id === side.at), n = side.rows[i], stop = () => { e.preventDefault(); e.stopPropagation(); };
+    const to = (k) => { const v = side.rows[Math.min(side.rows.length - 1, Math.max(0, k))]; if (!v) return; if (e.shiftKey && side.anchor) sideRange(v.id); else pickRow(v.id); renderSide(); showRow(); };
+    if (e.altKey && e.shiftKey && /^Arrow(Up|Down)$/.test(e.key)) { stop(); if (n) nudge(n, e.key === 'ArrowUp' ? -1 : 1); return; }
+    if (e.metaKey && !e.shiftKey && !e.altKey && e.code === 'KeyZ') { stop(); return sideUndo(); }
+    if (e.metaKey && e.code === 'Period') { if (e.shiftKey && side.only) { stop(); return showOnly(dirOf(side.only)); } if (!e.shiftKey && n && n.path) { stop(); return showOnly(n.path); } return; }
+    if (e.metaKey || e.ctrlKey) return;
+    if (side.map && !e.altKey) {
+      if (/^[1-9]$/.test(e.key)) { stop(); return planNext(picked(), +e.key - 1); }
+      if (n && hasSteps(n) && /^Arrow(Left|Right)$/.test(e.key) && side.steps.has(n.id) === (e.key === 'ArrowLeft')) { stop(); return showSteps(n); }
+    }
+    switch (e.key) {
+      case 'ArrowDown': stop(); return to(i + 1); case 'ArrowUp': stop(); return to(i < 0 ? 0 : i - 1); case 'Home': stop(); return to(0); case 'End': stop(); return to(side.rows.length - 1);
+      case 'ArrowRight': stop(); if (n && n.path) { if (isShut(n.path)) foldRow(n); else if (childrenOf(n.path).length) to(i + 1); } return;
+      case 'ArrowLeft': stop(); if (n && n.path && !isShut(n.path)) return foldRow(n); if (n && nodeDir(n) && nodeDir(n) !== side.only) to(side.rows.findIndex((x) => x.path === nodeDir(n))); return;
+      case 'Enter': stop(); if (!n) return; if (n.path) return foldRow(n); openRow(n); homeEd.focusEnd(); return;
+      case 'F2': stop(); return editRow(n);
+      case 'Tab': { if (!n) return; if (e.shiftKey) { const at = nodeDir(n); if (!at || at === side.only) return; stop(); moveNodes([n], dirOf(at), n.path ? node(F + at) : null, true); return; }
+        const fs = foldersIn(nodeDir(n)), p = n.path ? fs[fs.indexOf(n.path) - 1] : fs[fs.length - 1]; if (!p) return; stop(); moveNodes([n], p, 'end', true); return; }
+      case 'Backspace': case 'Delete': stop(); return removeNodes(picked());
+      case 'Escape': stop(); if (side.sel.size > 1) { pickRow(side.at); return renderSide(); } if (side.only) return showOnly(null); if (side.map) return setMap(false); homeEd.focusEnd(); return;
+    }
+    // Letters are the page's own (F, E, Space): ⌘J is the way to the jump box.
+  }
+  function jumpKey(e) {
+    const stop = () => { e.preventDefault(); e.stopPropagation(); }, last = side.hits.length - (side.q ? 0 : 1);
+    if (e.key === 'Escape') { stop(); endJump(); homeEd.focusEnd(); }
+    else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { stop(); side.hi = Math.max(0, Math.min(last, side.hi + (e.key === 'ArrowDown' ? 1 : -1))); renderSide(); showRow(); }
+    else if (e.key === 'Enter' && !e.isComposing && !e.metaKey) {
+      stop(); if (side.q && (e.shiftKey || side.hi >= side.hits.length)) return jumpMake(); const n = side.hits[side.hi]; if (n) goHit(n, true);
+    }
+  }
+  function goHit(n, write) { endJump(true); if (n.path) { revealDir(n.path); pickRow(n.id); renderSide(); showRow(); focusTree(); } else { openRow(n); if (write) homeEd.focusEnd(); else focusTree(); } }
+  function bindSide() {
+    const el = $('#side'), tree = $('#sideTree'), jump = $('#sideJump'), edge = $('#sideEdge');
+    el.addEventListener('pointerdown', (e) => {
+      const r = e.target.closest('.sr[data-n], .sr[data-step], .dl'); if (!r || e.button || e.ctrlKey || e.pointerType === 'touch' || (e.target.closest('button, input') && !e.target.closest('.tt')) || side.ed || side.jumping) return;
+      const move = (m) => { if (side.drag) dragOver(m); else if (Math.hypot(m.clientX - e.clientX, m.clientY - e.clientY) > 5) dragBegin(r, m); };
+      const end = (drop) => { removeEventListener('pointermove', move); removeEventListener('pointerup', up); removeEventListener('pointercancel', off); removeEventListener('blur', off); removeEventListener('keydown', key, true); if (side.drag) dragFinish(drop); };
+      const up = () => end(true), off = () => end(false), key = (k) => { if (k.key === 'Escape' && side.drag) { k.preventDefault(); k.stopPropagation(); end(false); } };
+      addEventListener('pointermove', move); addEventListener('pointerup', up); addEventListener('pointercancel', off); addEventListener('blur', off); addEventListener('keydown', key, true);
+    });
+    el.addEventListener('mousedown', (e) => { if (e.target.closest('.sr') && !e.target.closest('input')) { e.preventDefault(); endEdit(); } });
+    el.addEventListener('click', (e) => {
+      if (e.target.closest('input') || Date.now() - side.draggedAt < 80) return;
+      const b = e.target.closest('[data-side]'), only = e.target.closest('[data-only]'), r = e.target.closest('[data-n]'), n = r && node(r.dataset.n);
+      const show = e.target.closest('[data-show]'), day = e.target.closest('[data-openday]'), off = e.target.closest('[data-off]'), go = e.target.closest('[data-step], [data-dl]');
+      if (show) { side.show = show.dataset.show; return renderSide(); } if (day) return openPage(docById(day.dataset.openday));
+      if (off) { const [id, line] = off.dataset.off.split(':'); return planStep({ id, line: +line }, -1); }
+      if (go) { const [id, line] = (go.dataset.step || go.dataset.dl).split(':'), d = docById(id); if (d) jumpTo(d, +line); return; }
+      if (only) return showOnly(only.dataset.only); if (e.target.closest('[data-make]')) return jumpMake();
+      if (b) {
+        const rc = b.getBoundingClientRect(), k = b.dataset.side;
+        if (k === 'map') return setMap(!side.map);
+        if (k === 'stepsAll') return showAllSteps(); if (k === 'open') return n && openRow(n);
+        if (k === 'foldAll') { const all = S.folders || []; setShut(all, !all.every(isShut)); return renderSide(); }
+        if (k === 'new') return sideMenu(newItems(homeDir()), rc.left, rc.bottom + 4); if (!n) return;
+        return k === 'newIn' ? sideMenu(newItems(n.path), rc.left, rc.bottom + 4) : rowMenu(n, rc.left, rc.bottom + 4);
+      }
+      if (!n) return; if (side.jumping) return goHit(n, true);
+      if (!r.classList.contains('sr') || r.dataset.pin) return openRow(n);
+      if (e.metaKey) { if (side.sel.has(n.id) && side.sel.size > 1) { side.sel.delete(n.id); side.at = side.anchor = [...side.sel][0]; } else { pickRow(n.id, true); side.anchor = n.id; } renderSide(); return focusTree(); }
+      if (e.shiftKey) { sideRange(n.id); renderSide(); return focusTree(); }
+      pickRow(n.id); if (n.path) foldRow(n, e.altKey); else if (hasSteps(n)) return showSteps(n); else openRow(n); focusTree();
+    });
+    el.addEventListener('dblclick', (e) => { const r = e.target.closest('#sideTree .sr[data-n] .nm'); if (r && !side.jumping) { const n = node(r.closest('.sr').dataset.n); if (n && side.map && n.doc) openRow(n); else if (n) editRow(n); } });
+    el.addEventListener('contextmenu', (e) => { const r = e.target.closest('.sr[data-n]'), n = r && node(r.dataset.n); if (n && !e.target.closest('input')) { e.preventDefault(); rowMenu(n, e.clientX, e.clientY); } });
+    tree.addEventListener('keydown', (e) => {
+      if (e.target === tree) return treeKey(e);
+      if (!e.target.matches('.edit')) return;
+      if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); e.stopPropagation(); endEdit(); focusTree(); } else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); endEdit(true); focusTree(); } else if (!e.metaKey) e.stopPropagation();
+    });
+    tree.addEventListener('focusout', (e) => { if (e.target.matches('.edit')) setTimeout(() => { if (side.ed && !document.activeElement.matches('#sideTree .edit')) endEdit(); }, 0); });
+    jump.addEventListener('focus', () => { side.jumping = true; side.hi = 0; renderSide(); });
+    jump.addEventListener('blur', () => setTimeout(() => { if (side.jumping && document.activeElement !== jump && !side.q) endJump(); }, 150));
+    jump.addEventListener('input', () => { side.q = jump.value.trim() ? jump.value : ''; side.jumping = true; jumpFind(); renderSide(); });
+    jump.addEventListener('keydown', jumpKey);
+    addEventListener('pointerdown', (e) => { if (!e.target.closest('.side-menu')) closeSideMenu(); }, true); addEventListener('blur', closeSideMenu);
+    const setW = (w) => { S.side = { ...(S.side || {}), w }; applySide(); };
+    edge.addEventListener('dblclick', () => { setW(null); save(); });
+    edge.addEventListener('pointerdown', (e) => {
+      e.preventDefault(); const left = el.getBoundingClientRect().left, was = (S.side && S.side.w) || null; document.body.classList.add('side-sizing');
+      const move = (m) => { const w = m.clientX + 5 - left; if (w > 620) { up(); setW(was); save(); return setMap(true); } setW(Math.round(Math.min(460, Math.max(208, w)))); }, up = () => { removeEventListener('pointermove', move); removeEventListener('pointerup', up); removeEventListener('blur', up); document.body.classList.remove('side-sizing'); save(); };
+      addEventListener('pointermove', move); addEventListener('pointerup', up); addEventListener('blur', up);
+    });
+  }
+
+  if (!IS_POP) bindSide();
+  if (window.TempoTest) Object.assign(window.TempoTest, { side, signIn: (a) => { Sync.account = () => a; }, newFolder, node, moveNodes, removeNodes, sideUndo, editRow, pinIds, childrenOf, setMap, planNext, setAside, openKeys, findKeys: (q) => findKeys(KEYS, q) });
+
+  // The sidebar folds away (⌘\, ⌃⌘S, View → Hide Sidebar, or the button by the traffic lights) into a rail of your
+  // pinned pages, the one you're on and the one running: the page gets the width, and ⌘1–9 is on each one's tooltip. Below 780px it hides by itself and opens over the page when asked.
   const narrowMQ = matchMedia('(max-width: 780px)');
   let sentSide = null;
-  const sideShown = () => (narrowMQ.matches ? document.body.classList.contains('side-over') : !S.settings.sideHidden);
+  const sideShown = () => (narrowMQ.matches ? document.body.classList.contains('side-over') : side.map || !S.settings.sideHidden);
   function toggleSide(on) {
     if (IS_POP) return;
+    if (side.map && !on) return setMap(false);
     on = on == null ? !sideShown() : on;
     if (narrowMQ.matches) document.body.classList.toggle('side-over', on);
     else if (on === S.settings.sideHidden) { S.settings.sideHidden = !on; save(); steadyCaret(applySide); }
@@ -5552,7 +6042,9 @@ Marketing and planning - 3
   function applySide() {
     if (IS_POP) return;
     const b = document.body;
-    b.classList.toggle('side-hidden', !!S.settings.sideHidden);
+    if (narrowMQ.matches) side.map = false; // no room for it
+    b.classList.toggle('map', side.map); b.classList.toggle('side-hidden', !!S.settings.sideHidden && !side.map);
+    if (S.side && S.side.w) document.documentElement.style.setProperty('--side-w', `${S.side.w}px`); else document.documentElement.style.removeProperty('--side-w');
     if (!narrowMQ.matches) b.classList.remove('side-over');
     const shown = sideShown(), btn = $('#sideBtn');
     btn.setAttribute('aria-expanded', String(shown));
@@ -5604,6 +6096,7 @@ Marketing and planning - 3
   // `caret` also puts the caret at the end of it (launch, ⌘T), so typing carries on right there.
   // Make a page's line visible in the main window: its page, out of a zoom that hides it, its parents unfolded.
   function showLine(doc, f) {
+    leaveMap();
     settingsOn = false;
     if (tagView || S.current !== doc.id) { tagView = null; if (tagFilter && tagFilter.docId !== doc.id) tagFilter = null; S.current = doc.id; save(); }
     if (f < 0) return;
@@ -5729,6 +6222,7 @@ Marketing and planning - 3
     return cur >= 0 && cur === t.line;
   }
   function startKey() {
+    leaveMap(); // it starts on the page, so the page comes back
     const d = curDoc(), r = S.run; if (!d) return;
     const ed = IS_POP ? popEd : homeEd, placed = ed && ed.userAt >= ed.autoAt;
     const t = placed ? startTarget(d, caretLine(ed)) : null, here = !!r && r.docId === d.id;
@@ -5771,7 +6265,7 @@ Marketing and planning - 3
   const TIMER_CMDS = new Set(['start', 'startLine', 'toggle', 'skip', 'add5', 'restart', 'end', 'focusMode', 'show', 'sidebar', 'done', 'hideDone']);
   function timerCommand(c) {
     if (c === 'done') return doneRun();
-    if (c === 'planFor') return forKey();
+    if (c === 'planFor') return side.map ? planMenu() : forKey();
     if (c === 'start') return startKey();
     if (c === 'startLine') return startLine();
     if (c === 'toggle') return S.run && S.run.phase === 'ready' ? readyPrimary() : cmd('toggle');
@@ -5780,6 +6274,7 @@ Marketing and planning - 3
     // With a question open on a line, ⌘T goes to it (focused, so Y / + / Esc answer); otherwise to the running line.
     if (c === 'show') return IS_POP ? native({ type: 'openApp', focus: true }) : revealAsk() || revealRun(true);
     if (c === 'sidebar') return toggleSide();
+    if (c === 'map') return setMap(!side.map);
     if (c === 'hideDone') return setHideDone();
     cmd(c);
   }
@@ -5799,7 +6294,7 @@ Marketing and planning - 3
     if (!a && s && k === 'KeyH') return 'hideDone';
     if (!a && !s && k === 'KeyT') return 'show';
     if (!a && s && k === 'KeyT') return 'planFor';
-    if (!a && !s && k === 'Backslash') return 'sidebar';
+    if (!a && k === 'Backslash') return s ? 'map' : 'sidebar';
     // ⌘D checks off the running step from anywhere (⌘⇧↵ does it with the caret on its line).
     if (!a && !s && k === 'KeyD') return 'done';
     return null;
@@ -5852,6 +6347,7 @@ Marketing and planning - 3
         <span class="dr-ctl">${w.secondary ? `<button class="link-btn" data-act="${w.secondary.act}">${w.secondary.label}</button>` : ''}${w.primary ? `<button class="primary small" data-act="${w.primary.act}">${w.primary.label}${away ? '' : '<kbd>⌘↵</kbd>'}</button>` : ''}</span>
       </div>`;
   }
+  // Nothing draws this since the dock went (Dec 2026); packages/core checks its own run card against it, so it stays.
   function runCardHTML(r, d) {
     const doc = docById(r.docId), away = doc && doc.id !== d.id ? ` · ${esc(docName(doc))}` : '';
     if (!isActive(r)) return betweenHTML(r, doc, 'dock', !away);
@@ -6214,28 +6710,59 @@ Marketing and planning - 3
     ]],
     ['Outline', [['⌘.', 'Open the line as its own page'], ['⇧⌘.', 'Up a level'], ['⌥-click a bullet', 'Fold or unfold']]],
     ['Pages and moving around', [
-      ['⌘N', 'New plan'], ['⇧⌘N', 'New project'], ['⇧⌘C', 'Send a copy as a link (Mac app)'], ['⌘1 – ⌘9', 'Go to a page in the sidebar'], ['⌘[', 'Back'], ['⇧⌘]', 'Forward'],
+      ['⌘N', 'New plan'], ['⇧⌘N', 'New project'], ['⌥⌘N', 'New folder'], ['⌘J', 'Jump to a page or folder, or make one'], ['⇧⌘C', 'Send a copy as a link (Mac app)'], ['⌘1 – ⌘9', 'Go to a pinned page'], ['⌘[', 'Back'], ['⇧⌘]', 'Forward'],
       ['⌘F', 'Find on this page'], ['⌥⌘F', 'Search every page'], ['⌘G  ⇧⌘G', 'Next or previous match'],
     ]],
     ['View', [
-      ['⌘\\  ⌃⌘S', 'Show or hide the sidebar'], ['⇧⌘F', 'Focus mode'], ['⇧⌘H', 'Hide done lines'], ['⌘+  ⌘-  ⌘0', 'Zoom in, out, actual size'],
+      ['⌘\\  ⌃⌘S', 'Show or hide the sidebar'], ['⇧⌘\\', 'The map: every project at once'], ['⇧⌘F', 'Focus mode'], ['⇧⌘H', 'Hide done lines'], ['⌘+  ⌘-  ⌘0', 'Zoom in, out, actual size'],
       ['⌘,', 'Settings'], ['⌘/', 'This list'],
     ]],
+    ['In the sidebar', [['↑ ↓', 'Up and down'], ['← →', 'Fold, unfold'], ['↵', 'Open'], ['F2', 'Rename'], ['Tab  ⇧Tab', 'Into the folder above, out of it'], ['⌥⇧↑ ↓', 'Move up or down'], ['⌫', 'Delete'], ['⌘Z', 'Undo'], ['⌘.  ⇧⌘.', 'Show only this folder, go up']]],
+    ['In the map', [['→ ←', 'Show or hide a project’s steps'], ['↵', 'Open the page'], ['1  2  3', 'Plan its next step for Today, Tomorrow, Someday'], ['⇧⌘T', 'Choose the list'], ['⌘Z', 'Undo'], ['Esc', 'Back to the page']]],
     ['Not typing', [['Space', 'Pause or resume'], ['F', 'Focus mode'], ['E or ↵', 'Back to writing'], ['Esc', 'Close search, a filter or focus mode, or go up a level']]],
   ];
+  // What a search finds: words of what it does or of its section, the keys as drawn (⇧⌘F), or as said (cmd shift f).
+  // (The web app has the same in apps/web/src/shell/keys.ts.)
+  const KEY_SAID = { '⌘': 'cmd command', '⌥': 'option alt', '⇧': 'shift', '⌃': 'ctrl control', '↵': 'enter return', '⌫': 'delete backspace', '↑': 'up arrow', '↓': 'down arrow', '←': 'left arrow', '→': 'right arrow' };
+  function findKeys(list, q) {
+    const words = q.toLowerCase().split(/\s+/).flatMap((w) => (/^[a-z]+(\+.)+/.test(w) ? w.split('+') : [w])).filter(Boolean); if (!words.length) return list;
+    return list.map(([h, rows]) => [h, rows.filter(([k, what]) => {
+      const drawn = k.toLowerCase(), last = drawn.split(/\s+/).map((c) => c.replace(/[⌘⌥⇧⌃]/g, '')), said = `${h} ${what} ${[...k].map((c) => KEY_SAID[c] || '').join(' ')}`.toLowerCase();
+      return words.every((w) => (/^[a-z0-9]$/.test(w) ? last.includes(w) || (words.length === 1 && said.split(/[^\p{L}\p{N}]+/u).some((x) => x.startsWith(w))) : drawn.includes(w) || said.includes(w)));
+    })]).filter((x) => x[1].length);
+  }
   function openKeys() {
     const dlg = $('#keysDlg'); if (!dlg) return;
     if (dlg.open) { dlg.close(); return; }
-    const kbd = (k) => k.split(/\s{2,}/).map((x) => `<kbd>${esc(x)}</kbd>`).join(' ');
     dlg.innerHTML = `<div class="keys-head"><h3 id="keysTitle">Keyboard shortcuts</h3><button type="button" class="icon-btn sm" data-keys-close aria-label="Close" title="Close  Esc"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
-      <div class="keys-body" tabindex="-1">${KEYS.map(([h, rows]) => `<section class="keys-sec"><h4>${esc(h)}</h4>${rows.map(([k, what]) => `<div class="keys-row"><span>${esc(what)}</span><span class="keys-k">${kbd(k)}</span></div>`).join('')}</section>`).join('')}</div>`;
-    dlg.showModal();
-    const body = dlg.querySelector('.keys-body'); body.scrollTop = 0; body.focus({ preventScroll: true }); // arrows scroll it
+      <div class="keys-find"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6"/><path d="M15 15l5 5"/></svg><input type="text" id="keysQ" placeholder="Search by what it does or its keys" aria-label="Search shortcuts" aria-controls="keysList" autofocus spellcheck="false" autocomplete="off" autocorrect="off" autocapitalize="off"></div>
+      <div class="keys-body"><div class="keys-cols" id="keysList" aria-live="polite"></div></div>`;
+    drawKeys(); dlg.showModal(); $('#keysQ').focus({ preventScroll: true });
+  }
+  function drawKeys() {
+    const kbd = (k) => k.split(/\s{2,}/).map((x) => `<kbd>${esc(x)}</kbd>`).join(' '), q = $('#keysQ').value.trim(), found = findKeys(KEYS, q);
+    $('#keysList').innerHTML = found.map(([h, rows]) => `<section class="keys-sec"><h4>${esc(h)}</h4>${rows.map(([k, what]) => `<div class="keys-row"><span>${esc(what)}</span><span class="keys-k">${kbd(k)}</span></div>`).join('')}</section>`).join('') || `<p class="keys-none">Nothing matches “${esc(q)}”. Try a shorter word.</p>`;
+    $('#keysDlg .keys-body').scrollTop = 0;
   }
   if (!IS_POP && $('#keysDlg')) {
     const dlg = $('#keysDlg');
     // A click on the backdrop (outside the box) or the close button closes it; the caret goes back where it was.
     dlg.addEventListener('click', (e) => { if (e.target === dlg || e.target.closest('[data-keys-close]')) dlg.close(); });
+    dlg.addEventListener('input', drawKeys);
+    // The arrows scroll the list while you're in the search.
+    dlg.addEventListener('keydown', (e) => {
+      const by = { ArrowDown: 48, ArrowUp: -48, PageDown: 400, PageUp: -400 }[e.key];
+      if (by && !e.metaKey && !e.altKey && !e.shiftKey) { e.preventDefault(); dlg.querySelector('.keys-body').scrollTop += by; }
+    });
+  }
+
+  if (!IS_POP && $('#folderDlg')) {
+    const dlg = $('#folderDlg');
+    dlg.addEventListener('click', (e) => { if (e.target === dlg) dlg.close(); });
+    dlg.addEventListener('close', () => {
+      const go = folderGo; folderGo = null; if (dlg.returnValue !== 'ok' || !go) return;
+      S.settings.foldersOk = true; commit(); go();
+    });
   }
 
   // Settings is a page of its own in the main window (the menu bar panel asks the window to show it).
@@ -6570,7 +7097,7 @@ Marketing and planning - 3
     },
     restartPlan: (b) => arm(b, 'Click again to restart', () => { const d = docById(b.dataset.docid); if (d) restartPlan(d.id, d.zoom); }),
     resetProg: (b) => arm(b, 'Click again to reset', () => { const d = docById(b.dataset.docid); if (d) { d.progress = {}; commit(); } }),
-    deleteDoc: (b) => arm(b, 'Delete?', () => deleteDoc(S.current)),
+    deleteDoc: (b) => arm(b, 'Delete?', () => (IS_POP ? deleteDoc(S.current) : removeNodes([node(S.current)]))),
     break: () => readyAction('break'),
     skipbreak: () => readyAction('skipbreak'),
     go: (b) => readyAction('go', b.dataset.key),
@@ -6637,6 +7164,7 @@ Marketing and planning - 3
   document.addEventListener('keydown', (e) => {
     const mod = e.metaKey || e.ctrlKey;
     const t = e.target, typing = t.tagName === 'TEXTAREA' || t.tagName === 'INPUT' || t.isContentEditable;
+    if (!IS_POP && $('#folderDlg').open) return;
     // ⌘/ shows every key (the panel asks the window to). With the list open, Esc is the list's own (it closes).
     if (mod && !e.altKey && (e.code === 'Slash' || e.key === '/')) { e.preventDefault(); if (IS_POP) native({ type: 'showKeys' }); else openKeys(); return; }
     if (!IS_POP && $('#keysDlg').open) return;
@@ -6662,7 +7190,7 @@ Marketing and planning - 3
     if (!IS_POP && mod && !e.altKey && (navBk || navFw)) { e.preventDefault(); navGo(navBk ? -1 : 1); return; }
     if (IS_POP && mod && !e.shiftKey && e.key === '[' && curDoc().zoom) { e.preventDefault(); zoomOutOf(curDoc()); return; }
     const tk = timerKey(e);
-    if (tk && !(IS_POP && tk === 'sidebar')) { e.preventDefault(); timerCommand(tk); return; }
+    if (tk && !(IS_POP && (tk === 'sidebar' || tk === 'map'))) { e.preventDefault(); timerCommand(tk); return; }
     if (IS_POP) {
       if (e.key === 'Escape' && !typing && tagFilter) { e.preventDefault(); filterPage(curDoc(), null); }
       else if (e.key === 'Escape' && !typing && curDoc().zoom) { e.preventDefault(); zoomOutOf(curDoc()); }
@@ -6671,6 +7199,8 @@ Marketing and planning - 3
       else if (mod && e.key.toLowerCase() === 'n') { e.preventDefault(); newDoc(e.shiftKey ? 'project' : 'plan'); }
       return;
     }
+    if (mod && e.altKey && !e.shiftKey && e.code === 'KeyN') { e.preventDefault(); newFolder(homeDir()); return; }
+    if (mod && !e.altKey && !e.shiftKey && e.code === 'KeyJ') { e.preventDefault(); openJump(); return; }
     if (mod && e.key.toLowerCase() === 'n') { e.preventDefault(); newDoc(e.shiftKey ? 'project' : 'plan'); return; }
     // Search: ⌘F this page (again: every page), ⌥⌘F every page, ⌘G / ⇧⌘G the next and previous match.
     if (mod && !e.shiftKey && e.code === 'KeyF') { e.preventDefault(); openFind(e.altKey || (!!find && document.activeElement === findInput && !find.all)); return; }
@@ -6678,11 +7208,12 @@ Marketing and planning - 3
     // The Mac app's File menu owns these; in a browser the keys do the same.
     if (!isNative && mod && !e.shiftKey && e.key.toLowerCase() === 'o') { e.preventDefault(); pickImport(); return; }
     if (!isNative && mod && e.shiftKey && e.key.toLowerCase() === 'e') { e.preventDefault(); exportPage(curDoc()); return; }
-    if (mod && /^[1-9]$/.test(e.key)) { const d = sidebarOrder()[+e.key - 1]; if (d) { e.preventDefault(); select(d.id); } return; }
+    if (mod && /^[1-9]$/.test(e.key)) { const id = pinIds()[+e.key - 1]; if (id) { e.preventDefault(); select(id); } return; }
     if (mod && e.key === ',') { e.preventDefault(); openSettings(); return; }
     if (mod && e.shiftKey && e.key.toLowerCase() === 'm') { e.preventDefault(); native({ type: 'pip' }); return; }
     // Zoom: in the Mac app (View menu keys reach the page first); a browser zooms by itself.
     if (isNative && mod && !e.altKey && /^[=+\-0]$/.test(e.key)) { e.preventDefault(); pageZoom(e.key === '0' ? 0 : e.key === '-' ? -1 : 1); return; }
+    if (e.key === 'Escape' && side.map && !typing) { e.preventDefault(); setMap(false); return; }
     if (e.key === 'Escape' && document.body.classList.contains('side-over')) { e.preventDefault(); toggleSide(false); return; }
     // Esc while writing on a searched page ends the search and leaves the caret where it is.
     if (typing) { if (e.key === 'Escape' && !e.defaultPrevented) { if (find && t === homeEd.ta) { e.preventDefault(); closeFind(false); } else t.blur(); } return; }
@@ -6734,7 +7265,7 @@ Marketing and planning - 3
     const dpr = devicePixelRatio || 1; c.width = innerWidth * dpr; c.height = innerHeight * dpr;
     const x = c.getContext('2d'); x.scale(dpr, dpr);
     const css = getComputedStyle(document.documentElement);
-    const cols = ['--focus-a', '--focus-b', '--break-a', '--break-b', '--over', '--text'].map((v) => css.getPropertyValue(v).trim());
+    const cols = ['--t-accent', '--t-rest', '--t-over', '--t-link', '--t-danger', '--t-ink'].map((v) => css.getPropertyValue(v).trim());
     const ps = Array.from({ length: 140 }, () => ({ x: innerWidth / 2, y: innerHeight * 0.42, vx: (Math.random() - 0.5) * 16, vy: -Math.random() * 15 - 4, r: Math.random() * 6 + 3, c: cols[(Math.random() * cols.length) | 0], a: Math.random() * 6, va: (Math.random() - 0.5) * 0.3 }));
     const t0 = performance.now();
     (function frame(t) {
@@ -6784,7 +7315,7 @@ Marketing and planning - 3
         const p = clone(v.pages[id]); let d = docById(id);
         if (!d) return { ...blankDoc(p.kind), ...pageFields(p), zoom: null, id };
         p.zoom = zoomAfter(d, p.text); // what's open here stays open
-        if (!sameVal(syncPage(d), p)) { const before = d.text; Object.assign(d, pageFields(p)); followCaret(d, before); }
+        if (!sameVal(syncPage(d), p)) { const before = d.text; Object.assign(d, pageFields(p)); if (d.text !== before) d.updated = Date.now(); followCaret(d, before); }
         return d;
       });
       if (v.settings) Object.entries(v.settings).forEach(([k, x]) => { if (k !== 'folders' && !LOCAL_SETTINGS.has(k)) S.settings[k] = clone(x); });
@@ -6799,7 +7330,7 @@ Marketing and planning - 3
     applyPage(id, p) {
       const d = docById(id); if (!d) return;
       const before = d.text;
-      carryKeys(d, before, p.text); d.text = p.text; d.name = p.name; followCaret(d, before);
+      carryKeys(d, before, p.text); d.text = p.text; d.name = p.name; if (d.text !== before) d.updated = Date.now(); followCaret(d, before);
       showSynced();
     },
     addPage(p) { const d = blankDoc(p.kind, p.name, p.text); S.docs.push(d); commit(); return d.id; },
