@@ -166,6 +166,21 @@
   const first = (body) => body.split('\n', 1)[0];
   // `body` with what changed between `from` and what's in the room now.
   function takeIn(body, from, room) { const got = inside(M.mergeText(from, body, room ? room.body : first(from))); return got ? got.body : first(body); }
+  // Lines that cross the edge of a shared one. `B`, `X`, `Y`: the parts of the three versions. Merged part by part, a line that
+  // left one part and came into another looks new there, and would stay in both if the other side changed or moved it too.
+  // So it's settled first, for lines whose name is there once in each version: it goes where it was moved to, with both changes.
+  function across(B, X, Y) {
+    const parts = [B, X, Y].map((v) => v.map((t) => t.split('\n')));
+    const [b, x, y] = parts.map((v) => { const n = new Map(); v.forEach((L, k) => L.forEach((l, i) => { const w = l.trim() && M.identity(l); if (w && (i || k === v.length - 1)) n.set(w, n.has(w) ? null : { k, l }); })); return n; });
+    const at = (v, k, l) => parts[v][k].lastIndexOf(l), lead = (l) => /^[ \t]*/.exec(l)[0];
+    for (const [w, o] of b) {
+      const m = x.get(w), t = y.get(w); if (!o || !m || !t || (m.k === o.k && t.k === o.k)) continue;
+      const mover = m.k !== o.k ? 1 : 2, [to, other] = mover === 1 ? [m, t] : [t, m], body = M.mergeText(o.l.trim(), m.l.trim(), t.l.trim()).split('\n').map((l) => lead(to.l) + l);
+      parts[3 - mover][other.k].splice(at(3 - mover, other.k, other.l), 1);
+      parts[mover][to.k].splice(at(mover, to.k, to.l), 1, ...body);
+    }
+    return parts.map((v) => v.map((L) => L.join('\n')));
+  }
   // A page's merge with the shared lines apart from the rest, so one can move while it's edited. `at`: [{ b, m, t }], where
   // each is in the three versions. → { text, at: [where each is now] }, or null if they can't be told apart.
   function mergeAround(base, mine, theirs, at) {
@@ -188,7 +203,7 @@
       for (let i = 0; i < L.length; i++) if (MARK.test(L[i])) { const e = branchEnd(L, i); if (e > i) { L.splice(i, e - i + 1, ...L.slice(i + 1, e + 1), L[i]); i--; } }
       return L.join('\n');
     };
-    const B = parted(base, 'b'), T = parted(theirs, 't'), both = parted(mine, 'm').map((m, k) => clear(M.mergeText(B[k], m, T[k])));
+    const [B, X, T] = across(parted(base, 'b'), parted(mine, 'm'), parted(theirs, 't')), both = X.map((m, k) => clear(M.mergeText(B[k], m, T[k])));
     const out = [], to = [];
     const grow = (text, lead) => {
       for (const x of text.split('\n')) {

@@ -187,8 +187,9 @@ With an older Mac in regular use on that page, this pauses often. Updating it is
 - On a page that's shared whole too, a line of it you deleted while someone there changed it can come back beside the shared line, where the other person doesn't see it.
 - On a page that's shared whole too, only one of the owner's devices keeps the line. If that device is gone for good, end the link and make a new one.
 
-### Two rules the random test taught
+### Three rules the random test taught
 - What came from the account is noted as agreed before anything is waited for. Otherwise an app closed in between takes those words for its own, and they double.
+- A line that crosses the shared one's edge is settled before the parts are merged (`across`). Otherwise it's new in one part and gone from another, and stays in both if the other side changed or moved it too.
 - After a merge, nothing may be under the marker that stands for a shared line (`clear` in `mergeAround`). Otherwise a line from the rest of the page is shared by mistake.
 
 Tests: "edited together" in `tests/sync.test.mjs` (random edits, and case by case; `RUNS`, `SEED` and `TRACE=1` help with a failure) and `apps/web/e2e/edit-together.spec.ts`.

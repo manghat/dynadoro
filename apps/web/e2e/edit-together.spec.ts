@@ -18,7 +18,7 @@ async function owner(page: Page, app: string, line?: string) {
   await page.evaluate(async (text) => { const t = (window as unknown as Tested).DynadoroTest; t.core.replace((s) => { s.docs.push({ ...s.docs[0]!, id: "launch", kind: "project", name: "Launch", text } as never); }); await t.flush(); }, PAGE);
   await page.evaluate((h) => { location.hash = h; }, `#/p/launch${line ? `?at=${encodeURIComponent(line)}` : ""}`);
 }
-const textOf = (page: Page, has: string) => page.evaluate((w) => (window as unknown as Tested).DynadoroTest.core.state.docs.find((d) => d.text.includes(w))?.text ?? "", has);
+const textOf = (page: Page, has: string) => page.evaluate((w) => (window as unknown as Partial<Tested>).DynadoroTest?.core.state.docs.find((d) => d.text.includes(w))?.text ?? "", has); // empty until the app has loaded
 const oldText = (page: Page) => page.evaluate(() => (window as unknown as Tested).TempoTest.curDoc().text as string);
 const everything = (page: Page) => page.evaluate(() => JSON.stringify((window as unknown as Tested).DynadoroTest.core.state.docs));
 const menu = (page: Page) => page.getByRole("button", { name: isPhone(page) ? "This page" : /^Share(d| this)/, exact: true }).click();

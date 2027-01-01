@@ -1256,6 +1256,33 @@ test('a page shared whole: someone there editing elsewhere pauses nothing, and i
   assert.deepEqual(a.sync.pausedLine('p', 2), { why: 'page', here: true }); assert.deepEqual(b.sync.pausedLine('p', 2), { why: 'page', here: false }); assert.doesNotMatch(await inRoom(url), /h in it/);
   await assert.rejects(resume(b, 2)); await resume(a, 2); await settle(...all); assert.match(g.docs[id].text, /h in it/); assert.equal(b.sync.pausedLine('p', 2), null);
 });
+test('a line taken into or out of the shared one on one device, and changed or moved on another, is there once', () => {
+  const b = L('Top', 'Bullet', '  one', '  two', 'Out', 'End'), at = (t) => t.split('\n').indexOf('Bullet');
+  const go = (m, t) => { const o = C.mergeAround(b, m, t, [{ b: at(b), m: at(m), t: at(t) }]), l = o.text.split('\n'); assert.equal(l[o.at[0]], 'Bullet'); return [o.text, l.slice(o.at[0], endOf(l, o.at[0]) + 1).join('\n')]; };
+  const into = L('Top', 'Bullet', '  one', '  two', '  Out', 'End'), out = L('Top', 'Bullet', '  two', 'Out', 'one', 'End');
+  for (const swap of [false, true]) {
+    const both = (m, t) => (swap ? go(t, m) : go(m, t));
+    assert.equal(both(into, b.replace('Out', '✓ Out'))[1], L('Bullet', '  one', '  two', '  ✓ Out'));
+    assert.equal(both(into, into.replace('Out', '✓ Out'))[1], L('Bullet', '  one', '  two', '  ✓ Out'), 'put back on both, and ticked on one');
+    assert.equal(both(out, b.replace('one', '✓ one'))[0], L('Top', 'Bullet', '  two', 'Out', '✓ one', 'End'));
+    assert.equal(both(into, L('Top', 'Bullet', '  Out', '  one', '  two', 'End'))[0].split('Out').length, 2, 'to two places in it');
+  }
+});
+test('lines crossing the edge of a shared one on both sides: each there once, and only one the owner put there is in it (random)', () => {
+  let seed = 41; const rnd = (n) => (seed = (seed * 16807) % 2147483647) % n;
+  for (let round = 0; round < 20000; round++) {
+    const names = ['apricot', 'bicycle', 'cupboard', 'dolphin', 'envelope', 'fjord', 'guitar', 'hazelnut'].slice(0, 4 + rnd(5)), start = names.map((n) => ({ n, in: !rnd(2), tick: false }));
+    const text = (v) => L('Top', ...v.out1.map((x) => (x.tick ? '✓ ' : '') + x.n), 'Bullet', ...v.in.map((x) => `  ${x.tick ? '✓ ' : ''}${x.n}`), 'Mid', ...v.out2.map((x) => (x.tick ? '✓ ' : '') + x.n), 'End');
+    const first = { out1: start.filter((x, i) => !x.in && i % 2), in: start.filter((x) => x.in), out2: start.filter((x, i) => !x.in && !(i % 2)) };
+    const edit = () => { const v = structuredClone(first); for (let k = rnd(4); k >= 0; k--) { const all = Object.values(v).filter((p) => p.length), p = all[rnd(all.length)], i = rnd(p.length); if (rnd(2)) p[i].tick = true; else { const [x] = p.splice(i, 1), to = Object.values(v)[rnd(3)]; to.splice(rnd(to.length + 1), 0, x); } } return v; };
+    const x = edit(), y = edit(), [b, m, t] = [first, x, y].map(text), at = (s) => s.split('\n').indexOf('Bullet'), o = C.mergeAround(b, m, t, [{ b: at(b), m: at(m), t: at(t) }]), l = o.text.split('\n'), block = l.slice(o.at[0], endOf(l, o.at[0]) + 1).join('\n'), say = JSON.stringify({ round, b, m, t, out: o.text });
+    for (const n of names) {
+      assert.equal(o.text.split(n).length, 2, `${n}: ${say}`); const was = (v) => v.in.some((q) => q.n === n);
+      if (!was(x) && !was(y)) assert.ok(!block.includes(n), `${n} is shared: ${say}`); if (was(x) && was(y)) assert.ok(block.includes(n), `${n} left: ${say}`);
+      if ([x, y].some((v) => Object.values(v).flat().find((q) => q.n === n).tick)) assert.ok(o.text.includes(`✓ ${n}`), `${n} lost its tick: ${say}`);
+    }
+  }
+});
 test('the shared line moved while another device writes in that spot: what it wrote stays outside', () => {
   const b = L('Home', '  paint', 'Launch', '  Copy', '    Hero', 'Last'), moved = L('Home', '  paint', 'Copy', '  Hero', 'Launch', 'Last'), wrote = L('Home', '  paint', '  private', 'Launch', '  Copy', '    Hero', 'Last');
   for (const [m, t, at] of [[moved, wrote, { b: 3, m: 2, t: 4 }], [wrote, moved, { b: 3, m: 4, t: 2 }]]) {

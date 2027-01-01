@@ -292,7 +292,7 @@
     return out;
   }
 
-  const api = { stable, same, score, align, mergeLine, mergeText, followLine, followCol, mergeMap, mergePage, mergeVault, tidyFolders };
+  const api = { stable, same, identity, score, align, mergeLine, mergeText, followLine, followCol, mergeMap, mergePage, mergeVault, tidyFolders };
   if (typeof module === 'object' && module.exports) module.exports = api;
   else root.DynaMerge = api;
 })(typeof self !== 'undefined' ? self : globalThis);
