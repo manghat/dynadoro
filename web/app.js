@@ -1213,7 +1213,8 @@ Marketing and planning - 3
   }
   // A plan you make is on the lists from the start: at the top, in Ahead, and in Plan for.
   function newPlan(name) {
-    newDoc('plan', '', name); const d = curDoc(); S.settings.planFor = [...planLists().map((x) => ({ ...x })), { name: docName(d), id: d.id }]; commit();
+    newDoc('plan', '', name); const d = curDoc(), it = { name: docName(d), id: d.id }, l = planLists().map((x) => ({ ...x })), i = l.findIndex((x) => listDoc(x) === d); // Today or Someday, before it had a page
+    if (i < 0) l.push(it); else l[i] = it; S.settings.planFor = l; commit();
     setTimeout(() => focusEditor(d), 60);
   }
   function deleteDoc(id) {
@@ -4484,7 +4485,7 @@ Marketing and planning - 3
     // ─── Right-click a bullet: what you can do with its line. Each is the key's own action, so undo is the same. ───
     function lineMenu(f, x, y) {
       const d = doc(), L = parseLines(d.text, d.kind), l = L[itemOf(L, f)]; if (!l || l.type === 'blank' || l.type === 'code') return;
-      f = l.line; const at = () => ed.focusLine(f), task = l.type === 'task', tick = task || (d.kind === 'plan' && l.type === 'group'), shut = !!(d.folded && d.folded[l.key]);
+      f = l.line; const text = d.text, at = () => ed.focusLine(f), task = l.type === 'task', tick = task || (d.kind === 'plan' && l.type === 'group'), shut = !!(d.folded && d.folded[l.key]);
       const box = { left: x, right: x, top: y, bottom: y }, groups = [
         [task && !l.done && ['Start', '⌥⌘↵', () => { at(); ed.userAt = Date.now() + 1; timerCommand('startLine'); }],
           (task || l.type === 'group' || l.type === 'note') && [l.done ? 'Uncheck' : 'Check off', '⇧⌘↵', () => { at(); checkOp(); }]],
@@ -4494,7 +4495,7 @@ Marketing and planning - 3
         [['Copy', '', () => { copyText(branchPage(d, f).text); sayNote(l.kids ? 'Copied, with what’s under it' : 'Copied'); }], ['Duplicate', '', () => dupLine(f)],
           !IS_POP && ['Share…', '', () => { openLine(l); openShareMenu(); }]],
         [['Delete', '', () => cutLine(f)]],
-      ].map((g) => g.filter(Boolean)).filter((g) => g.length);
+      ].map((g) => g.filter(Boolean).map(([name, key, run]) => [name, key, () => { const p = doc(); if (p && p.id === d.id && p.text === text) run(); else sayNote('The page changed. Right-click the line again.'); }])).filter((g) => g.length);
       sideMenu(groups.flatMap((g, i) => (i ? [null, ...g] : g)), x, y, () => ce.focus({ preventScroll: true }));
     }
     const lineX = (d, f) => { DE.index(); return DE.at(d.id, f); };
@@ -4503,10 +4504,14 @@ Marketing and planning - 3
       raws.splice(l.end + 1, 0, ...raws.slice(f, l.end + 1)); applyFull(d, raws.join('\n'), { f0: l.end + 1, c0: Infinity });
     }
     function cutLine(f) {
-      const d = doc(), raws = d.text.split('\n'), l = parseLines(d.text, d.kind)[f], n = l.end - f; if (runsIn(d, f, l.end)) return sayNote('It’s running. Finish or end it first.');
+      const d = doc(), was = d.text, raws = was.split('\n'), l = parseLines(was, d.kind)[f], n = l.end - f; if (runsIn(d, f, l.end)) return sayNote('It’s running. Finish or end it first.');
       ce.focus({ preventScroll: true }); raws.splice(f, n + 1); if (!raws.length) raws.push('');
-      applyFull(d, raws.join('\n'), { f0: Math.max(0, Math.min(raws.length - 1, f - 1)), c0: Infinity }); const now = d.text;
-      sayNote(n ? `Deleted, with ${plural(n, 'line')} under it` : 'Deleted', 'Undo', () => { if (d.text === now) undo(); else sayNote('The page has changed since. ⌘Z on the page takes it back.'); }, 7000);
+      applyFull(d, raws.join('\n'), { f0: Math.max(0, Math.min(raws.length - 1, f - 1)), c0: Infinity }); const now = d.text, id = d.id;
+      // You may be on another page by then: the line goes back to the one it came from, and only if nothing changed there.
+      sayNote(n ? `Deleted, with ${plural(n, 'line')} under it` : 'Deleted', 'Undo', () => {
+        const p = docById(id); if (!p || p.text !== now) return sayNote(p ? `${docName(p)} has changed since, so the line wasn’t put back` : 'That page is gone');
+        if (doc() === p) applyFull(p, was, { f0: f, c0: Infinity }); else { onDocText(p, was); commit(); }
+      }, 7000);
     }
     const runsIn = (d, a, b) => isActive(S.run) && S.run.docId === d.id && parseLines(d.text, d.kind).some((x) => x.line >= a && x.line <= b && x.key === (S.run.kind === 'plan' ? S.run.curKey : S.run.taskKey));
     host.addEventListener('contextmenu', (e) => {
@@ -6011,7 +6016,9 @@ Marketing and planning - 3
   // plan that's on no list. Today (the first list) and Someday never do.
   const isPlan = (n) => !!n.doc && n.doc.kind === 'plan', PLAN_RESTS = 7;
   const isSomeday = (d) => norm(docName(d)) === 'someday';
-  const planRests = (d) => !isSomeday(d) && quietDays(d) >= PLAN_RESTS && !parseLines(d.text, 'plan').some((l) => l.type === 'task' && !l.done) && !(isActive(S.run) && S.run.docId === d.id);
+  // Open: any unchecked line with nothing under it, timed or not (a packing list), that isn't a break or under a checked one.
+  const planOpen = (d) => { const L = parseLines(d.text, 'plan'), shut = (l) => l.done || (l.parent >= 0 && shut(L[l.parent])); return L.some((l) => /^(task|group|note)$/.test(l.type) && !l.kids && !l.isBreak && !shut(l)); };
+  const planRests = (d) => !isSomeday(d) && quietDays(d) >= PLAN_RESTS && !planOpen(d) && !(isActive(S.run) && S.run.docId === d.id);
   function planShelf() {
     const top = new Set(); planLists().forEach((x, i) => { const d = listDoc(x); if (d && (!i || !planRests(d))) top.add(d); });
     return { top: [...top], rest: S.docs.filter((d) => d.kind === 'plan' && !top.has(d)) };
@@ -6019,11 +6026,14 @@ Marketing and planning - 3
   // Today or Someday before it has a page: a click on its row makes it.
   function makeListed(i) { const x = planLists()[i]; if (!x) return; newDoc('plan', '', x.name); const d = curDoc(); S.settings.planFor = planLists().map((y, j) => (j === i ? { name: docName(d), id: d.id } : { ...y })); commit(); focusEditor(d); }
   // Kept at the top: on the lists, and as if just touched. Put away: off them. The page itself is never changed.
+  // Back on the lists at its old place. Whatever else has changed there since stays.
+  function relist(d, x, i) { const l = planLists(); if (!l.some((y) => listDoc(y) === d)) S.settings.planFor = [...l.slice(0, i), x, ...l.slice(i)].map((y) => ({ ...y })); }
   function keepPlan(d, on) {
+    const i = planLists().findIndex((x) => listDoc(x) === d), was = planLists()[i];
     const rest = planLists().filter((x) => listDoc(x) !== d).map((x) => ({ ...x }));
     if (on) d.updated = Date.now();
     S.settings.planFor = on ? [...rest, { name: docName(d), id: d.id }] : rest; commit();
-    if (!on) sayNote(`${docName(d)} is under Other plans now`, 'Undo', () => keepPlan(d, true));
+    if (!on) sayNote(`${docName(d)} is under Other plans now`, 'Undo', () => { const p = docById(d.id); if (p && was) { relist(p, was, i); commit(); } });
   }
   // The pages you pinned. A plan has its own place, so it isn't among them, but a pin from before is kept in the settings.
   const pinIds = () => (Array.isArray(S.settings.pins) ? S.settings.pins.filter((id) => { const d = docById(id); return d && d.kind !== 'plan'; }) : []);
@@ -6051,7 +6061,7 @@ Marketing and planning - 3
     u.moved.slice().reverse().forEach(([from, to]) => { if (folderAt(to)) moveFolder(to, from); });
     const kept = new Set(a.ids), back = b.docs.filter((d) => !kept.has(d.id) && !docById(d.id));
     back.forEach((d) => { d.file = null; S.docs.push(d); }); // its file is in the Trash: it's written again
-    if (back.some((d) => d.kind === 'plan')) S.settings.planFor = b.lists;
+    b.lists.forEach((x, i) => { const d = back.find((p) => p.kind === 'plan' && (x.id ? x.id === p.id : norm(x.name) === norm(docName(p)))); if (d) relist(d, x, i); });
     S.docs.forEach((d) => { if (b.dirs.has(d.id) && b.dirs.get(d.id) !== a.dirs.get(d.id)) d.dir = b.dirs.get(d.id); });
     const at = new Map(b.ids.map((id, i) => [id, i])), place = (d) => (at.has(d.id) ? at.get(d.id) : 1e9);
     S.docs = S.docs.map((d, i) => [d, i]).sort((x, y) => place(x[0]) - place(y[0]) || x[1] - y[1]).map((x) => x[0]);
@@ -6417,7 +6427,7 @@ Marketing and planning - 3
   // ── Hands ──
   // ⌥⇧↑/↓ past the one above or below, at the end of a folder out of it; Tab into the folder above, ⇧Tab out.
   function nudge(n, dir) {
-    const all = (n.path ? foldersIn(nodeDir(n)).map((p) => node(F + p)) : pagesIn(nodeDir(n)).map((d) => node(d.id))), i = all.findIndex((x) => x.id === n.id), at = nodeDir(n);
+    const all = (n.path ? foldersIn(nodeDir(n)).map((p) => node(F + p)) : pagesIn(nodeDir(n)).filter((d) => d.kind !== 'plan' || d === n.doc).map((d) => node(d.id))), i = all.findIndex((x) => x.id === n.id), at = nodeDir(n);
     if (all[i + dir]) return moveNodes([n], at, dir > 0 ? all[i + 1] : all[i - 2] || null, true);
     if (at && at !== side.only) moveNodes([n], dirOf(at), n.path && dir > 0 ? node(F + at) : n.path ? node(F + foldersIn(dirOf(at))[foldersIn(dirOf(at)).indexOf(at) - 1]) : null, true);
   }
@@ -6501,7 +6511,6 @@ Marketing and planning - 3
     jump.addEventListener('blur', () => setTimeout(() => { if (side.jumping && document.activeElement !== jump && !side.q) endJump(); }, 150));
     jump.addEventListener('input', () => { side.q = jump.value.trim() ? jump.value : ''; side.jumping = true; jumpFind(); renderSide(); });
     jump.addEventListener('keydown', jumpKey);
-    addEventListener('pointerdown', (e) => { if (!e.target.closest('.side-menu')) closeSideMenu(); }, true); addEventListener('blur', closeSideMenu);
     const setW = (w) => { S.side = { ...(S.side || {}), w }; applySide(); };
     edge.addEventListener('dblclick', () => { setW(null); save(); });
     edge.addEventListener('pointerdown', (e) => {
@@ -6512,6 +6521,8 @@ Marketing and planning - 3
   }
 
   if (!IS_POP) bindSide();
+  // A right-click menu (the sidebar's, or a line's in either view) closes when you click or go somewhere else.
+  addEventListener('pointerdown', (e) => { if (!e.target.closest('.side-menu')) closeSideMenu(); }, true); addEventListener('blur', closeSideMenu);
   if (window.TempoTest) Object.assign(window.TempoTest, { side, signIn: (a) => { Sync.account = () => a; }, newFolder, node, moveNodes, removeNodes, sideUndo, editRow, pinIds, childrenOf, setMap, planNext, setAside, openKeys, findKeys: (q) => findKeys(KEYS, q) });
 
   // The sidebar folds away (⌘\, ⌃⌘S, View → Hide Sidebar, or the button by the traffic lights) into a rail of your
@@ -7297,7 +7308,7 @@ Marketing and planning - 3
         g.classList.toggle('unfound', !hit); on = on || hit;
         const durs = g.querySelector('.set-durs'); if (durs) durs.classList.toggle('unfound', !durs.querySelector('.set-dur:not(.unfound)'));
       });
-      sec.classList.toggle('unfound', !on); if (on && (isNative || !sec.matches('.native-only'))) any = true;
+      sec.classList.toggle('unfound', !on); if (on && !sec.hidden && (isNative || !sec.matches('.native-only'))) any = true;
     });
     $('#settings').classList.toggle('finding', words.length > 0);
     $('#setNone').hidden = any; $('#setNone').textContent = any ? '' : `Nothing matches “${q.trim()}”. Try a shorter word.`;
@@ -7698,6 +7709,7 @@ Marketing and planning - 3
     const mod = e.metaKey || e.ctrlKey;
     const t = e.target, typing = t.tagName === 'TEXTAREA' || t.tagName === 'INPUT' || t.isContentEditable;
     if (!IS_POP && $('#folderDlg').open) return;
+    if ($('#planDlg') && $('#planDlg').open) return;
     // ⌘/ shows every key (the panel asks the window to). With the list open, Esc is the list's own (it closes).
     if (mod && !e.altKey && (e.code === 'Slash' || e.key === '/')) { e.preventDefault(); if (IS_POP) native({ type: 'showKeys' }); else openKeys(); return; }
     if (!IS_POP && $('#keysDlg').open) return;

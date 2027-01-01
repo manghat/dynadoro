@@ -140,15 +140,15 @@
     function index() {
       if (lastKey && host.fresh && host.fresh()) return; // the app knows nothing has changed since the last look
       const t = host.today(), list = host.pages(), planned = host.planned(), tp = host.todayPlan(), r = room();
-      const key = [t, host.pomo(), tp && tp.id, JSON.stringify(r), plan, ...list.flatMap(({ doc }) => [doc.id, doc.name, doc.text, doc.kind, JSON.stringify(doc.progress || {}), (doc.meta || []).join('\n'), aside(doc)])];
+      const key = [t, host.pomo(), tp && tp.id, JSON.stringify(r), plan, [...planned].map(([k, p]) => `${k}:${p.i}`).join(), ...list.flatMap(({ doc }) => [doc.id, doc.name, doc.text, doc.kind, JSON.stringify(doc.progress || {}), (doc.meta || []).join('\n'), aside(doc)])];
       if (lastKey && key.length === lastKey.length && key.every((v, i) => v === lastKey[i])) return;
       lastKey = key; T = t; IX = new Map(); MEMO = null; PAGES = [];
       for (const { doc, lines } of list) {
         const today = !!tp && doc.id === tp.id, nodes = tree(doc, lines), page = { doc, today, nodes, root: null, aside: aside(doc) }; PAGES.push(page);
         for (const x of nodes) {
-          x.page = page; x.onToday = null; x.link = null; x.lent = null; IX.set(x.id, x);
+          x.page = page; x.onToday = null; x.link = null; x.lent = null; x.listed = false; IX.set(x.id, x);
           if (doc.kind === 'plan') x.link = x.step && doc.text.includes('[[') ? host.linked(doc, lines()[x.line]) : null;
-          else if (x.step && planned.size) { const p = planned.get(`${doc.id}\u0000${x.key}`); const w = p && p.line.dates && p.line.dates.when ? day(p.line.dates.when) : null; if (w > T) x.lent = w; /* its line on the list says a later day */ else if (p && p.i === 0) x.onToday = (p.line.count != null ? p.line.count : (p.line.mins || 0) / host.pomo()); }
+          else if (x.step && planned.size) { const p = planned.get(`${doc.id}\u0000${x.key}`); const w = p && p.line.dates && p.line.dates.when ? day(p.line.dates.when) : null; if (w > T) x.lent = w; /* its line on the list says a later day */ else if (p && p.i) x.listed = true; /* on a plan that isn't a day: the day above it isn't its own */ else if (p) x.onToday = (p.line.count != null ? p.line.count : (p.line.mins || 0) / host.pomo()); }
         }
         // A project can be due as a whole: it stands for every top line without a deadline of its own.
         if (doc.kind === 'project') {
@@ -171,7 +171,7 @@
     const items = () => { const m = memo(); return m.items || (m.items = [...IX.values()].filter((x) => isItem(x) && !isDone(x))); };
 
     // ─── When and by. A parent's day is its steps' until they have one; the nearest deadline above a step is its own. ───
-    const own = (x) => (x.when != null ? x.when : x.lent != null ? x.lent : x.parent ? own(x.parent) : null);
+    const own = (x) => (x.when != null ? x.when : x.lent != null ? x.lent : x.parent && !x.listed ? own(x.parent) : null);
     const whenOf = (x) => (plan && plan.map.has(x.id) ? plan.map.get(x.id) : x.onToday != null ? T : own(x));
     const byOf = (x) => Math.min(x.by != null ? x.by : Infinity, x.whole ? Infinity : x.parent ? byOf(x.parent) : x.page.root && x.page.root.by != null && x.by == null ? x.page.root.by : Infinity);
 

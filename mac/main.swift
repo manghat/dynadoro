@@ -1853,7 +1853,7 @@ extension AppDelegate {
     }
 
     func revealPage(_ file: String?) {
-        if let file, isSafePath(file), FileManager.default.fileExists(atPath: pagesDir.appendingPathComponent(file).path) {
+        if let file, isSafePath(file) || isSafeDir(file), FileManager.default.fileExists(atPath: pagesDir.appendingPathComponent(file).path) {
             NSWorkspace.shared.activateFileViewerSelecting([pagesDir.appendingPathComponent(file)])
         } else { NSWorkspace.shared.open(pagesDir) }
     }
