@@ -1,0 +1,16 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Things to try, mockup</title>
+<!-- PROTOTYPE, throwaway. See NOTES.md. The app's own page with a list put in its sidebar.
+     ?show=day|project|offer  &did=write,start  &theme=light -->
+<script>
+(async () => {
+  const q = new URLSearchParams(location.search), html = await (await fetch('../../web/index.html')).text();
+  window.__q = { show: q.get('show') || 'day', did: q.get('did') || '', theme: q.get('theme') || '' };
+  // The app keeps its pages in memory here: nothing saved in this browser is read or changed.
+  const shim = `<base href="../../web/"><script>{ const mem = new Map(), P = Storage.prototype;
+    P.getItem = (k) => mem.has(k) ? mem.get(k) : null; P.setItem = (k, v) => { mem.set(k, String(v)); if (k === 'tempo.v2') dispatchEvent(new CustomEvent('kept', { detail: v })); }; P.removeItem = (k) => mem.delete(k); }<\/script>`;
+  const extra = `<link rel="stylesheet" href="../prototypes/try-list/try.css"><script src="../prototypes/try-list/try.js"><\/script>`;
+  document.open(); document.write(html.replace('<head>', '<head>' + shim).replace('</body>', extra + '</body>')); document.close();
+})();
+</script>

@@ -1,0 +1,16 @@
+/* Throwaway. Sits above Settings, at the foot of the sidebar. */
+.trial { display: none !important; }
+.try { flex: none; padding: 12px 4px 10px 10px; border-top: 1px solid var(--line); }
+.try-h { display: flex; align-items: center; justify-content: space-between; height: 22px; margin-bottom: 4px; font-size: 12px; font-weight: 600; color: var(--muted); }
+.try-h button { width: 22px; height: 22px; border-radius: 6px; color: var(--faint); opacity: 0; }
+.try:hover .try-h button, .try-h button:focus-visible { opacity: 1; }
+.try-i { display: grid; grid-template-columns: 14px 1fr; gap: 9px; width: 100%; padding: 5px 4px 5px 0; text-align: left; font-size: 12.5px; line-height: 1.4; color: var(--text-2); border-radius: 7px; }
+.try-i:hover { color: var(--text); }
+.try-i i { width: 12px; height: 12px; margin-top: 3px; border-radius: 50%; border: 1.4px solid var(--faint); box-sizing: border-box; transition: background .25s, border-color .25s; }
+.try-i code { font: 500 11.5px/1 'JetBrains Mono', ui-monospace, monospace; color: var(--focus-ink); white-space: nowrap; }
+.try-i kbd { all: unset; font: 600 12.5px/1 var(--sans); color: var(--focus-ink); white-space: nowrap; }
+.try-i.did { color: var(--faint); } .try-i.did code, .try-i.did kbd { color: inherit; }
+.try-i.did i { background: var(--break-a); border-color: var(--break-a); }
+.try-say { font-size: 12.5px; line-height: 1.45; color: var(--muted); padding: 2px 4px 2px 0; }
+.try-say button { color: var(--focus-ink); font-weight: 600; }
+body.side-hidden .try { display: none; }
