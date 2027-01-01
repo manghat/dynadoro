@@ -16,7 +16,7 @@
   const M = typeof module === 'object' && module.exports ? require('./merge.js') : root.DynaMerge;
   const C = root.crypto || (typeof require === 'function' ? require('crypto').webcrypto : null);
   const enc = new TextEncoder(), dec = new TextDecoder();
-  const MAX = 4e6;
+  const MAX = 4e6, tooBig = () => Object.assign(new Error('too long'), { status: 413 });
 
   // ─── Bytes ───
   const b64 = (u) => { let s = ''; for (let i = 0; i < u.length; i += 8192) s += String.fromCharCode(...u.subarray(i, i + 8192)); return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); };
@@ -24,7 +24,7 @@
   const random = (n) => C.getRandomValues(new Uint8Array(n));
   async function through(bytes, stream) {
     const rd = new Blob([bytes]).stream().pipeThrough(stream).getReader(), out = []; let n = 0;
-    for (;;) { const { done, value } = await rd.read(); if (done) break; n += value.length; if (n > MAX * 2) throw new Error('too long'); out.push(value); }
+    for (;;) { const { done, value } = await rd.read(); if (done) break; n += value.length; if (n > MAX * 2) throw tooBig(); out.push(value); }
     const all = new Uint8Array(n); let i = 0; for (const x of out) { all.set(x, i); i += x.length; }
     return all;
   }
@@ -32,7 +32,7 @@
   // ─── Encryption: AES-GCM over (deflated) JSON. The first byte says how it was packed. ───
   const aes = (key) => C.subtle.importKey('raw', unb64(key), 'AES-GCM', false, ['encrypt', 'decrypt']);
   async function seal(key, value) {
-    const raw = enc.encode(JSON.stringify(value));
+    const raw = enc.encode(JSON.stringify(value)); if (raw.length > MAX * 2) throw tooBig(); // nobody could open it again
     const packed = typeof CompressionStream === 'function' ? await through(raw, new CompressionStream('deflate-raw')) : null;
     const body = new Uint8Array(1 + (packed || raw).length); body[0] = packed ? 1 : 0; body.set(packed || raw, 1);
     const iv = random(12), ct = new Uint8Array(await C.subtle.encrypt({ name: 'AES-GCM', iv }, await aes(key), body));
@@ -397,7 +397,7 @@
       const turns = async () => {
         do {
           lane.again = false; lane.since = Date.now();
-          lane.turn = job().then(() => '', (e) => (e.status ? e.message : 'offline'));
+          lane.turn = job().then(() => '', (e) => (e.status === 413 ? (key === 'account' ? 'Your pages are too big to sync together: 8 MB of text is the most. They’re safe on this device.' : 'A shared page is too long to sync. Your words are safe on this device.') : e.status ? e.message : 'offline'));
           const error = await lane.turn; lane.turn = null;
           errors.set(key, error);
           if (owed.delete(key) && !error) go('account', accountTurn);
