@@ -3,7 +3,7 @@
 <title>Dynadoro: looks</title>
 <!-- The real app (web/) in a state you name, with sample pages, for looking at a change to the styles. Nothing is saved.
      Serve the repo root, then e.g. /tests/looks.html?state=running&theme=light
-       state    plan (default) running controls (the caret on the running line) paused last won done focus project settings tag find findall keys viewmenu share guide rail more (the panel's drawer)
+       state    plan (default) running controls (the caret on the running line) paused last won done focus project settings map tag find findall keys viewmenu share guide rail more (the panel's drawer)
        theme    dark (default) or light
        view=pop the menu bar panel; pip the mini timer; sec=set-look scrolls Settings to a section
        palette  a theme's own colours, as JSON for the --t-* names in web/styles.css: {"paper":"#101418","accent":"#7cc4ff"} -->
@@ -36,6 +36,7 @@
     if (state === 'settings') { act('settings'); const s = q.get('sec') && document.getElementById(q.get('sec')); if (s) s.scrollIntoView(); }
     if (state === 'tag') document.querySelector('[data-tag="deep"]').click();
     if (state === 'find' || state === 'findall') { act('find'); const i = document.getElementById('findQ'); i.value = 'the'; i.dispatchEvent(new Event('input', { bubbles: true })); if (state === 'findall') document.getElementById('findAll').click(); }
+    if (state === 'map') T.setMap(true);
     if (state === 'keys') key({ key: '/', code: 'Slash', metaKey: true });
     if (state === 'viewmenu') act('viewMenu'); if (state === 'share') act('shareMenu'); if (state === 'guide') act('guide');
     if (state === 'more') document.getElementById('pMore').open = true;
