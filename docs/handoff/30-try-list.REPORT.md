@@ -4,7 +4,7 @@
 
 **Decided by the owner (1 Jan 2027):** the first-day list, in the sidebar above Settings, after trying the mockup. Ahead gets a list of its own.
 
-Nothing in the app changed. There's a mockup in `prototypes/try-list/`, which is the real app page with the list added (`NOTES.md` says how to open it): [first day](../../prototypes/try-list/day.png), [on a phone](../../prototypes/try-list/phone.png).
+Nothing in the app changed. Every list can be tried in `prototypes/try-list/` (`NOTES.md` says how to open it). **The words there are the current ones**: its Lists page edits them and copies the final lists for a build agent. Pictures from the first mockup: [first day](../../prototypes/try-list/day.png), [on a phone](../../prototypes/try-list/phone.png).
 
 ## 1. What teaches today
 
@@ -149,6 +149,7 @@ Another device's changes don't go through these, so they won't tick anything. Th
 
 ## Tried, and not
 - **Tried:** the Mac app's page and the panel in a browser with their samples, the public web app at desk and phone sizes (it may be older than `main`), and your dates prototype. In the mockup, writing a line, starting, finishing early, `split`, a dot and opening a line all ticked from doing them.
-- **Not tried:** the number drag and planning in the mockup, the installed Mac app, a real phone, VoiceOver. What a new person "never finds" is my reading of the app, not watched people.
+- **Tried in the full prototype:** every item in every list ticks from doing it, except opening the menu bar panel, which a browser can't do. Edited words reach the experiences.
+- **Not tried:** the panel item, the installed Mac app, a real phone (the phone page is a stand-in, driven with a mouse), VoiceOver. What a new person "never finds" is my reading of the app, not watched people.
 - The phone picture is drawn by hand, not the web app.
 - The browser tool that clicks around refuses pages on this Mac, so I used its one-shot commands. The entry for this project in `~/.claude.json` lacks `--allow-private-networks`, which your global one has.
