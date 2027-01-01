@@ -29,7 +29,8 @@ Google says who you are but gives no secret to encrypt with. So:
 |---|---|
 | Page text and ticks | Three-way merge by line. Same words changed twice: keep both |
 | New, renamed, deleted pages | Deletions are recorded, so an offline device doesn't bring a page back. An edit beats a deletion |
-| Progress, folds, zoom | Per line; if both changed, the device that syncs last wins (counts: the higher) |
+| Progress, folds | Per line; if both changed, the device that syncs last wins (counts: the higher). A fold made elsewhere never hides the line you're on |
+| The line you have open (zoom) | Doesn't sync: it's where you are, so each device keeps its own (Jan 2027; it used to follow whoever opened a line last, which moved the caret mid-word). The stored page keeps the value it had, for copies up to 2.9.4 |
 | Settings | Per setting; if both changed, the device that syncs last wins |
 | Running timer | One timer across devices; the latest action (start, pause, done) wins |
 | Wins, streak | Counted once, however many devices saw it |

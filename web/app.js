@@ -718,6 +718,12 @@ Marketing and planning - 3
     const r = S.run, d = r && docById(r.docId); if (!d || was[d.id] == null || was[d.id] === d.text) return;
     rekeyed(parseLines(was[d.id], d.kind), parseLines(d.text, d.kind), lineUp(was[d.id], d.text)).forEach(([o, n]) => carryAsked(r, o, n));
   }
+  // The line open here, after its page's words became `text` on another device: the same line, or none if it's gone.
+  function zoomAfter(doc, text) {
+    if (!doc.zoom || text === doc.text) return doc.zoom || null;
+    const A = parseLines(doc.text, doc.kind), B = parseLines(text, doc.kind), to = rekeyed(A, B, lineUp(doc.text, text)).find(([o]) => o.key === doc.zoom);
+    return to ? to[1].key : keysOf(B).has(doc.zoom) ? doc.zoom : null;
+  }
   // Keep logged pomodoros, folds, zoom and the running timer attached to lines when they're renamed or re-parented.
   // Lines are matched by position around the edit; a key that still exists elsewhere is never moved.
   // A structural edit that knows where every line went (a move) passes `known` pairs of [old line, new line].
@@ -6678,7 +6684,8 @@ Marketing and planning - 3
       S.docs.filter((d) => !v.pages[d.id]).forEach((d) => forgetFile(d, true)); // the Mac app puts its file in the Trash
       S.docs = v.order.map((id) => {
         const p = clone(v.pages[id]); let d = docById(id);
-        if (!d) return { ...blankDoc(p.kind), ...pageFields(p), id };
+        if (!d) return { ...blankDoc(p.kind), ...pageFields(p), zoom: null, id };
+        p.zoom = zoomAfter(d, p.text); // what's open here stays open
         if (!sameVal(syncPage(d), p)) { const before = d.text; Object.assign(d, pageFields(p)); followCaret(d, before); }
         return d;
       });

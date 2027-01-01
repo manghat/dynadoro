@@ -182,9 +182,15 @@
       return { status: res.status, ...json };
     }
 
+    // The line you have open (`zoom`) is where you are, so it stays on this device: pages go out with the one they came
+    // with. It can't just be left out: copies of the app up to 2.9.4 open whatever it says.
+    const placeless = (pages) => {
+      const was = (st.base && st.base.pages) || {};
+      return Object.fromEntries(Object.entries(pages).map(([id, p]) => [id, was[id] && 'zoom' in p ? { ...p, zoom: was[id].zoom } : p]));
+    };
     const snapshot = () => {
       const x = host.extras();
-      return { pages: host.pages(), order: host.order(), settings: withViews(x.settings, st.views), wins: x.wins, pomoStreak: x.pomoStreak, run: { v: x.run, at: st.runAt, by: st.ringer }, links: st.links };
+      return { pages: placeless(host.pages()), order: host.order(), settings: withViews(x.settings, st.views), wins: x.wins, pomoStreak: x.pomoStreak, run: { v: x.run, at: st.runAt, by: st.ringer }, links: st.links };
     };
     // The app changed underneath the person: everything except the links (both kinds), which live here.
     const withoutLinks = (v) => ({ ...v, links: null, settings: plain(v.settings) });

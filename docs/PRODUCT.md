@@ -122,7 +122,7 @@ The owner asked: "let's make the sidebar collapsible." ⌘\ (and ⌃⌘S, the ma
 
 ## Outlining (built, Nov 2026)
 Dynalist-style depth inside the same ledger. Full design and the psychology behind it: `docs/OUTLINE.md`. Decisions:
-- The text stays the source of truth; folding and zoom are view state (`doc.folded`, `doc.zoom`) shared by every editor of a page.
+- The text stays the source of truth; folding and zoom are view state (`doc.folded`, `doc.zoom`) shared by every editor of a page on the same device. Folds sync between devices; the line you have open doesn't (Jan 2027: opening a line on one device moved the caret of someone typing on another).
 - Parents add up their children unless they have their own number. (Replaced in Dec 2026; see "Roll-up" below.)
 - The timer walks steps depth first. Zoomed in, Start runs only that branch (`run.scope`); zoomed into a single step, it runs that step.
 - Bullets: every nested line gets a bullet where its text starts, and so does every parent (clicking it opens the parent). Top-level lines with nothing under them stay bare, so a flat page looks as before. (Dec 2026, owner's choice: replaced "bullets only on parents"; owner also confirmed Mono as the default font and the indent width.)

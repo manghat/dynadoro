@@ -77,6 +77,11 @@ export function makePages(c: Base & Parse & Rollup & Outline & Clock & Links) {
   // Keep logged pomodoros, folds, zoom and the running timer attached to lines when they're renamed or re-parented.
   // Lines are matched by position around the edit; a key that still exists elsewhere is never moved.
   // A structural edit that knows where every line went (a move) passes `known` pairs of [old line, new line].
+  function zoomAfter(doc: Doc, text: string): string | null {
+    if (!doc.zoom || text === doc.text) return doc.zoom || null;
+    const A = parseLines(doc.text, doc.kind), B = parseLines(text, doc.kind), to = rekeyed(A, B, lineUp(doc.text, text)).find(([o]) => o.key === doc.zoom);
+    return to ? to[1].key : keysOf(B).has(doc.zoom) ? doc.zoom : null;
+  }
   function carryKeys(doc: Doc, oldText: string, newText: string, known?: Pair[]) {
     if (oldText === newText) return;
     const A = parseLines(oldText, doc.kind), B = parseLines(newText, doc.kind);
@@ -204,5 +209,5 @@ export function makePages(c: Base & Parse & Rollup & Outline & Clock & Links) {
     if (now) out.push({ list: -1, name: `Take off ${docName(now.plan)}`, on: false });
     return out;
   }
-  return { carryKeys, carrySynced, lineUp, keysOf, onDocText, bumpEstimate, planLists, listDoc, plannedSteps, stepId, planFor, lists };
+  return { carryKeys, zoomAfter, carrySynced, lineUp, keysOf, onDocText, bumpEstimate, planLists, listDoc, plannedSteps, stepId, planFor, lists };
 }

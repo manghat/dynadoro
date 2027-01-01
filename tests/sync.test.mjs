@@ -914,3 +914,11 @@ test('view-only links on Redis: few commands', { skip: !onRedis }, async () => {
   const data = await C.seal(l.k, page('y')); assert.deepEqual(await spent(() => send('PUT', `/api/views/${l.r}`, { data, version: 1 }, w)), ['GETRANGE', 'EVAL']);
   assert.deepEqual(await spent(() => send('PUT', `/api/views/${l.r}`, { data, version: 2 })), ['GETRANGE'], 'refused before anything is written');
 });
+
+test('the line you have open stays on your device', async () => {
+  next('open-line'); const open = { ...page('Dev\n  one\nNotes\n  a'), zoom: null }, a = device({ p: open }); await signIn(a); await a.sync.sync();
+  const b = device(), puts = async () => (await (await ask(`/api/vault?v=0`, JSON.parse(b.saved).account.token)).json()).version;
+  await signIn(b); await b.sync.enterKey(a.sync.recoveryKey()); await b.sync.sync(); assert.equal(b.docs.p.text, open.text);
+  const was = await puts(); a.docs.p.zoom = 'notes'; await a.sync.sync(); assert.equal(await puts(), was, 'opening a line sends nothing');
+  a.docs.p.text += '\n  b'; await a.sync.sync(); await b.sync.sync(); assert.match(b.docs.p.text, /b$/); assert.equal(b.docs.p.zoom ?? null, null, 'nor does it go along with an edit');
+});

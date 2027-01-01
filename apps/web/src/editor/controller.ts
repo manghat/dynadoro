@@ -154,7 +154,7 @@ export class Controller {
   }
   private fromCore(why: "local" | "sync" | "tick") {
     if (this.quietly || !this.core.doc(this.docId)) return;
-    if (this.doc.text !== this.text) { this.waiting = why === "sync" ? "sync" : "local"; this.catchUp(); } else this.sync();
+    if (this.doc.text !== this.text) { this.waiting = why === "sync" ? "sync" : "local"; this.catchUp(); } else this.sync(false, why === "sync");
   }
   private waiting: "local" | "sync" = "sync";
   /** Takes in what the core has and the page doesn't. Never while someone is composing: it waits for the word to end. */
@@ -178,7 +178,7 @@ export class Controller {
         annotations: [external.of(true), Transaction.addToHistory.of(why === "local"), isolateHistory.of("full"), Transaction.userEvent.of("core")],
       });
     } else if (caret) this.view.dispatch({ selection: caret });
-    this.base = to; this.sync(true);
+    this.base = to; this.sync(true, why === "sync");
   }
   /** Runs a command and puts the caret where it belongs afterwards: `line` keeps the same place in the same words. */
   run(cmd: Command, place?: (r: CommandResult) => { line: number; fromEnd: number; span?: number } | null): CommandResult {
@@ -210,10 +210,11 @@ export class Controller {
 
   // ─── What shows ───
   private viewSig() { const d = this.doc; return [d.zoom ?? "", JSON.stringify(d.folded), this.core.state.settings.hideDone, this.props.search?.q ?? "", this.props.tag ?? ""].join("\u0000"); }
-  /** The core may have changed anything: look at folds, zoom, search and answers again. */
-  sync(keep = false) {
+  /** The core may have changed anything: look at folds, zoom, search and answers again. `theirs`: another device did it. */
+  sync(keep = false, theirs = false) {
     const s = this.viewSig(), moved = s !== this.sig; this.sig = s;
-    if (moved) { this.project(false); this.land(); } else if (keep || this.core.state.settings.hideDone) this.project(true); else this.refresh();
+    // A fold made on another device doesn't take the line you're on.
+    if (moved) { this.project(theirs); this.land(); } else if (keep || this.core.state.settings.hideDone) this.project(true); else this.refresh();
   }
   /** An edit can put lines under a fold, or out from under one. What shows is always what the core says shows. */
   private agree() {

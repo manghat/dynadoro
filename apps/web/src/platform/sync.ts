@@ -79,8 +79,9 @@ export function createSyncControl(o: SyncParts): SyncControl {
       heardAt = Date.now();
       core.replace((s) => {
         s.docs = v.order.map((id) => {
-          const p = v.pages[id]!, d = s.docs.find((x) => x.id === id);
-          if (!d) return { ...blank(p.kind), ...pageFields(p), id };
+          const p = { ...v.pages[id]! }, d = s.docs.find((x) => x.id === id);
+          if (!d) return { ...blank(p.kind), ...pageFields(p), zoom: null, id };
+          p.zoom = core.zoomAfter(d, p.text as string); // what's open here stays open
           return Merge.same(syncPage(d), p) ? d : Object.assign(d, pageFields(p));
         });
         for (const [k, x] of Object.entries(v.settings ?? {})) if (!LOCAL.has(k)) s.settings[k] = copy(x);
