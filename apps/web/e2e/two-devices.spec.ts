@@ -16,7 +16,7 @@ test("another device opening, folding or ticking a line doesn't move the caret, 
     const o = await openOld(theirs, server); await typeOld(o, TEXT); await signInOld(o); const key = await o.locator(".sync-key").innerText(), id = await o.evaluate(() => (window as unknown as W).TempoTest.curDoc().id as string);
     const p = await mine.newPage(); await p.goto(`${server.url}/app/?test#/settings/sync`); await p.getByRole("button", { name: "Sign in with Google" }).click();
     await p.getByRole("textbox", { name: "Recovery key" }).fill(key); await p.getByRole("button", { name: "Unlock" }).click(); await expect(p.getByRole("button", { name: "Show code" })).toBeVisible();
-    await p.goto(`${server.url}/app/?test#/p/${id}`); await p.reload(); await expect(p.locator(".lg .cm-line").filter({ hasText: "three" })).toBeVisible({ timeout: 20_000 });
+    await p.goto(`${server.url}/app/?test#/p/${id}`); await expect(p.locator(".lg .cm-line").filter({ hasText: "three" })).toBeVisible({ timeout: 20_000 });
     const text = () => p.evaluate((id) => (window as unknown as W).DynadoroTest.core.doc(id).text as string, id), old = () => o.evaluate((id) => { const d = (window as unknown as W).TempoTest.state().docs.find((x: any) => x.id === id); return { text: d.text as string, zoom: d.zoom as string | null, folded: d.folded as object }; }, id);
     const round = async () => { for (const q of [o, p, o, p]) { await q.evaluate(() => { window.dispatchEvent(new Event("focus")); }); await p.waitForTimeout(350); } };
     /** Changes their copy, with something in the words too, so there's no doubt it has arrived. */
