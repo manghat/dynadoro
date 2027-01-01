@@ -2,7 +2,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
-import { mkdtemp, readdir, readFile, rm } from 'node:fs/promises';
+import { mkdtemp, mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { execFileSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createRequire } from 'node:module';
@@ -189,7 +190,7 @@ function cutOut(p, line) {
   let end = line; while (end + 1 < l.length && l[end + 1].trim() && ind(l[end + 1]) > ind(l[line])) end++;
   return { kind: p.kind, name: l[line].trim().replace(/ - .*/, ''), text: l.slice(line, end + 1).map((x) => x.slice(ind(l[line]))).join('\n') };
 }
-function device(pages = {}) {
+function device(pages = {}, client = C) {
   const d = {
     docs: structuredClone(pages), settings: { pomo: 25, theme: 'dark' }, run: null, notes: [], n: 0, net: true, samples: new Set(), saved: null, hang: null, held: [], lose: 0, // how many writes land without their answer getting here
   };
@@ -200,10 +201,11 @@ function device(pages = {}) {
     page: (id) => (d.docs[id] ? { ...d.docs[id] } : null),
     applyPage: (id, p) => { Object.assign(d.docs[id], p); },
     addPage: (p) => { const id = `got${d.n++}${Math.random()}`; d.docs[id] = { ...p }; return id; },
-    branch: (id, line) => cutOut(d.docs[id], line), untouched: (id) => d.samples.has(id), busy: () => false, backup: () => {}, changed: () => {}, note: (t) => d.notes.push(t),
+    branch: (id, line) => cutOut(d.docs[id], line), title: (kind, line) => cutOut({ kind, text: line }, 0)?.name ?? '', reword: (p, text) => ({ ...p, text }), untouched: (id) => d.samples.has(id), busy: () => false, backup: () => {}, changed: () => {}, note: (t) => d.notes.push(t),
   };
-  d.sync = C.createSync({ host, server: base, storage: { get: () => d.saved, set: (s) => { d.saved = s; } }, fetch: async (u, o) => {
+  d.sync = client.createSync({ host, server: base, storage: { get: () => d.saved, set: (s) => { d.saved = s; } }, fetch: async (u, o) => {
     if (!d.net) throw new TypeError('offline');
+    if (d.flaky?.()) throw new TypeError('never got there');
     if (d.hang?.(String(u), o)) await new Promise((ok, no) => d.held.push({ ok, no })); // no answer, until a test lets go
     const res = await fetch(u, o);
     if (d.lose && o.method === 'PUT' && res.ok) { d.lose--; throw new TypeError('the answer was lost'); }
@@ -983,4 +985,95 @@ test('the line you have open stays on your device', async () => {
   await signIn(b); await b.sync.enterKey(a.sync.recoveryKey()); await b.sync.sync(); assert.equal(b.docs.p.text, open.text);
   const was = await puts(); a.docs.p.zoom = 'notes'; await a.sync.sync(); assert.equal(await puts(), was, 'opening a line sends nothing');
   a.docs.p.text += '\n  b'; await a.sync.sync(); await b.sync.sync(); assert.match(b.docs.p.text, /b$/); assert.equal(b.docs.p.zoom ?? null, null, 'nor does it go along with an edit');
+});
+
+// ─── Editing one line together (docs/SYNC.md) ───
+/** The client as Macs on 2.9.4 have it, or null where the tag isn't (a shallow clone). */
+let old294;
+async function oldClient() {
+  if (old294 !== undefined) return old294;
+  const at = join(dir, 'client-2.9.4', 'sync'); await mkdir(at, { recursive: true });
+  try { for (const f of ['client.js', 'merge.js']) await writeFile(join(at, f), execFileSync('git', ['show', `v2.9.4:web/sync/${f}`], { cwd: new URL('..', import.meta.url), stdio: ['ignore', 'pipe', 'ignore'] })); }
+  catch { return (old294 = null); }
+  return (old294 = require(join(at, 'client.js')));
+}
+const depth = (x) => x.length - x.trimStart().length;
+/** Where the shared line is, by the word in it that nobody changes. */
+const endOf = (l, i) => { let e = i; for (let n = i + 1; n < l.length; n++) { if (!l[n].trim()) continue; if (depth(l[n]) <= depth(l[i])) break; e = n; } return e; };
+const tidy = (t) => t.replace(/^\s*\n|\n\s*$/g, '').split('\n').map((x) => (x.trim() ? x : '')).join('\n');
+
+async function randomEdits(seed, { old = false, account = true, whole = false, guests = 2, steps = 26 } = {}) {
+  const start = seed; const rnd = (n) => (seed = (seed * 16807) % 2147483647) % n, say = `seed ${start} ${JSON.stringify({ old, account, whole, guests })}`;
+  const word = () => Array.from({ length: 8 }, () => 'abcdefghijklmnopqrstuvwxyz'[rnd(26)]).join('');
+  next(`both-${start}-${old}-${whole}-${account}`);
+  const outside = new Set(), inside = new Set(), gone = new Set(), by = new Map(), fresh = (set, who) => { const w = word(); set.add(w); by.set(w, who); return w; };
+  const o1 = device(), owners = [o1]; const O = (w) => fresh(outside, w), I = (w) => fresh(inside, w), root = `root${word()}`;
+  o1.docs.p = page(L(O(o1), `  ${O(o1)} - 5`, O(o1), `  ${root} - 10`, `    ${I(o1)}`, `    ${I(o1)} - 5`, `  ${O(o1)}`, O(o1)), `private${word()}`);
+  if (account) {
+    await signIn(o1); const o2 = device(); owners.push(o2); if (old) owners.push(device({}, await oldClient()));
+    for (const d of owners.slice(1)) { await signIn(d); await d.sync.enterKey(o1.sync.recoveryKey()); }
+  }
+  if (whole) { await o1.sync.share('p'); await o1.sync.sync(); }
+  const code = codeOf(await o1.sync.shareLine('p', 3)); await o1.sync.sync();
+  for (const d of owners) await d.sync.sync();
+  sub = `guest-${start}-${old}-${whole}-${account}`; const g1 = device(), id = await g1.sync.join(code), others = [g1];
+  if (guests > 1) { await signIn(g1); const g2 = device(); others.push(g2); await signIn(g2); await g2.sync.enterKey(g1.sync.recoveryKey()); }
+  const all = [...owners, ...others], docOf = (d) => d.docs[owners.includes(d) ? 'p' : id];
+  const room = C.readLink(code), spied = async () => { const x = (await stored()).find(([k]) => k.endsWith(`:${room.r}`)); const t = JSON.stringify(await C.open(room.k, JSON.parse(x[1]).data)); for (const w of [...outside, 'private']) assert.ok(!t.includes(w), `${say}: “${w}” is in the room: ${t}`); };
+  let wild = true; for (const d of all) d.flaky = () => wild && !rnd(9);
+  const edit = (d) => {
+    const doc = docOf(d); if (!doc) return; const mine = owners.includes(d), l = doc.text.split('\n'), at = l.findIndex((x) => x.includes(root)), end = at < 0 ? -1 : endOf(l, at), how = rnd(12);
+    const put = () => { doc.text = l.join('\n'); if (d.sync.follow) d.sync.follow(); };
+    const wordIn = (x) => /[a-z]{8,}/.exec(x)?.[0];
+    if (mine && how < 3) { // outside the line
+      const spots = l.flatMap((_, i) => (i <= at || i > end + 1 || at < 0 ? [i] : [])), i = spots[rnd(spots.length)];
+      if (i === at || !l[i]?.trim() || how) { const deep = i > 0 && i <= at ? Math.min(depth(l[i]), depth(l[i - 1]) + 2) : 0; l.splice(i > end ? l.length : i, 0, ' '.repeat(deep) + O(d)); return put(); }
+      const w = wordIn(l[i]); if (w && outside.has(w) && (i + 1 >= l.length || depth(l[i + 1]) <= depth(l[i]))) { gone.add(w); l.splice(i, 1); } return put();
+    }
+    if (at < 0) return;
+    if (mine && how === 3 && d.sync.shareLine) { // the line moves, with what's under it
+      const block = l.splice(at, end - at + 1); const tops = l.flatMap((x, i) => (x.trim() && !depth(x) ? [i] : [])), to = rnd(2) ? l.length : tops[rnd(tops.length)] ?? l.length, cut = depth(block[0]);
+      l.splice(to, 0, ...block.map((x) => x.slice(Math.min(cut, depth(x))))); return put();
+    }
+    const i = at + 1 + rnd(end - at + 1), base = depth(l[at]);
+    if (how < 8) { l.splice(i, 0, ' '.repeat(mine || rnd(4) ? base + 2 : base) + I(d) + (rnd(2) ? ' - 5' : '')); return put(); }
+    const n = at + 1 + rnd(Math.max(1, end - at)); if (n > end || !l[n].trim()) return; const w = wordIn(l[n]);
+    if (how === 8 && (n === end || depth(l[n + 1]) <= depth(l[n]))) { gone.add(w); l.splice(n, 1); }
+    else if (how === 9 && by.get(w) === d) l[n] = l[n].replace(/ - \d+$/, '') + ` - ${rnd(90) + 1}`;
+    else if (how === 10 && !/✓/.test(l[n])) l[n] = l[n].replace(/\S/, (c) => `✓ ${c}`);
+    else if (how === 11 && !mine) l.push('');
+    put();
+  };
+  const work = [];
+  for (let k = 0; k < steps; k++) {
+    const d = all[rnd(all.length)]; edit(d);
+    if (!rnd(6)) { const x = all[rnd(all.length)]; x.net = !x.net; }
+    if (!rnd(7)) all[rnd(all.length)].lose = 1;
+    if (!rnd(9)) all[rnd(all.length)].sync.reload();
+    if (rnd(3)) work.push(d.sync.sync()); if (!rnd(2)) work.push(all[rnd(all.length)].sync.sync());
+    if (!rnd(3)) await Promise.all(work.splice(0)); else await new Promise((ok) => setTimeout(ok, rnd(8)));
+    if (!rnd(8)) await spied();
+  }
+  wild = false; for (const d of all) { d.net = true; d.lose = 0; } await Promise.all(work);
+  for (let k = 0; k < 7; k++) { for (const d of all) await d.sync.sync(); ahead += 21e3; }
+  const text = o1.docs.p.text, l = text.split('\n'), at = l.findIndex((x) => x.includes(root)), dump = () => `${say}\n${all.map((d, i) => `── ${i}\n${docOf(d)?.text}`).join('\n')}`;
+  for (const d of owners) assert.equal(d.docs.p.text, text, `the owner's devices agree: ${dump()}`);
+  for (const d of others) assert.equal(docOf(d).text, docOf(g1).text, `the other person's devices agree: ${dump()}`);
+  assert.ok(at >= 0, `the line is there: ${dump()}`);
+  const shared = l.slice(at, endOf(l, at) + 1).map((x) => x.slice(Math.min(depth(x), depth(l[at])))).join('\n');
+  assert.equal(tidy(docOf(g1).text), tidy(shared), `both sides have the same: ${dump()}`);
+  for (const w of [...outside, ...inside, root]) {
+    const n = text.split(w).length - 1; assert.ok(n === 1 || (gone.has(w) && n === 0), `“${w}” is there ${n} times${gone.has(w) ? ' (deleted)' : ''}: ${dump()}`);
+    if (!outside.has(w)) assert.equal(docOf(g1).text.split(w).length - 1, n, `“${w}” on both sides: ${dump()}`); else for (const d of others) assert.ok(!d.saved.includes(w) && !JSON.stringify(d.docs).includes(w), `“${w}” reached the other person: ${dump()}`);
+  }
+  await spied(); for (const d of others) assert.ok(!/private/.test(JSON.stringify(d.docs) + d.saved), say);
+  const was = all.map((d) => [d.saved && JSON.parse(d.saved).version, docOf(d).text]); for (const d of all) await d.sync.sync();
+  assert.deepEqual(all.map((d) => [d.saved && JSON.parse(d.saved).version, docOf(d).text]), was, `and they're done: ${say}`);
+}
+const RUNS = +process.env.RUNS || 12, FROM = +process.env.SEED || 1000;
+for (const [what, o] of Object.entries({
+  'two devices each': {}, 'and a Mac on 2.9.4': { old: true }, 'without accounts': { account: false, guests: 1 }, 'on a page that’s shared too': { whole: true }, 'on a shared page without an account': { whole: true, account: false, guests: 1 },
+})) test(`a line edited together, ${what}: nothing lost, doubled or shown (random edits)`, async (t) => {
+  if (o.old && !(await oldClient())) return t.skip('the tag v2.9.4 isn’t here');
+  for (let i = 0; i < RUNS; i++) await randomEdits(FROM + i * 7919, o);
 });
