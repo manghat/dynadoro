@@ -1644,7 +1644,8 @@ Marketing and planning - 3
     const progress = fields.progress || {}, took = fields.took || {}, folded = {};
     (fields.folded || []).forEach((k) => { folded[k] = true; });
     const t = fields.created != null ? (isNaN(+fields.created) ? Date.parse(fields.created) : +fields.created) : NaN;
-    return { tempo, id: typeof fields.id === 'string' && fields.id ? fields.id : null, kind, name, text, progress, took, folded,
+    return { tempo, id: typeof fields.id === 'string' && /^[^\s"'<>&`]+$/.test(fields.id) ? fields.id : null, // (it goes into the page's HTML)
+      kind, name, text, progress, took, folded,
       zoom: typeof fields.zoom === 'string' && fields.zoom ? fields.zoom : null, created: isFinite(t) ? t : null, meta: extra };
   }
 
@@ -1688,9 +1689,11 @@ Marketing and planning - 3
     const plan = planFiles(), pages = [];
     S.docs.forEach((d) => {
       const file = plan.get(d.id), now = fileText(d, file);
-      if (written.get(d.id) === now) return;
+      const was = written.get(d.id), md = now.slice(file.length + 1);
+      if (was === now) return;
       written.set(d.id, now);
-      pages.push({ id: d.id, file, prev: d.file, md: now.slice(file.length + 1) });
+      // `moved`: only where it is changed, so native moves the file and leaves what it says alone.
+      pages.push({ id: d.id, file, prev: d.file, md, ...(was && d.file && was.slice(was.indexOf('\n') + 1) === md ? { moved: true } : {}) });
       if (!S.unsynced.includes(d.id)) S.unsynced.push(d.id);
     });
     const removed = removedFiles; removedFiles = [];
@@ -1704,10 +1707,27 @@ Marketing and planning - 3
     if (trash && onDiskNow() && d.file) removedFiles.push({ id: d.id, file: d.file });
   }
   const pageFields = (p) => ({ kind: p.kind, name: p.name, text: p.text, progress: p.progress, took: p.took || {}, folded: p.folded, zoom: p.zoom, meta: p.meta, ...(p.created != null ? { created: p.created } : {}) });
+  // An id made from where a file is and what it says (cyrb53, twice).
+  function fileId(p, file) {
+    const s = `${file.normalize('NFC').toLowerCase()}\n${p.text}`;
+    const hash = (seed) => {
+      let a = 0xdeadbeef ^ seed, b = 0x41c6ce57 ^ seed;
+      for (let i = 0; i < s.length; i++) { const c = s.charCodeAt(i); a = Math.imul(a ^ c, 2654435761); b = Math.imul(b ^ c, 1597334677); }
+      a = Math.imul(a ^ (a >>> 16), 2246822507) ^ Math.imul(b ^ (b >>> 13), 3266489909);
+      b = Math.imul(b ^ (b >>> 16), 2246822507) ^ Math.imul(a ^ (a >>> 13), 3266489909);
+      return (4294967296 * (2097151 & b) + (a >>> 0)).toString(36);
+    };
+    return `f${hash(1)}${hash(2)}`;
+  }
+  // The page an id-less file was, before it was moved in Finder: its own file is gone, and this one has its name and words.
+  // `here`: the files there are now, lowercased.
+  const movedFrom = (p, file, here, not) => S.docs.find((d) => d.file && !(not && not.has(d.id)) && !here.has(d.file.toLowerCase())
+    && leafOf(d.file).toLowerCase() === leafOf(file).toLowerCase() && d.text === p.text) || null;
   function newDocFrom(p, file) {
     const taken = (id) => !id || S.docs.some((d) => d.id === id);
-    // A file with no id yet is matched by its name until the main window writes one into it.
-    const id = taken(p.id) ? uid() : p.id;
+    // A file with no id yet is matched by its name until the main window writes one into it. Every Mac on the same
+    // folder gives it the same one, or an account they share would hold the page once for each of them.
+    const id = [p.id, file && fileId(p, file)].find((x) => !taken(x)) || uid();
     return { ...blankDoc(p.kind), ...pageFields(p), id, file: file || null, dir: dirOf(file) };
   }
   // Once, at boot: keys written before a dangling separator stopped counting as part of a name
@@ -1734,12 +1754,13 @@ Marketing and planning - 3
   // The whole folder (launch, or a newly chosen folder): files win, pages without a file yet are kept.
   function mergeDisk(files) {
     const unsynced = new Set(S.unsynced), seen = new Set(), clean = new Set(), fresh = [];
+    const here = new Set(files.map((f) => f.file.toLowerCase()));
     const parsed = files.map((f) => ({ f, p: f.pending ? null : fromMarkdown(f.md, f.file) }));
     // A page's own file claims its id first, so a Finder copy ("Name copy.md") becomes a page of its own.
     const owns = ({ f, p }) => p && p.id && sameFile((docById(p.id) || {}).file, f.file);
     [...parsed.filter(owns), ...parsed.filter((x) => !owns(x))].forEach(({ f, p }) => {
       if (!p) { const d = S.docs.find((x) => sameFile(x.file, f.file)); if (d) { seen.add(d.id); clean.add(d.id); } return; }
-      const d = p.id ? (seen.has(p.id) ? null : docById(p.id)) : S.docs.find((x) => !seen.has(x.id) && sameFile(x.file, f.file)) || null;
+      const d = p.id ? (seen.has(p.id) ? null : docById(p.id)) : S.docs.find((x) => !seen.has(x.id) && sameFile(x.file, f.file)) || movedFrom(p, f.file, here, seen);
       if (d) {
         seen.add(d.id);
         if (unsynced.has(d.id)) { d.file = f.file; return; } // written here last, never confirmed: this copy is newer
@@ -1775,7 +1796,7 @@ Marketing and planning - 3
     const present = diskNames ? new Set(diskNames.map((n) => n.toLowerCase())) : null;
     (changed || []).forEach((f) => {
       const p = fromMarkdown(f.md, f.file);
-      let d = p.id ? docById(p.id) : S.docs.find((x) => sameFile(x.file, f.file)) || null;
+      let d = p.id ? docById(p.id) : S.docs.find((x) => sameFile(x.file, f.file)) || (present && movedFrom(p, f.file, present));
       if (d && p.id && d.file && !sameFile(d.file, f.file) && (!present || present.has(d.file.toLowerCase()))) d = null; // a copy
       touched = true;
       // Moved or renamed in Finder: the page goes along, also while you're typing in it.
@@ -1793,8 +1814,9 @@ Marketing and planning - 3
       // Only the text changed (the usual outside edit): pomodoros and folds follow renamed lines.
       const carry = JSON.stringify([d.progress, d.folded, d.zoom || null, tookList(d)]) === JSON.stringify([p.progress, p.folded, p.zoom, tookList(p)]);
       if (carry) carryKeys(d, before, p.text);
+      const at = d.file;
       Object.assign(d, pageFields(p), carry ? { progress: d.progress, took: d.took, folded: d.folded, zoom: d.zoom } : {}, { file: f.file });
-      placeFrom(d, f.file);
+      if (at !== f.file) placeFrom(d, f.file); // the same file: a move made here that's still to be saved stands
       S.unsynced = S.unsynced.filter((x) => x !== d.id);
       // Matches its file: nothing to write. Otherwise (no id yet, or carried keys) it's written back.
       if ((p.tempo && samePage(d, { ...p, id: d.id })) || (!p.id && d.dir)) markWritten([d]); else written.delete(d.id);
@@ -1829,7 +1851,10 @@ Marketing and planning - 3
     const files = DISK.files || [];
     if (Array.isArray(DISK.names)) diskNames = DISK.names;
     if (WAS_FRESH) { S.onDisk = true; if (files.length) S.docs = []; }
-    if (S.onDisk) { if (!S.folders && (DISK.shown || []).length) S.folders = DISK.shown.slice(); mergeDisk(files); applyDirs(DISK); }
+    if (S.onDisk) { if (!S.folders && (DISK.shown || []).length) S.folders = DISK.shown.slice();
+      // Folders still to be made are the ones noted before quitting. Any other that isn't there was renamed or deleted in Finder.
+      const unmade = S.unmade; diskDirs = new Set(DISK.dirs || []); mergeDisk(files); S.unmade = unmade; applyDirs(DISK);
+    }
     else if (PRIMARY) migrateToDisk();
   }
   // Native's answers: writes confirmed or failed, the folder's state, outside edits, a migration or a new folder.
@@ -1849,7 +1874,8 @@ Marketing and planning - 3
     (m.failed || []).forEach((id) => written.delete(id)); // tried again on the next save; still unsynced meanwhile
     if (m.switched) { S.folder = m.folder || null; S.docs.forEach((d) => { d.file = null; }); S.unsynced = []; dirtyNow = true; }
     if (m.files && (m.switched || m.migrated === true || m.full)) { mergeDisk(m.files); dirtyNow = true; }
-    if (m.changed || m.removed) applyDisk(m.changed, m.removed);
+    // (A folder whose pages just went with it isn't one still to be made.)
+    if (m.changed || m.removed) { const unmade = S.unmade; applyDisk(m.changed, m.removed); if (m.dirs && S.onDisk) S.unmade = unmade; }
     if (m.dirs && S.onDisk && applyDirs(m)) dirtyNow = true;
     if (dirtyNow) { save(); renderAll(); }
     renderPages();
@@ -1863,10 +1889,17 @@ Marketing and planning - 3
   const under = (p, dir) => p === dir || p.startsWith(`${dir}/`);
   const rebase = (p, from, to) => (under(p, from) ? to + p.slice(from.length) : p);
   const placesNow = () => DynaMerge.tidyFolders({ list: S.folders || [], at: Object.fromEntries(S.docs.filter((d) => d.dir).map((d) => [d.id, d.dir])) });
+  // Gone from disk with the files in it: its pages go in a moment, once they've been missing twice (native's rescan).
+  // It isn't made again meanwhile.
+  function leaving(x) {
+    const ds = S.docs.filter((d) => under(d.dir || '', x)); if (!ds.length || !diskNames) return false;
+    const here = new Set(diskNames.map((n) => n.toLowerCase())), at = `${x}/`.toLowerCase();
+    return ds.every((d) => d.file && d.file.toLowerCase().startsWith(at) && !here.has(d.file.toLowerCase()));
+  }
   function tidyPlaces() {
     if (!S.folders && !S.docs.some((d) => d.dir)) return;
     const f = placesNow(); S.folders = f.list; S.docs.forEach((d) => { d.dir = f.at[d.id] || ''; });
-    if (PRIMARY) S.unmade = onDiskNow() ? S.folders.filter((x) => !diskDirs.has(x)) : [];
+    if (PRIMARY) S.unmade = onDiskNow() ? S.folders.filter((x) => !diskDirs.has(x) && !leaving(x)) : [];
   }
   // The folder a file is in, as the page's. Notes the move, so a folder renamed in Finder keeps its place in the order.
   function placeFrom(d, file) {
@@ -1892,7 +1925,7 @@ Marketing and planning - 3
   // Folders to rename, make and take away. Native removes one only when nothing is left in it.
   function dirPayload() {
     if (!PRIMARY) return null;
-    const have = S.folders || [], renames = dirRenames, make = have.filter((x) => !diskDirs.has(x));
+    const have = S.folders || [], renames = dirRenames, make = have.filter((x) => !diskDirs.has(x) && !leaving(x));
     const drop = shownDirs.filter((x) => !have.includes(x)).sort((a, b) => b.length - a.length);
     dirRenames = [];
     return renames.length || make.length || drop.length ? { dirs: { renames, make, drop } } : null;
@@ -5665,7 +5698,7 @@ Marketing and planning - 3
   }
 
   // ── Names, in place ──
-  function editRow(n, fresh) { if (!n) return; side.ed = null; pickRow(n.id); side.ed = { id: n.id, fresh }; renderSide(true); const i = $('#sideTree .edit'); if (i) { i.focus(); i.select(); } }
+  function editRow(n, fresh) { if (!n) return; side.ed = null; revealDir(nodeDir(n)); pickRow(n.id); side.ed = { id: n.id, fresh }; renderSide(true); const i = $('#sideTree .edit'); if (i) { i.focus(); i.select(); } else side.ed = null; }
   function endEdit(cancel) {
     const e = side.ed, i = $('#sideTree .edit'); if (!e) return; side.ed = null; const n = node(e.id), v = i ? i.value.trim() : '';
     if (!n) return renderSide();
@@ -5977,7 +6010,7 @@ Marketing and planning - 3
   }
 
   if (!IS_POP) bindSide();
-  if (window.TempoTest) Object.assign(window.TempoTest, { side, node, moveNodes, removeNodes, sideUndo, pinIds, childrenOf, setMap, planNext, setAside, openKeys, findKeys: (q) => findKeys(KEYS, q) });
+  if (window.TempoTest) Object.assign(window.TempoTest, { side, node, moveNodes, removeNodes, sideUndo, editRow, pinIds, childrenOf, setMap, planNext, setAside, openKeys, findKeys: (q) => findKeys(KEYS, q) });
 
   // The sidebar folds away (⌘\, ⌃⌘S, View → Hide Sidebar, or the button by the traffic lights) into a rail of your
   // pinned pages, the one you're on and the one running: the page gets the width, and ⌘1–9 is on each one's tooltip. Below 780px it hides by itself and opens over the page when asked.
@@ -7258,7 +7291,7 @@ Marketing and planning - 3
         const p = clone(v.pages[id]); let d = docById(id);
         if (!d) return { ...blankDoc(p.kind), ...pageFields(p), zoom: null, id };
         p.zoom = zoomAfter(d, p.text); // what's open here stays open
-        if (!sameVal(syncPage(d), p)) { const before = d.text; Object.assign(d, pageFields(p)); followCaret(d, before); }
+        if (!sameVal(syncPage(d), p)) { const before = d.text; Object.assign(d, pageFields(p)); if (d.text !== before) d.updated = Date.now(); followCaret(d, before); }
         return d;
       });
       if (v.settings) Object.entries(v.settings).forEach(([k, x]) => { if (k !== 'folders' && !LOCAL_SETTINGS.has(k)) S.settings[k] = clone(x); });
@@ -7273,7 +7306,7 @@ Marketing and planning - 3
     applyPage(id, p) {
       const d = docById(id); if (!d) return;
       const before = d.text;
-      carryKeys(d, before, p.text); d.text = p.text; d.name = p.name; followCaret(d, before);
+      carryKeys(d, before, p.text); d.text = p.text; d.name = p.name; if (d.text !== before) d.updated = Date.now(); followCaret(d, before);
       showSynced();
     },
     addPage(p) { const d = blankDoc(p.kind, p.name, p.text); S.docs.push(d); commit(); return d.id; },

@@ -114,3 +114,42 @@ test("the shell couldn't make a folder: it's tried again, and never dropped", ()
   o.disk({ dirs: [], shown: [] }); expect(S(o).folders).toEqual(["A"]);
   o.T.addFolder("B"); expect(save(o)!.dirs.make).toEqual(["A", "B"]); o.close();
 });
+test("a folder deleted or renamed in Finder while the app was closed stays that way; one still to be made is made", () => {
+  const was = state([doc("a", "One.md"), doc("b", "A/Two.md"), doc("c", "Z/Three.md")], { folders: ["Z", "A", "Gone", "New"], unmade: ["New"] });
+  const o = loadOracle(was, NOW, found({ "One.md": md("a", "x - 1"), "B/Two.md": md("b", "x - 1") })), m = save(o);
+  expect(S(o).folders).toEqual(["B", "New"]); expect(places(o)).toEqual({ a: "", b: "B" }); expect(m?.dirs).toMatchObject({ renames: [], make: ["New"], drop: [] }); o.close();
+});
+test("two Macs give a file without an id the same one, and different files different ones", () => {
+  const files = { "A/Read.md": "- a\n", "B/Read.md": "- a\n" }, ids = () => { const o = loadOracle(state([doc("a", "One.md")]), NOW, found({ "One.md": md("a", "x - 1"), ...files })), r = Object.fromEntries(S(o).docs.map((d: any) => [d.file, d.id])); o.close(); return r; };
+  const a = ids(); expect(ids()).toEqual(a); expect(a["A/Read.md"]).not.toBe(a["B/Read.md"]);
+  const o = open({ "One.md": md("a", "x - 1") }); // the same when it turns up while running
+  o.disk({ ok: true, error: "", changed: [{ file: "A/Read.md", md: "- a\n" }], removed: [], names: ["One.md", "A/Read.md"], dirs: ["A"], shown: ["A"] });
+  expect(S(o).docs.find((d: any) => d.file === "A/Read.md").id).toBe(a["A/Read.md"]); o.close();
+});
+test("a page that only moved says so; one that changed too doesn't", () => {
+  const o = open({ "A/One.md": md("a", "x - 1"), "A/Two.md": md("b", "x - 1") }); save(o);
+  o.T.moveFolder("A", "B"); o.T.onDocText(o.T.state().docs[1], "x - 2");
+  const m = save(o)!; expect(m.pages.map((p: any) => [p.id, !!p.moved])).toEqual([["a", true], ["b", false]]); o.close();
+});
+test("an edit from outside, heard just after a move made here, doesn't undo the move", () => {
+  const o = open({ "One.md": md("a", "x - 1") }); o.T.addFolder("A"); save(o); o.T.movePages(["a"], "A");
+  o.disk({ ok: true, error: "", changed: [{ file: "One.md", md: md("a", "x - 9") }], removed: [], names: ["One.md"], dirs: ["A"], shown: ["A"] });
+  expect(places(o)).toEqual({ a: "A" }); expect(S(o).docs[0].text).toBe("x - 9"); o.close();
+});
+test("an id that isn't safe in HTML isn't taken", () => {
+  const o = open({ "One.md": md("a", "x - 1"), "A/Two.md": md('"q\\"><img>"', "x - 1") }); expect(S(o).docs.every((d: any) => /^[\w-]+$/.test(d.id))).toBe(true); o.close();
+});
+test("a folder holding a file without an id, renamed in Finder: same page, and the old folder isn't made again", () => {
+  const o = open({ "One.md": md("a", "x - 1"), "A/Read.md": "- a\n" }, [], state([doc("a", "One.md")])), id = S(o).docs[1].id, now = { names: ["One.md", "B/Read.md"], dirs: ["B"], shown: ["B"] };
+  o.disk({ ok: true, error: "", changed: [{ file: "B/Read.md", md: "- a\n" }], removed: [], ...now });
+  expect(save(o)?.dirs).toBeUndefined(); expect(S(o).folders).toEqual(["B"]); expect(places(o)).toEqual({ a: "", [id]: "B" }); const kept = S(o); o.close();
+  // The same while the app is closed.
+  const p = loadOracle(kept, NOW, found({ "One.md": md("a", "x - 1"), "C/Read.md": "- a\n" })); expect(save(p)?.dirs).toBeUndefined();
+  expect(S(p).folders).toEqual(["C"]); expect(places(p)).toEqual({ a: "", [id]: "C" }); p.close();
+});
+test("a folder deleted in Finder while the app runs isn't made again", () => {
+  const o = open({ "One.md": md("a", "x - 1"), "A/B/Two.md": md("b", "x - 1") }), now = { names: ["One.md"], dirs: [], shown: [] };
+  o.disk({ ok: true, error: "", changed: [], removed: [], ...now }); expect(save(o)?.dirs).toBeUndefined();
+  o.disk({ ok: true, error: "", changed: [], removed: ["A/B/Two.md"], ...now }); expect(save(o)?.dirs).toBeUndefined();
+  expect(S(o).folders).toEqual([]); expect(places(o)).toEqual({ a: "" }); o.close();
+});
