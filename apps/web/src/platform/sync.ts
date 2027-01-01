@@ -40,6 +40,8 @@ export interface SyncParts {
   say(text: string, ms?: number): void;
   isSample(d: Doc): boolean;
   fetch?: typeof fetch; origin?: string;
+  /** In place of the keeper's, when this came late (sync-late.ts). */
+  onRun?(fn: () => void): void;
 }
 export interface SyncControl {
   readonly view: Live<SyncView>;
@@ -166,7 +168,7 @@ export function createSyncControl(o: SyncParts): SyncControl {
   };
 
   // A person moved the timer here: this device rings from now on, and its timer is the newest.
-  keeper.onRun(() => { if (tabs.leading()) client.touchedRun(); else void tabs.lead().then(() => client.touchedRun(), () => {}); });
+  (o.onRun ?? keeper.onRun)(() => { if (tabs.leading()) client.touchedRun(); else void tabs.lead().then(() => client.touchedRun(), () => {}); });
   const unsubscribe = core.subscribe((why) => { if (why === "sync") return; if (tabs.leading()) client.follow(); soon(); });
 
   const off = new AbortController(), on = (t: string, f: () => void, target: EventTarget = window) => target.addEventListener(t, f, { capture: true, signal: off.signal });

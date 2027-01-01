@@ -116,6 +116,7 @@ export type Command =
   | { do: "renameFolder"; path: string; name: string }
   | { do: "removeRows"; rows: string[]; /** the page to go to if yours goes too */ next?: string }
   | { do: "sideUndo" }
+  | { do: "listPlan"; docId: string; at?: number } // on the lists without touching it: a new plan, or one put back where it was
   | { do: "keepPlan"; docId: string; on: boolean } // a plan at the top of the sidebar, or among the others
   | { do: "pins"; docs: string[] } | { do: "aside"; path: string; on: boolean }
   | { do: "shut"; paths: string[]; on: boolean } // fold folders, on this device only

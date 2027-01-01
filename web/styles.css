@@ -637,6 +637,8 @@ body:not(.native) .settings-page .set-group > .native-only:first-child + .set-ro
 .side-plans .rest-in { padding-left: 14px; }
 .side-pins { flex: none; max-height: 40%; overflow-y: auto; scrollbar-width: none; padding-bottom: 8px; margin-bottom: 8px; border-bottom: 1px solid var(--line); }
 .side-pins[hidden] { display: none; }
+/* With nothing pinned it's only there for a drag, over the heading below, so the rows don't move under the pointer. */
+.side-pins.none { position: relative; z-index: 2; box-sizing: border-box; height: 32px; margin-bottom: -32px; padding: 0; overflow: hidden; background: var(--surface); }
 .side-head { flex: none; display: flex; align-items: center; gap: 1px; height: 26px; padding: 0 4px 0 8px; font: 500 var(--s2)/1 var(--sans); color: var(--muted); }
 .side-head .where { flex: 1; min-width: 0; line-height: 20px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .side-head .where button { padding: 3px 4px; margin: 0 -4px; font: inherit; color: inherit; }

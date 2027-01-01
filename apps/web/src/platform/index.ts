@@ -17,14 +17,13 @@ import { cleanText, copyText, packPage, SHARE_AT, unpackPage } from "./links";
 import { pickOffer } from "./offer";
 import { latePusher, type LatePusher } from "./push-late";
 import { createSound, type Sound } from "./sound";
-import { createSyncControl, type SyncControl } from "./sync";
-import { Sync } from "@dynadoro/sync";
+import { lateSync, syncCode, used as usesSync, type LateSync } from "./sync-late";
 import { soon } from "./ui/soon";
 import { createUpdates, type Updates } from "./update";
 
 /** The parts, for the platform's own components. */
 export interface Inside {
-  core: Core; sync: SyncControl; device: Device; updates: Updates; push: LatePusher;
+  core: Core; sync: LateSync; device: Device; updates: Updates; push: LatePusher;
   /** A sign-in that came back to the wrong place: its one-time code, to carry over by hand. */
   stray: LiveValue<string | null>;
   say(text: string, action?: { label: string; run(): void }, ms?: number): void;
@@ -74,6 +73,9 @@ export async function createPlatform(): Promise<Platform & { inside: Inside; sto
     await fromOld().catch(() => {});
   }
 
+  // For someone who uses sync it's here from the start. If it can't be fetched, the pages open anyway and it's tried again.
+  const engine = usesSync(stored && (stored as Stored).sync.state) ? await syncCode().catch(() => null) : null;
+
   // ─── The core ───
   let lastActive = Date.now(), clock: Clock | null = null, sound: Sound | null = null;
   const core = createCore(stored ? unpack((stored as Stored).pack) : firstVisit(), {
@@ -94,7 +96,7 @@ export async function createPlatform(): Promise<Platform & { inside: Inside; sto
   on("visibilitychange", () => { if (document.hidden) keeper.leaving(); else if (!tabs.leading()) void keeper.refresh().catch(() => {}); }, document);
 
   // ─── What it does ───
-  const sync = createSyncControl({ core, keeper, tabs, store, isSample, say: (t, ms) => say(t, undefined, ms) });
+  const sync = lateSync({ core, keeper, tabs, store, isSample, say: (t, ms) => say(t, undefined, ms) }, engine);
   const unwatch = watchTried(core), spent = () => { if (sync.view.get().locked) tried.never(); }; // locked: the account is from another device
   sync.view.subscribe(spent); spent();
   const device = createDevice({ core, store });
@@ -210,7 +212,7 @@ export async function createPlatform(): Promise<Platform & { inside: Inside; sto
   const compute = (): PlatformStatus => {
     const v = sync.view.get(), h = keeper.health.get();
     const state = !v.account ? (v.links.length && v.error === "offline" ? "offline" : "off") : v.locked ? "locked" : v.error === "offline" ? "offline" : v.error ? "error" : v.busy ? "busy" : "ok";
-    return { storage: h === "failing" ? "full" : h, online: navigator.onLine, sync: { state, ...(v.account ? { email: v.account.email } : {}), ...(v.at ? { at: v.at } : {}), ...(v.error ? { error: v.error } : {}) }, offer: offer(), shared: v.links, ...pretend };
+    return { storage: h === "failing" ? "full" : h, online: navigator.onLine, sync: { state, ...(v.account ? { email: v.account.email } : {}), ...(v.at ? { at: v.at } : {}), ...(v.error ? { error: v.error } : {}) }, offer: offer(), shared: v.links, canShare: v.available, ...pretend };
   };
   // The same object while nothing changed, so React can read it.
   let status = compute(), shown = JSON.stringify(status);
@@ -220,7 +222,7 @@ export async function createPlatform(): Promise<Platform & { inside: Inside; sto
   if (new URLSearchParams(location.search).has("test")) Object.assign(window, { DynadoroTest: { core, flush: () => keeper.flush(), status(p: Partial<PlatformStatus>) { pretend = p; refresh(); } } satisfies TestHook });
   core.subscribe(refresh); on("online", refresh); on("offline", refresh);
 
-  const syncRows = soon(async () => (await import("./ui/sync-settings")).syncSettings(inside)), deviceRows = soon(async () => (await import("./ui/device-settings")).deviceSettings(inside));
+  const syncRows = soon(async () => { const [ui] = await Promise.all([import("./ui/sync-settings"), sync.ready()]); return ui.syncSettings(inside); }), deviceRows = soon(async () => (await import("./ui/device-settings")).deviceSettings(inside));
   setTimeout(() => { syncRows.fetch(); deviceRows.fetch(); }, 1500); // ready by the time someone opens Settings
 
   await device.start();
@@ -272,7 +274,7 @@ export async function createPlatform(): Promise<Platform & { inside: Inside; sto
       stopView: (docId, line, link) => sync.act(async (c) => { const r = link ?? c.viewOf(docId, line); if (r) await c.stopView(r); }).then(() => say("That view-only link has ended."), () => say("Couldn’t reach the server, so the link still works.")),
       stop: (docId, line = null, link) => sync.act(async (c) => { const r = link ?? (line == null ? null : c.lineOf(docId, line)); if (r) await c.stopLine(r); else if (line == null) await c.stop(docId); }).then(() => say("No longer shared."), () => say("Couldn’t reach the server, so it’s still shared.")),
     },
-    look: (code, version) => Sync.look((u, i) => fetch(u, { ...i, signal: AbortSignal.timeout(25_000) }), code, version),
+    look: async (code, version) => (await import("@dynadoro/sync")).Sync.look((u, i) => fetch(u, { ...i, signal: AbortSignal.timeout(25_000) }), code, version),
     openLink, SyncSettings: syncRows.Rows, DeviceSettings: deviceRows.Rows, inside,
     stop() { off.abort(); unwatch(); clock?.stop(); push.stop(); sync.stop(); updates.stop(); device.stop(); sound?.stop(); keeper.close(); tabs.close(); },
   };

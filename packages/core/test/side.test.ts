@@ -74,7 +74,7 @@ test("which plans are at the top, what rests, keeping and putting away: the same
   const DAY = 864e5, seen = { top: 0, rest: 0 };
   for (let seed = 1; seed <= 40; seed++) {
     const r = rng(seed), names = ["Today", "Someday", "Trip", "Errands", "Party"];
-    const docs = [{ id: "a", kind: "project", name: "Alpha", text: "x - 2", progress: {}, dir: "", updated: NOW }, ...names.filter(() => r.chance(0.8)).map((name) => ({ id: name, kind: "plan", name, text: r.pick(["", "x - 20", "\u2713 x - 20", "a note"]), progress: {}, dir: "", updated: NOW - r.pick([0, 6, 7, 30]) * DAY }))];
+    const docs = [{ id: "a", kind: "project", name: "Alpha", text: "x - 2", progress: {}, dir: "", updated: NOW }, ...names.filter(() => r.chance(0.8)).map((name) => ({ id: name, kind: "plan", name, text: r.pick(["", "x - 20", "\u2713 x - 20", "a note", "\u2713 a note", "Trip\n  \u2713 x - 20", "\u2713 x - 20\nbreak - 5", "\u2713 Trip\n  x - 20"]), progress: {}, dir: "", updated: NOW - r.pick([0, 6, 7, 30]) * DAY }))];
     const planFor = names.filter(() => r.chance(0.7)).map((name) => (r.chance(0.5) && docs.some((d) => d.id === name) ? { name, id: name } : { name })), s = { v: 4, current: "a", docs, folders: null, settings: { planFor, planForDates: true } };
     const o = loadOracle(copy(s), NOW), c = coreOf(assemble(copy(s), { now: () => NOW })), T = o.T;
     const same = (what: string) => {
@@ -83,9 +83,10 @@ test("which plans are at the top, what rests, keeping and putting away: the same
     };
     same("to begin with");
     for (let k = 0; k < 6; k++) {
-      const plans = c.state.docs.filter((d) => d.kind === "plan"); if (!plans.length) break; const id = r.pick(plans).id, what = r.int(4);
-      if (what < 2) { T.keepPlan(T.node(id).doc, !what); c.dispatch({ do: "keepPlan", docId: id, on: !what }); } else if (what === 2) { T.removeNodes([T.node(id)]); c.dispatch({ do: "removeRows", rows: [id] }); } else { T.sideUndo(); c.dispatch({ do: "sideUndo" }); }
-      same(`${["keep", "put away", "delete", "undo"][what]} ${id}`);
+      const plans = c.state.docs.filter((d) => d.kind === "plan"); if (!plans.length) break; const id = r.pick(plans).id, what = r.int(5);
+      if (what < 2) { T.keepPlan(T.node(id).doc, !what); c.dispatch({ do: "keepPlan", docId: id, on: !what }); } else if (what === 2) { T.removeNodes([T.node(id)]); c.dispatch({ do: "removeRows", rows: [id] }); } else if (what === 3) { T.sideUndo(); c.dispatch({ do: "sideUndo" }); }
+      else { const name = r.pick(["Someday", "Picnic"]); if (c.state.docs.some((d) => d.name === name)) continue; T.newPlan(name); const made = T.curDoc(); const mine = c.dispatch({ do: "newDoc", kind: "plan", name, text: "" }).docId!; c.replace((s) => { const d = s.docs.find((d) => d.id === mine)!; d.id = made.id; d.updated = made.updated; d.created = made.created; s.current = made.id; }); c.dispatch({ do: "listPlan", docId: made.id }); }
+      same(`${["keep", "put away", "delete", "undo", "new"][what]} ${id}`);
     }
     o.close();
   }

@@ -1,12 +1,12 @@
 // The shell's one controller: what buttons, keys, gestures and notifications call. It holds no pages and no timer
 // (that's the core); it knows where you are, what's open around the page, and what to say.
-import { createBrowserHistory, type AnyRouter } from "@tanstack/react-router";
+import { createBrowserHistory } from "@tanstack/history";
 import type { Command, CommandResult, Kind, LineKey } from "@dynadoro/core";
 import { createContext, use, useSyncExternalStore, type ComponentType } from "react";
 import { closeOnBack } from "./closing";
 import { createDates } from "./dates";
 import { createSide, type SideMenuAt } from "./side";
-import { placeName, placeOf, pageName, type Place } from "./places";
+import { placeName, placeOf, pageName, searchFor, searchOf, type Place } from "./places";
 import type { CaretMark, LedgerHandle, LedgerProps, Platform, SettingsSection } from "./ports";
 import { createStore } from "./store";
 
@@ -42,10 +42,10 @@ export type Shell = ReturnType<typeof createShell>;
 export function createShell(platform: Platform, Ledger: ComponentType<LedgerProps>) {
   const core = platform.core;
   // An address typed or pasted in carries no place number: it comes after where you were, like any link. Listening
-  // before the router does means it only ever sees numbered places.
+  // before the history does means it only ever sees numbered places.
   let now = { key: "", index: 0 };
   addEventListener("popstate", () => { if (now.key && window.history.state == null) { const key = Math.random().toString(36).slice(2, 10); window.history.replaceState({ key, __TSR_key: key, __TSR_index: now.index + 1 }, ""); } });
-  // Places are in the hash, and only there. The router's own hash history adds the address's query to the place's, so
+  // Places are in the hash, and only there. The library's own hash history adds the address's query to the place's, so
   // arriving by `/app/?ref=x` would break every zoom and search.
   const history = createBrowserHistory({
     parseLocation: () => {
@@ -57,7 +57,7 @@ export function createShell(platform: Platform, Ledger: ComponentType<LedgerProp
   window.history.scrollRestoration = "manual"; // settle() does it, once the page is drawn
   const ui = createStore<Around>({ sheet: null, palette: false, keys: false, menu: null, early: "", find: null, planFor: null, side: null, folders: null, newPlan: false, notes: [], win: null, runSeen: true, askSeen: false, mini: null, places: 0 });
   const ledger: { current: LedgerHandle | null } = { current: null };
-  let router: AnyRouter, seq = 0;
+  let seq = 0;
   closeOnBack(ui, history);
   // Whether the page's last zoom was made here or arrived from another device.
   let zoomed: { id: string; key: LineKey | null; sync: boolean } = { id: "", key: null, sync: false };
@@ -65,7 +65,7 @@ export function createShell(platform: Platform, Ledger: ComponentType<LedgerProp
   const zoomCame = (docId: string) => zoomed.id === docId && zoomed.sync;
 
   // ─── Places ───
-  const place = (): Place => { const l = router.latestLocation; return placeOf(l.pathname, l.search as Record<string, unknown>); };
+  const place = (): Place => { const l = history.location; return placeOf(l.pathname, searchOf(l.search)); };
   const names = new Map<number, Place>(), left = new Map<string, Left>();
   const stateOf = (s: unknown) => s as { key?: string; __TSR_index?: number };
   let keepScroll = false, landing: { docId: string; line: number; col?: number; glow?: boolean; caret?: boolean; ask?: boolean } | null = null;
@@ -75,12 +75,13 @@ export function createShell(platform: Platform, Ledger: ComponentType<LedgerProp
   const onPage = (id: string) => { const p = place(); return p.k === "page" && p.id === id; };
   function leave() { letGo(); if (now.key) left.set(now.key, { y: scrollY, mark: ledger.current?.mark(), focused: ledger.current?.hasFocus() }); }
   function arrive() {
-    const s = stateOf(router.latestLocation.state), index = s.__TSR_index ?? 0;
+    const s = stateOf(history.location.state), index = s.__TSR_index ?? 0;
     if (s.key !== now.key && index > now.index) for (const i of names.keys()) if (i > index) names.delete(i);
     now = { key: s.key ?? "", index }; names.set(index, place());
     ui.set({ places: ui.get().places + 1, notes: ui.get().notes.filter((n) => !n.page || onPage(n.page)) });
     if (due && onPage(due.page)) { const d = due; due = null; if (Date.now() < d.until) d.say(); }
   }
+  history.subscribe(leave); // before the router hears of it, so what's on screen is still the old place
   /** The editor guesses how tall the lines it hasn't drawn are, and moves the page when it finds out. Hold on until it's
    *  still (a few frames), unless you scroll or go somewhere first. */
   let holding = 0;
@@ -95,17 +96,18 @@ export function createShell(platform: Platform, Ledger: ComponentType<LedgerProp
   /** Called once a place is on screen: put the scroll and caret back, or land where a link asked. */
   function settle() {
     if (keepScroll) { keepScroll = false; return; }
-    // The place on screen now, which the router knows before `arrive` hears of it.
-    const was = left.get(stateOf(router.latestLocation.state).key ?? ""), p = place(), to = landing; landing = null;
+    // The place on screen now, which the history knows before `arrive` is called.
+    const was = left.get(stateOf(history.location.state).key ?? ""), p = place(), to = landing; landing = null;
     if (to && p.k === "page" && p.id === to.docId) return requestAnimationFrame(() => to.ask && ledger.current?.focusAsk?.() ? undefined : (to.caret === false ? ledger.current?.reveal(to.line, { glow: to.glow }) : ledger.current?.focusLine(to.line, { col: to.col, glow: to.glow })));
     scrollBack(was?.y ?? 0);
     // Somewhere that isn't a page: a screen reader starts at its heading.
     if (p.k !== "page" && (document.activeElement === document.body || !document.activeElement)) { const h = document.querySelector<HTMLElement>("main h1"); if (h) { h.tabIndex = -1; h.style.outline = "none"; h.focus({ preventScroll: true }); } }
     if (was?.focused && was.mark != null) requestAnimationFrame(() => { ledger.current?.restore(was.mark); scrollBack(was.y); });
   }
-  const go = (to: string, o: { params?: object; search?: object; replace?: boolean; keep?: boolean } = {}) => {
-    if (o.keep) keepScroll = true; else ui.set({ menu: null });
-    return router.navigate({ to, params: o.params, search: o.search ?? {}, replace: o.replace } as never);
+  const go = (path: string, o: { search?: Record<string, string | undefined>; replace?: boolean; keep?: boolean } = {}) => {
+    const href = path + searchFor(o.search ?? {}), here = href === history.location.href;
+    if (o.keep) keepScroll = !here; else ui.set({ menu: null });
+    if (!here) history[o.replace ? "replace" : "push"](href);
   };
   function openPage(docId: string, o: { at?: LineKey | null; tag?: string; line?: number; col?: number; glow?: boolean; caret?: boolean; ask?: boolean; replace?: boolean; keep?: boolean } = {}) {
     const d = core.doc(docId); if (!d) return;
@@ -122,7 +124,7 @@ export function createShell(platform: Platform, Ledger: ComponentType<LedgerProp
     }
     const p = place(), same = p.k === "page" && p.id === docId && (p.at ?? null) === (at ?? null) && p.tag === o.tag;
     if (same) { settle(); return; }
-    go("/p/$id", { params: { id: docId }, search: { ...(at ? { at } : {}), ...(o.tag ? { tag: o.tag } : {}) }, replace: o.replace, keep: o.keep });
+    go(`/p/${encodeURIComponent(docId)}`, { search: { at: at ?? undefined, tag: o.tag }, replace: o.replace, keep: o.keep });
   }
   /** Settings, a tag, a search: closing one is a step back, so Forward opens it again. */
   function closePlace() {
@@ -164,7 +166,7 @@ export function createShell(platform: Platform, Ledger: ComponentType<LedgerProp
   /** It goes where the page you're on is, unless told. */
   function newPage(kind: Kind, name?: string, text?: string, replace?: boolean, { list, ...at }: { dir?: string; make?: string[]; /** a plan for the top of the sidebar, Ahead and "Plan for" */ list?: boolean } = { dir: page()?.dir }) {
     const r = core.dispatch({ do: "newDoc", kind, name, text, ...at });
-    if (r.docId) { if (list) core.dispatch({ do: "keepPlan", docId: r.docId, on: true }); openPage(r.docId, { replace }); if (!name) requestAnimationFrame(() => document.querySelector<HTMLInputElement>("[data-page-name]")?.focus()); }
+    if (r.docId) { if (list) core.dispatch({ do: "listPlan", docId: r.docId }); openPage(r.docId, { replace }); if (!name) requestAnimationFrame(() => document.querySelector<HTMLInputElement>("[data-page-name]")?.focus()); }
   }
   /** The page on screen isn't there any more. Said only when it went without you: deleted on another device, or in another tab. */
   const deleted = new Set<string>();
@@ -193,7 +195,7 @@ export function createShell(platform: Platform, Ledger: ComponentType<LedgerProp
     const f = ui.get().find; if (f) return void openSearch(f.q);
     ui.set({ find: { q: ledger.current?.selectedText() || (p.tag ? `#${p.tag} ` : ""), i: 0 } });
   }
-  function openSearch(q = "") { ui.set({ find: null, sheet: null, palette: false }); go("/search", { search: q ? { q } : {} }); }
+  function openSearch(q = "") { ui.set({ find: null, sheet: null, palette: false }); go("/search", { search: { q } }); }
   function closeFind(land: boolean) {
     const f = ui.get().find, d = page(); if (!f) return;
     const hit = land && d && f.q.trim() ? core.find(f.q, d.id)[f.i] : undefined;
@@ -218,14 +220,14 @@ export function createShell(platform: Platform, Ledger: ComponentType<LedgerProp
     busy: () => { const u = ui.get(); return u.palette || u.keys || !!u.sheet || !!u.planFor || !!u.side || !!u.folders || u.newPlan || !!u.menu; }, focusPage: () => ledger.current?.focus("end"), again: () => ledger.current?.again?.(),
   });
   const openAhead = () => { ui.set({ sheet: null, palette: false, find: null }); go("/ahead"); };
-  const openSettings = (section?: SettingsSection) => { ui.set({ sheet: null, palette: false }); go("/settings/{-$section}", { params: { section } }); };
+  const openSettings = (section?: SettingsSection) => { ui.set({ sheet: null, palette: false }); go(section ? `/settings/${section}` : "/settings"); };
 
   return {
     platform, core, Ledger, ledger, ui, history, side, dates,
-    use(r: AnyRouter) { router = r; now.key = ""; r.subscribe("onBeforeNavigate", leave); r.subscribe("onResolved", arrive); },
-    place, settle, openPage, closePlace, can, back: () => step(-1), forward: () => step(1),
-    openTag: (tag: string) => { ui.set({ sheet: null, palette: false, find: null }); go("/tag/$", { params: { _splat: tag } }); },
-    openView: (code: string, replace?: boolean) => { ui.set({ sheet: null, palette: false, find: null }); go("/view/$code", { params: { code }, replace }); },
+    /** What the address says is on screen (router.tsx). */
+    arrive, place, settle, openPage, closePlace, can, back: () => step(-1), forward: () => step(1),
+    openTag: (tag: string) => { ui.set({ sheet: null, palette: false, find: null }); go(`/tag/${encodeURIComponent(tag)}`); },
+    openView: (code: string, replace?: boolean) => { ui.set({ sheet: null, palette: false, find: null }); go(`/view/${encodeURIComponent(code)}`, { replace }); },
     openSearch, openSettings, openAhead, go,
     say, hush, run, told, page, start, goToRun, goToAsk, newPage, deletePage, importFiles, lost, zoomCame, end, openFind, closeFind,
     set: (settings: Parameters<typeof core.dispatch>[0] extends infer C ? (C extends { do: "set"; settings: infer S } ? S : never) : never) => core.dispatch({ do: "set", settings }),

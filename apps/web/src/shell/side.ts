@@ -5,7 +5,7 @@ import { createStore } from "./store";
 
 export interface Row { n: SideNode; d: number }
 /** The menu beside a row, or the one behind a "+": where it hangs, and what it's about. */
-export interface SideMenuAt { at: DOMRect; rows: string[]; newIn?: string; moving?: boolean; /** a line of the page, from its bullet */ line?: { docId: string; line: number } }
+export interface SideMenuAt { at: DOMRect; rows: string[]; newIn?: string; moving?: boolean; /** a line of the page, from its bullet */ line?: { docId: string; line: number; /** the page's words when it opened */ text?: string } }
 interface SideState {
   sel: string[]; at: string | null; anchor: string | null;
   /** The folder being shown alone. */

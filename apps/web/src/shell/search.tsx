@@ -71,7 +71,7 @@ export function SearchField({ q, onChange, onKeyDown, onClose, placeholder = "Se
 }
 export function SearchView({ q }: { q: string }) {
   const s = useShell(), phone = useSize() === "phone", keys = useListKeys(q), core = useCore(), { groups, total } = results(core, q);
-  const field = <SearchField focus q={q} onChange={(v) => s.go("/search", { search: v ? { q: v } : {}, replace: true, keep: true })} onKeyDown={keys.onKeyDown} onClose={s.closePlace} className="shadow-bar" />;
+  const field = <SearchField focus q={q} onChange={(v) => s.go("/search", { search: { q: v }, replace: true, keep: true })} onKeyDown={keys.onKeyDown} onClose={s.closePlace} className="shadow-bar" />;
   return (
     <div className="mx-auto w-full max-w-[760px] px-[clamp(16px,4vw,48px)] pt-3 pb-[calc(var(--bar-bottom)+80px)] phone:px-4.5">
       <h1 className="sr-only">Search</h1>

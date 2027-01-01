@@ -1,19 +1,10 @@
 // Sync for the web app. The engine and the merge rules are the shipped ones, loaded from web/sync/ as they are, so the
 // Mac app and the web can never disagree about how two edits combine. Don't copy that code here; wrap it.
 // @ts-ignore: plain script, typed below
-import * as mergeFile from "../../../web/sync/merge.js";
-// @ts-ignore: plain script, typed below
 import * as clientFile from "../../../web/sync/client.js";
+import { from } from "./merge";
 
 type Json = Record<string, unknown>;
-export interface MergeApi {
-  stable(v: unknown): string; same(a: unknown, b: unknown): boolean;
-  followLine(from: string, to: string, line: number): number;
-  mergeText(base: string, mine: string, theirs: string): string;
-  mergeMap(base: Json | undefined, mine: Json | undefined, theirs: Json | undefined): Json;
-  mergeVault(base: Json | null, mine: Json, theirs: Json | null): Json;
-  tidyFolders(f: unknown): { list: string[]; at: Record<string, string> };
-}
 export interface SyncHost {
   pages(): Record<string, Json>; order(): string[]; extras(): { settings: Json; wins: Json; pomoStreak: number; run: unknown };
   apply(vault: Json, mine: Json): void; page(id: string): Json | null; applyPage(id: string, page: Json): void; addPage(page: Json): string;
@@ -50,12 +41,6 @@ export interface SyncApi {
   readLink(code: string, kind?: "L" | "V"): { s: string; r: string; k: string } | null; open(key: string, data: string): Promise<unknown>; seal(key: string, value: unknown): Promise<string>;
   toRecovery(key: string): string; fromRecovery(text: string): string | null;
 }
-// The files export through `module.exports` where there is one (bundlers, tests) and a global where there isn't.
-const from = <T>(file: unknown, name: string): T => {
-  const api = (file as { default?: T }).default ?? (globalThis as unknown as Record<string, T | undefined>)[name];
-  if (!api) throw new Error(`${name} didn't load`);
-  return api;
-};
-export const Merge: MergeApi = from<MergeApi>(mergeFile, "DynaMerge");
 export const Sync: SyncApi = from<SyncApi>(clientFile, "DynaSync");
 export { createWire } from "./wire";
+export { Merge, type MergeApi } from "./merge";

@@ -202,7 +202,9 @@ export function makePages(c: Base & Parse & Rollup & Outline & Clock & Links) {
   }
   // A plan that's finished with: nothing open, untouched for a week. Someday never is. The same as planRests in web/app.js.
   const isSomeday = (d: Doc) => norm(docName(d)) === 'someday';
-  const rests = (d: Doc) => !isSomeday(d) && c.now() - (d.updated || d.created || c.now()) >= 7 * 864e5 && !parseLines(d.text, 'plan').some((l) => l.type === 'task' && !l.done) && !(isActive(c.run) && c.run.docId === d.id);
+  // Open: any unchecked line with nothing under it, timed or not (a packing list), that isn't a break or under a checked one.
+  const planOpen = (d: Doc) => { const L = parseLines(d.text, 'plan'), shut = (l: PLine): boolean => !!l.done || (l.parent >= 0 && shut(L[l.parent]!)); return L.some((l) => /^(task|group|note)$/.test(l.type) && !l.kids && !l.isBreak && !shut(l)); };
+  const rests = (d: Doc) => !isSomeday(d) && c.now() - (d.updated || d.created || c.now()) >= 7 * 864e5 && !planOpen(d) && !(isActive(c.run) && c.run.docId === d.id);
   /** What "Plan for" offers for a line: the lists, and (list -1) taking a step off the one it's on. */
   function lists(docId: string, line: number): { list: number; name: string; on: boolean }[] {
     const doc = docById(docId), L = doc && parseLines(doc.text, doc.kind), l = L && L[itemOf(L, line)];

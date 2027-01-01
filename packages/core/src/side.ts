@@ -1,6 +1,6 @@
 // The sidebar: folders first, then pages, at every level. `S.folders` and `S.docs` hold the order. The same rules as
 // "The sidebar: folders and pages" in web/app.js; test/side.test.ts holds the two together.
-import type { AppState, Doc, SideFacts, SideNode } from "./types";
+import type { AppState, Doc, PlanList, SideFacts, SideNode } from "./types";
 import type { Base } from "./ctx";
 import type { Clock } from "./clock";
 import type { Pages } from "./pages";
@@ -9,6 +9,7 @@ import type { Plan } from "./plan";
 import type { Rollup } from "./rollup";
 import { tidyFolders } from "./folders";
 import { stemFor } from "./markdown";
+import { norm } from "./links";
 import { blankDoc } from "./state";
 
 const F = "f/"; // a folder's row id is this and its path; a page's is the page's id
@@ -54,6 +55,18 @@ export function makeSide(c: Base & Parse & Rollup & Plan & Pages & Clock & { doc
   function plans(): { top: Doc[]; rest: Doc[] } {
     const top = new Set<Doc>(); c.planLists().forEach((x, i) => { const d = c.listDoc(x); if (d && (!i || !rests(d))) top.add(d); });
     return { top: [...top], rest: c.S.docs.filter((d) => d.kind === "plan" && !top.has(d)) };
+  }
+  /** Back on the lists at its old place, after a delete is undone. Whatever else has changed there since stays. */
+  function relist(d: Doc, was: PlanList[]) {
+    const i = was.findIndex((x) => (x.id ? x.id === d.id : norm(x.name) === norm(c.docName(d)))), l = c.planLists();
+    if (i >= 0 && !l.some((y) => c.listDoc(y) === d)) c.S.settings.planFor = [...l.slice(0, i), was[i]!, ...l.slice(i)].map((y) => ({ ...y }));
+  }
+  /** On the lists, as it is: Today or Someday before it had a page is filled in, anything else goes in at `at`, or the end. */
+  function listPlan(id: string, at = Infinity): boolean {
+    const d = docById(id); if (d?.kind !== "plan") return false;
+    const l = c.planLists().map((x) => ({ ...x })), i = l.findIndex((x) => c.listDoc(x) === d), it = { name: c.docName(d), id };
+    if (i < 0) l.splice(Math.min(at, l.length), 0, it); else l[i] = it;
+    c.S.settings.planFor = l; return true;
   }
   function keepPlan(id: string, on: boolean): boolean {
     const d = docById(id); if (d?.kind !== "plan") return false;
@@ -113,7 +126,7 @@ export function makeSide(c: Base & Parse & Rollup & Plan & Pages & Clock & { doc
     c.S.docs = c.S.docs.map((d, i) => [d, i] as const).sort((x, y) => place(x[0]) - place(y[0]) || x[1] - y[1]).map((x) => x[0]);
     const was = new Set(a.folders);
     if (c.S.folders || b.folders.length) c.S.folders = [...new Set([...b.folders, ...folders().filter((x) => !was.has(x))])];
-    if (back.some((d) => d.kind === "plan")) c.S.settings.planFor = b.lists;
+    b.lists.forEach((x) => { const d = back.find((p) => p.kind === "plan" && (x.id ? x.id === p.id : norm(x.name) === norm(c.docName(p)))); if (d) relist(d, b.lists); });
     if (back.some((d) => d.id === b.current)) c.S.current = b.current;
     if (!c.S.run && b.run && back.some((d) => d.id === b.run!.docId)) c.S.run = b.run;
     settleDocs(); return true;
@@ -185,6 +198,6 @@ export function makeSide(c: Base & Parse & Rollup & Plan & Pages & Clock & { doc
       return { mins: 0, left, projects: n.path ? ds.length : 0, done: !!t.size && !left, frac: t.size ? t.done / t.size : 0, live: isLive, aside };
     };
   }
-  return { node, childrenOf, isShut, setShut, revealDir, pins, setPins, plans, keepPlan, unlist, asides, isAside, setAside, addFolder, makeDirs, place, renameFolder, removeItems: remove, sideUndo: undo, facts, folderAt };
+  return { node, childrenOf, isShut, setShut, revealDir, pins, setPins, plans, keepPlan, unlist, relist, listPlan, asides, isAside, setAside, addFolder, makeDirs, place, renameFolder, removeItems: remove, sideUndo: undo, facts, folderAt };
 }
 export type Side = ReturnType<typeof makeSide>;

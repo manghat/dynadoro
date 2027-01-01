@@ -5,8 +5,11 @@ import { isMac, keyFor, pretty } from "./keys";
 import type { LineOp } from "./ports";
 import { useCore, useShell } from "./shell";
 
-export function LineItems({ docId, line, at }: { docId: string; line: number; at: DOMRect }) {
-  const s = useShell(), core = useCore(), doc = core.doc(docId), l = doc && core.lines(doc)[line]; if (!doc || !l || l.type === "blank" || l.type === "code") return null;
+export function LineItems({ docId, line, text, at }: { docId: string; line: number; text?: string; at: DOMRect }) {
+  const s = useShell(), core = useCore(), doc = core.doc(docId), l = doc && core.lines(doc)[line];
+  // An edit from another device moved the lines while this was open: it mustn't act on whichever is there now.
+  if (doc && text != null && doc.text !== text) return <MenuItem name="The page changed. Right-click the line again." onPick={() => {}} />;
+  if (!doc || !l || l.type === "blank" || l.type === "code") return null;
   const op = (what: LineOp) => () => s.ledger.current?.lineOp?.(line, what), step = l.type === "task", later = (f: () => void) => () => { setTimeout(f, 60); };
   const copy = async () => { const text = core.branchPage(doc, line)?.text; if (text == null) return; try { await navigator.clipboard.writeText(text); s.say(l.kids ? "Copied, with what’s under it" : "Copied"); } catch { s.say("That couldn’t be copied"); } };
   // The page's own undo, so what was logged on the line comes back with it. The note goes with the page.

@@ -13,11 +13,19 @@ export type Place =
   | { k: "view"; code: string }
   | { k: "other" };
 
+/** What comes after the `?`. Up to Jan 2027 a value that could be read as something else, like a line named 20, was
+ *  written in quotes, and bookmarks may still have them. So one that has quotes of its own gets another pair. */
+const quoted = (v: string) => { if (v[0] !== '"') return null; try { const s: unknown = JSON.parse(v); return typeof s === "string" ? s : null; } catch { return null; } };
+export const searchOf = (s: string): Record<string, string | undefined> => Object.fromEntries([...new URLSearchParams(s)].map(([k, v]) => [k, quoted(v) ?? v]));
+export function searchFor(q: Record<string, string | undefined>): string {
+  const out = new URLSearchParams(); for (const [k, v] of Object.entries(q)) if (v) out.set(k, quoted(v) === null ? v : JSON.stringify(v));
+  return out.size ? `?${out}` : "";
+}
 const text = (v: unknown) => (v == null || v === "" ? undefined : String(v));
 /** A mistyped address is still an address: what can't be decoded is taken as it is. */
 const plain = (s: string) => { try { return decodeURIComponent(s); } catch { return s; } };
 export function placeOf(pathname: string, search: Record<string, unknown>): Place {
-  const [, a, ...rest] = pathname.split("/"), b = rest.map(plain).join("/");
+  const [, a, ...rest] = pathname.replace(/\/+$/, "").split("/"), b = rest.map(plain).join("/");
   if (a === "p" && b) return { k: "page", id: b, at: text(search.at), tag: text(search.tag) };
   if (a === "tag" && b) return { k: "tag", tag: b };
   if (a === "view" && b) return { k: "view", code: b };

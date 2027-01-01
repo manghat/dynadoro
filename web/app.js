@@ -6325,7 +6325,7 @@ Marketing and planning - 3
     const planRow = (d) => row(node(d.id), 0, { pin: true }), unmade = planLists().map((x, i) => (!listDoc(x) && (!i || norm(x.name) === 'someday') ? `<button type="button" class="sr page unmade" data-list-new="${i}" style="--d:0" title="Nothing on it yet"><span class="g">${SI.plan}</span><span class="nm">${esc(x.name)}</span></button>` : '')).join('');
     const restOn = side.rest || (here && shelf.rest.some((d) => d.id === S.current));
     setHTML('#sidePlans', shelf.top.map(planRow).join('') + unmade + (shelf.rest.length ? `<button type="button" class="sr folder rest${restOn ? ' open' : ''}" data-side="rest" aria-expanded="${restOn}" style="--d:0" title="Finished, or not on your lists"><span class="g">${SI.chev}</span><span class="nm">Other plans</span><span class="num">${shelf.rest.length}</span></button>${restOn ? `<div class="rest-in">${shelf.rest.map(planRow).join('')}</div>` : ''}` : ''));
-    setHTML('#sidePins', pins.map((id) => row(node(id), 0, { pin: true })).join('') || '<div class="side-say">Drop here to keep it at the top</div>');
+    setHTML('#sidePins', pins.map((id) => row(node(id), 0, { pin: true })).join('') || '<div class="side-say">Drop here to keep it at the top</div>'); $('#sidePins').classList.toggle('none', !pins.length);
     $('#sidePlans').hidden = side.jumping && !!(side.q || recent.length); $('#sidePins').hidden = $('#sidePlans').hidden || (!pins.length && !(side.drag && side.drag.nodes.length && side.drag.nodes.every((n) => n.doc && !isPlan(n))));
     setHTML('#sideTags', side.q || recent.length ? '' : tagsHTML());
     setHTML('#sideUpd', UPD && (UPD.status === 'available' || UPD.status === 'downloading') ? `<button class="side-update" data-act="settings"><span>Dynadoro ${esc(UPD.latest)} is ready</span><b>Update</b></button>` : '');
@@ -6445,7 +6445,7 @@ Marketing and planning - 3
     }
     switch (e.key) {
       case 'ArrowDown': stop(); return to(i + 1); case 'ArrowUp': stop(); return to(i < 0 ? 0 : i - 1); case 'Home': stop(); return to(0); case 'End': stop(); return to(side.rows.length - 1);
-      case 'ArrowRight': stop(); if (n && n.path) { if (isShut(n.path)) foldRow(n); else if (childrenOf(n.path).length) to(i + 1); } return;
+      case 'ArrowRight': stop(); if (n && n.path) { if (isShut(n.path)) foldRow(n); else if (treeOf(n.path).length) to(i + 1); } return;
       case 'ArrowLeft': stop(); if (n && n.path && !isShut(n.path)) return foldRow(n); if (n && nodeDir(n) && nodeDir(n) !== side.only) to(side.rows.findIndex((x) => x.path === nodeDir(n))); return;
       case 'Enter': stop(); if (!n) return; if (n.path) return foldRow(n); openRow(n); homeEd.focusEnd(); return;
       case 'F2': stop(); return editRow(n);

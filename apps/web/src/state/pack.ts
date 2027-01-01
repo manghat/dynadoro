@@ -2,7 +2,7 @@
 // for when two copies moved apart (two tabs, a save the last tab couldn't finish, the old app still open somewhere).
 // It is the sync merge: what either side wrote is kept.
 import type { AppState, Doc } from "@dynadoro/core";
-import { Merge } from "@dynadoro/sync";
+import { Merge } from "@dynadoro/sync/merge";
 
 type Json = Record<string, unknown>;
 /** Everything but the pages. `runAt`: when a person or the clock last moved the timer, so the newer one wins. */

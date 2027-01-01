@@ -1,7 +1,7 @@
 // Android's Back closes what's open over the page before it goes anywhere, as in any app there. Chrome tells us through
 // CloseWatcher, which works even from the first place you opened. Everywhere else Back is a step in the history, and the
 // step is refused while something is open.
-import type { RouterHistory } from "@tanstack/react-router";
+import type { RouterHistory } from "@tanstack/history";
 import type { Shell } from "./shell";
 import { size } from "./size";
 

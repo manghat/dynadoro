@@ -60,7 +60,7 @@ export function makeCommands(c: Base & Parse & Rollup & Outline & Clock & Plan &
     const { doc, at, run, current, lists } = gone; gone = null;
     c.S.docs.splice(at, 0, doc); c.S.current = current;
     if (run && !c.S.run) c.run = run;
-    if (doc.kind === "plan") c.S.settings.planFor = lists;
+    if (doc.kind === "plan") c.relist(doc, lists);
     return done({ docId: doc.id });
   }
 
@@ -184,6 +184,7 @@ export function makeCommands(c: Base & Parse & Rollup & Outline & Clock & Plan &
       case "removeRows": { const note = c.removeItems(cmd.rows, cmd.next); return note ? done({ note, docId: S.current }) : NO; }
       case "sideUndo": return c.sideUndo() ? done({ docId: S.current }) : NO;
       case "pins": c.setPins(cmd.docs); return done();
+      case "listPlan": return c.listPlan(cmd.docId, cmd.at) ? done({ docId: cmd.docId }) : NO;
       case "keepPlan": return c.keepPlan(cmd.docId, cmd.on) ? done({ docId: cmd.docId }) : NO;
       case "aside": c.setAside(cmd.path, cmd.on); return done();
       case "shut": c.setShut(cmd.paths, cmd.on); return done();

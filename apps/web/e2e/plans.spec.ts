@@ -70,6 +70,10 @@ test("a new plan is asked about first, and then it's at the top, ready to write 
   await page.keyboard.type("Lisbon trip"); await expect(ask(page)).toContainText("It stays at the top"); await page.keyboard.press("Enter"); await expect(ask(page)).toHaveCount(0);
   await expect(title(page)).toHaveValue("Lisbon trip"); expect(await lists(page)).toContain("Lisbon trip"); await expect(page.locator(".lg-ed [contenteditable=true]")).toBeFocused(); await page.keyboard.type("Pack - 20"); await expect.poll(() => text(page, "Lisbon trip")).toBe("Pack - 20");
 });
+test("the installed app's New plan asks too, and makes nothing by itself", async ({ page }) => {
+  const n = () => page.evaluate(() => (window as unknown as W).DynadoroTest.core.state.docs.length), was = await n();
+  await page.evaluate(() => { location.hash = "#/new"; }); await expect(page.getByRole("dialog")).toBeVisible(); expect(await n()).toBe(was);
+});
 test("a name that is a day offers Ahead, and the plan is still one button away", async ({ page }) => {
   await newPlan(page); await page.keyboard.type("next week"); await expect(ask(page)).toContainText("Next week is in Ahead already"); await page.keyboard.press("Enter"); await expect(page.getByRole("heading", { name: "Ahead" })).toBeVisible(); expect(await doc(page, "next week")).toBeNull();
   await goTo(page, "Today"); await newPlan(page); await page.keyboard.type("fri"); await expect(ask(page).getByRole("button", { name: "Open Ahead" })).toBeVisible(); await ask(page).getByRole("button", { name: "Make a plan anyway" }).click(); await expect(title(page)).toHaveValue("fri");
@@ -102,6 +106,10 @@ test.describe("with a mouse and a keyboard", () => {
     await bullet(page, 3); await pick(page, "Delete"); await expect.poll(() => text(page, "Launch")).toBe("Research - 3\n  Pricing - 1\n  Reviews - 2"); await page.keyboard.type("x");
     const now = await text(page, "Launch"); await page.getByRole("button", { name: "Undo", exact: true }).click(); await expect(page.getByText("The page has changed since")).toBeVisible(); expect(await text(page, "Launch")).toBe(now);
     await bullet(page, 0); await pick(page, "Delete"); await expect.poll(() => text(page, "Launch")).toBe("");
+  });
+  test("an edit from elsewhere while the menu is open: it doesn't act on another line", async ({ page }) => {
+    await bullet(page, 1); await page.evaluate(() => { const { core } = (window as unknown as W).DynadoroTest, d = core.state.docs.find((d) => d.name === "Launch")!; core.dispatch({ do: "text", docId: d.id, text: `First - 1\n${d.text}` }); });
+    await expect(page.getByRole("menuitem", { name: "Delete" })).toHaveCount(0); await pick(page, /^The page changed/); expect(await text(page, "Launch")).toBe(`First - 1\n${LAUNCH}`);
   });
   test("a running line isn't deleted, nor what it's in", async ({ page }) => {
     await bullet(page, 1); await pick(page, /^Start/); await expect.poll(() => page.evaluate(() => (window as unknown as { DynadoroTest: { core: { run(): { title: string } | null } } }).DynadoroTest.core.run()?.title)).toBe("Pricing");
