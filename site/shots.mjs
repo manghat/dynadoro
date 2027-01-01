@@ -1,87 +1,71 @@
-// Takes the front page's pictures: the real app, opened on a plan, in both themes. Needs cwebp.
+// Takes the site's pictures: the real app, opened on made-up projects, in both themes. Needs blood-browser and cwebp.
 //   bun run --cwd apps/web build --outDir ../../site/app --emptyOutDir
+//   bun build site/demo.ts --minify --outfile site/demo.js
 //   tools/solo node site/shots.mjs
-import { createRequire } from "node:module";
-import { execFileSync } from "node:child_process";
-import { mkdtempSync, rmSync } from "node:fs";
+import { execFile } from "node:child_process";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { promisify } from "node:util";
 import { serve } from "./serve.mjs";
-const { chromium } = createRequire(new URL("../apps/web/package.json", import.meta.url))("@playwright/test");
 
-const out = new URL("./shots/", import.meta.url).pathname, tmp = mkdtempSync(join(tmpdir(), "dyn-shots-")), site = await serve();
+const run = promisify(execFile), out = new URL("./shots/", import.meta.url).pathname, tmp = mkdtempSync(join(tmpdir(), "dyn-shots-")), site = await serve();
 const PAGES = [
   { kind: "plan", name: "Today", text: `✓ Plan the day - 10
 ✓ Reply to Sam - 15
-Write the proposal #deep - 45
-  reuse last quarter’s outline
-  one page, no more
+Interview notes #deep - 45
+  what surprised us, in three lines
 break (walk) - 10
-Design review - 30
-Newsletter
-  [[Newsletter › First issue › Write it]] - 1p
-  Send a draft to Priya - 5
+Scope the proposal - 30
 lunch - 40
-Groceries #quick - 20
+Call the printer #quick - 20
 
 ? finish
-? focus
-` },
-  { kind: "project", name: "Newsletter", text: `First issue - 6
-  ✓ Pick a subject - 1
-  Write it - 3
-    one idea, not three
-  Edit - 1
-Sign-up page - 3
-  Words - 1
-  Build it - 2
-Talk to three readers #waiting - 3
-Pick a sending day - 15m
+? focus` },
+  { kind: "project", name: "Launch the site", meta: ["due: 2027-01-15"], text: `Words
+  Interview notes - 1 !2027-01-04
+  Home page copy - 3 !2027-01-05
+  Pricing page - 2 !2027-01-06
+Design
+  Hero illustration - 3 !2027-01-07
+  Phone layout - 2 !2027-01-08
+Build it - 6
+Try it on three people - 2
 
-? left
-`, progress: { "first issue › pick a subject": 1, "first issue › write it": 1, "talk to three readers #waiting": 2 } },
-  { kind: "plan", name: "Tomorrow", text: "Edit the newsletter #deep - 45\nCall the bank #quick - 10\n" },
-  { kind: "project", name: "Garden", text: "Clear the beds - 4\nPlant garlic - 2\n", progress: { "clear the beds": 3 } },
+? fits` },
+  { kind: "project", name: "Proposal", meta: ["due: 2027-01-06"], text: "Scope - 2 !2027-01-04\nNumbers - 2 !2027-01-05\nWrite it up - 6" },
+  { kind: "project", name: "Kickoff deck", meta: ["due: 2027-01-13"], text: "Outline - 1 !2027-01-04\nFirst draft - 3\nRehearse - 1" },
+  { kind: "project", name: "Record the lessons", meta: ["due: 2027-01-29"], text: "Script - 6\nRecord - 8\nEdit - 6" },
 ];
-const browser = await chromium.launch();
-async function open(theme, size) {
-  const ctx = await browser.newContext({ ...size, deviceScaleFactor: 2, locale: "en-US", serviceWorkers: "block" }), page = await ctx.newPage();
-  page.on("pageerror", (e) => { console.error(e); process.exitCode = 1; });
-  await page.clock.install({ time: new Date(2026, 9, 6, 9, 40) });
-  await page.goto(`${site.url}/app/?test`); await page.waitForFunction(() => window.DynadoroTest); await page.clock.runFor(1500);
-  await page.evaluate(([pages, theme]) => {
-    const { core } = window.DynadoroTest;
-    core.replace((s) => {
-      s.docs = pages.map((p, i) => ({ ...s.docs[0], id: `d${i}`, progress: {}, took: {}, folded: {}, zoom: null, ...p })); s.current = "d0";
-      Object.assign(s.settings, { theme, guide: false });
-    });
-    core.dispatch({ do: "select", docId: "d0" }); core.dispatch({ do: "start", docId: "d0", line: 2 });
-  }, [PAGES, theme]);
-  await page.clock.runFor(17 * 60_000 + 26_000); await page.waitForTimeout(500);
-  const line = await page.evaluate(() => window.DynadoroTest.core.run());
-  if (line?.title !== "Write the proposal" || line.phase !== "running") throw new Error(`The proposal should be running, not ${JSON.stringify(line)}`);
-  return page;
-}
-async function snap(page, name, widths) {
-  const png = join(tmp, `${name}.png`); await page.clock.runFor(300); await page.screenshot({ path: png });
-  for (const [file, w] of widths) execFileSync("cwebp", ["-quiet", "-q", "84", "-m", "6", "-sharp_yuv", "-resize", String(w), "0", png, "-o", `${out}${file}.webp`]);
-}
-for (const theme of ["dark", "light"]) {
-  const desk = await open(theme, { viewport: { width: 1280, height: 800 } });
-  await snap(desk, `desk-${theme}`, [[`desk-${theme}`, 1280], [`desk-${theme}@2x`, 2560]]);
-  if (theme === "dark") { await desk.setViewportSize({ width: 1200, height: 630 }); await desk.clock.runFor(300); await desk.screenshot({ path: `${out}card.png`, scale: "css" }); }
-  await desk.context().close();
+// A page beside the app that opens it in a frame, puts the pages in, and says when it's ready.
+const stage = new URL("./app/_shots.html", import.meta.url).pathname;
+writeFileSync(stage, `<!doctype html><meta name="viewport" content="width=device-width"><style>html,body,iframe{margin:0;width:100%;height:100%;border:0;display:block}</style><iframe src="/app/?test"></iframe><script>
+const q = new URLSearchParams(location.search), f = document.querySelector("iframe"), wait = (ms) => new Promise((r) => setTimeout(r, ms));
+(async () => {
+  while (!f.contentWindow.DynadoroTest) await wait(50);
+  const { core } = f.contentWindow.DynadoroTest;
+  core.replace((s) => {
+    s.docs = ${JSON.stringify(PAGES)}.map((p, i) => ({ ...s.docs[0], id: "d" + i, progress: {}, took: {}, folded: {}, zoom: null, meta: [], ...p })); s.current = "d0";
+    Object.assign(s.settings, { theme: q.get("theme"), guide: false, tagStarters: false, aheadView: "runway", sideHidden: q.has("rail") });
+  });
+  core.dispatch({ do: "select", docId: "d0" });
+  if (q.has("run")) { core.dispatch({ do: "start", docId: "d0", line: 2 }); core.state.run.segStart -= 17 * 60e3 + 26e3; core.tick(); if (core.run()?.title !== "Interview notes") throw new Error("not running"); }
+  f.contentWindow.location.hash = q.get("go"); await wait(900); document.title = "ready";
+})().catch((e) => { document.title = "failed: " + e.message; });
+</script>`);
 
-  const phone = await open(theme, { viewport: { width: 390, height: 780 }, hasTouch: true, isMobile: true });
-  await snap(phone, `run-${theme}`, [[`run-${theme}`, 780]]);
-  await phone.locator("nav[aria-label='Timer and pages'] button[aria-haspopup]").filter({ hasText: /\d\d:\d\d/ }).click(); await phone.clock.runFor(1000); await phone.waitForTimeout(500);
-  await snap(phone, `sheet-${theme}`, [[`sheet-${theme}`, 780]]);
-  await phone.context().close();
-
-  const write = await open(theme, { viewport: { width: 390, height: 780 }, hasTouch: true, isMobile: true });
-  await write.evaluate(() => { location.hash = "#/p/d1"; }); await write.clock.runFor(1000); await write.waitForTimeout(300);
-  await write.locator(".ans[data-line='2'] .s-tap").click(); await write.clock.runFor(1000); await write.waitForTimeout(300);
-  await snap(write, `write-${theme}`, [[`write-${theme}`, 780]]);
-  await write.context().close();
+const MONDAY = String(new Date(2027, 0, 4, 9, 40).getTime());
+async function take(name, path, size, widths) {
+  const png = widths ? join(tmp, `${name}.png`) : `${out}${name}.png`;
+  await run("blood-browser", ["screenshot", "--clock-ms", MONDAY, "--scale", widths ? "2" : "1", "--viewport", size, "--wait-function", path.startsWith("/app/") ? "/^(ready|failed)/.test(document.title)" : "!!document.querySelector('.sq')", ...(path === "/" ? ["--dark"] : []), "-o", png, site.url + path]);
+  for (const [file, w] of widths ?? []) await run("cwebp", ["-quiet", "-q", "84", "-m", "6", "-sharp_yuv", "-resize", String(w), "0", png, "-o", `${out}${file}.webp`]);
 }
-await browser.close(); site.stop(); rmSync(tmp, { recursive: true });
+try {
+  for (const theme of ["dark", "light"]) {
+    const at = (q) => `/app/_shots.html?theme=${theme}&${q}`;
+    await take(`runway-${theme}`, at("rail&go=%23/ahead"), "1280x600", [[`runway-${theme}`, 2560]]);
+    await take(`desk-${theme}`, at("run&go=%23/p/d0"), "1280x800", [[`desk-${theme}`, 2560]]);
+    await take(`run-${theme}`, at("run&go=%23/p/d0"), "390x780", [[`run-${theme}`, 780]]);
+  }
+  await take("card", "/", "1200x630");
+} finally { site.stop(); rmSync(tmp, { recursive: true }); rmSync(stage, { force: true }); }

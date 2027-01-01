@@ -168,8 +168,15 @@ The owner found the earlier "budget, never an override" rule produced numbers th
 - Unchecking a line that's only done because its parent is checked moves the check down (parent unchecked, everything else under it keeps its own ✓).
 - ⌥⇧↑/↓ now leaves a branch at its first/last child: into the neighbouring branch if that one has children, otherwise out next to the parent. It never turns a plain step into a branch and never leaves a zoomed branch.
 
-## Launch page (built, Nov 2026)
-`site/` introduces Dynadoro at dynadoro.app: the core idea, a plan and a project you can edit on the page, the phone, sync and what it can't promise, sound, keys, and how to get the Mac app. Since Dec 2026 it leads with the web app, because anyone can open that. No external requests or trackers.
+## Position and front page (decided Jan 2027)
+The owner: "the dynalist and pomodoro having a baby, but the superpowers it now has is that it can be visual, the whole project can be seen and visualised easily and you can budget it such that it is done on time." From several mockups they picked the headline **"Your to-do list has no idea how big Tuesday is."**
+- **Who it's for:** people with a few projects and real deadlines, who plan in a list or an outliner and find out too late that it didn't fit.
+- **The claim:** give each step a number, and Dynadoro can tell you on Monday that Friday won't work.
+- **The picture:** one square is a pomodoro, and a day is a column that holds five. The planner on the page runs the app's own rules.
+- **We say what it can tell you, not that you'll finish.** It replaces "Write your day like a note. It runs itself": a focus block waits for you by default.
+- **Order:** the week, the day, one square, guesses against what things took, every project together, devices, the text file, questions. How to install it is its own page, `/install`.
+- **Left out on purpose:** sync and its price, until paying works; the lists of keys, swipes and syntax; live links.
+- Static, nothing loaded from elsewhere, no trackers.
 
 ## Try it in the browser (built, Dec 2026)
 The owner asked for "a web version of the app … where data is stored in local storage so that the user can actually experience the app before downloading." That was the Mac app's own page, copied to `/app/`. The web app replaced it at the same address (Dec 2026, docs/WEBAPP.md) and keeps what people had written there.

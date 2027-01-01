@@ -1,140 +1,112 @@
-// The live pages on the front page: a small editor around the real thing. Everything they answer comes from
-// packages/core, the same code the app runs, so this can't drift from it. site.js loads it when a page comes near.
+// The planner on the front page. Reading the text, "does it fit" and "lay it out" are the app's own code (packages/core),
+// so the answers can't drift from it; only the squares are drawn here.
 //   bun build site/demo.ts --minify --outfile site/demo.js
-import { createCore, type ActionPart, type Command, type Core, type Line, type RowPart, type Token } from "../packages/core/src/index";
+import { Days, createCore, type Core } from "../packages/core/src/index";
 import { packPage } from "../apps/web/src/platform/links";
 
-/** While a block runs, a minute passes every second. The page says so. */
-const FAST = 60;
+interface Step { id: string; key: string; name: string; line: number; step: boolean; rest: boolean }
+/** The parts of the dates engine used here (web/dates/core.js). */
+interface Planner { index(): void; X(id: string): Step; leaves(x: Step): Step[]; left(x: Step): number; whenOf(x: Step): number | null; fits(x: Step): { spare: number }; answer(q: string, doc: unknown, line: number): string | null; layOut(id: string, pace: string): { no: string[] } | null }
+
+const $ = <T extends Element = HTMLElement>(s: string) => document.querySelector(s) as T;
+// The week that starts next Monday (today, on a Monday), so a plan taken into the app is never already late.
+const here = new Date(), MON = Days.day(`${here.getFullYear()}-${here.getMonth() + 1}-${here.getDate()}`) + (8 - here.getDay()) % 7, NINE = MON * 864e5 + 9 * 36e5;
+const SHOWN = [0, 1, 2, 3, 4, 7, 8, 9, 10, 11].map((n) => MON + n), FULL = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday"];
+const OTHER = [2, 1, 2, 1, 2, 1, 3, 1, 2, 1].map((n, i) => `Other ${i} - ${n} !${Days.iso(SHOWN[i]!)}`).join("\n");
+const area = $<HTMLTextAreaElement>("#text"), START = area.defaultValue, ink = $("#ink"), says = $("#says"), board = $("#board"), lost = new Set<number>();
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
-const ICON = {
-  play: '<path d="M7 5v14l12-7z" fill="currentColor"/>', pause: '<path d="M7 5h3.5v14H7zM13.5 5H17v14h-3.5z" fill="currentColor"/>',
-  skip: '<path d="M6 5l9 7-9 7zM18.5 5v14"/>', restart: '<path d="M4 12a8 8 0 1 0 2.6-5.9L4 8.5M4 4v4.5h4.5"/>', check: '<path d="M5 12.5l4.5 4.5L19 7.5"/>',
+
+/** `!by fri` as the app writes it once you've picked it: `!by 2027-01-08`. */
+function dated(line: string) {
+  const at = line.search(/\s!/); if (at < 0) return { text: line, by: null as number | null };
+  let text = line.slice(0, at), by: number | null = null;
+  for (const bit of line.slice(at).split("!").map((s) => s.trim()).filter(Boolean)) {
+    const r = Days.readDate(bit, MON); if (!r || r.d == null) continue;
+    if (r.kind === "by") by = r.d; text += r.kind === "by" ? ` !by ${Days.iso(r.d)}` : ` !${Days.iso(r.d)}`;
+  }
+  return { text, by };
+}
+function think() {
+  const raw = area.value.split("\n"), lines = raw.map(dated), top = raw.findIndex((l) => l.trim()), due = lines[top]?.by ?? null;
+  if (due != null) lines[top]!.text = raw[top]!.slice(0, raw[top]!.search(/\s!/)); // the first line's deadline is the whole page's
+  const page = (id: string, kind: string, name: string, text: string, meta: string[] = []) => ({ id, kind, name, text, meta, progress: {}, took: {}, folded: {}, zoom: null, created: 0, dir: "", file: null });
+  const c = createCore({ v: 4, current: "s", docs: [page("s", "project", "Site", lines.map((l) => l.text).join("\n"), due != null ? [`due: ${Days.iso(due)}`] : []), page("o", "project", "Other", OTHER)],
+    settings: { roomOn: Object.fromEntries([...lost].map((d) => [Days.iso(d), 0])) }, run: null, wins: { day: "", n: 0 } }, { now: () => NINE, timeZone: "UTC" });
+  const E = c.dates as unknown as Planner; E.index();
+  const root = E.X("s"), f = due != null ? E.fits(root) : null, answer = E.answer("fits", c.doc("s"), top);
+  const plan = E.layOut("s", "soon"), no = new Set<string>(plan?.no ?? []);
+  const steps = E.leaves(E.X("s")).filter((x) => x.step && !x.rest && E.left(x) > 0).map((x) => ({ key: x.key, name: x.name, line: x.line, n: Math.ceil(E.left(x)), day: no.has(x.id) ? null : E.whenOf(x) }));
+  return { raw, due, f, answer, steps };
+}
+
+const tiles = new Map<string, HTMLElement>();
+let unit = 52, size = 44, first = true;
+const colX = (i: number) => i * unit + (i > 4 ? unit * .32 : 0);
+function put(id: string, cls: string, x: number, y: number, line: number, delay: number, seen: Set<string>) {
+  seen.add(id); let t = tiles.get(id);
+  if (!t) { t = document.createElement("i"); tiles.set(id, t); board.append(t); t.style.transform = `translate(${x}px,${first ? y : y - 46}px)`; t.style.opacity = first ? "1" : "0"; void t.offsetWidth; }
+  t.className = `sq ${cls}`; t.dataset.line = String(line); t.style.transitionDelay = `${delay}ms`; t.style.transform = `translate(${x}px,${y}px)`; t.style.opacity = "1";
+}
+function draw() {
+  const w = think(), ground = size * 5 + 4 * 4, step = size + 4, seen = new Set<string>(), high = SHOWN.map(() => 0), dueI = w.due == null ? -1 : SHOWN.reduce((a, d, i) => (d <= w.due! ? i : a), -1);
+  board.style.height = `${ground + 96 + size}px`;
+  SHOWN.forEach((d, i) => {
+    const b = $(`#d${i}`); b.style.transform = `translateX(${colX(i)}px)`; b.style.width = `${size}px`; b.style.height = `${ground + 46}px`;
+    b.classList.toggle("lost", lost.has(d)); b.classList.toggle("after", dueI >= 0 && i > dueI); b.classList.toggle("due", i === dueI); b.setAttribute("aria-pressed", String(lost.has(d)));
+    const n = +OTHER.split("\n")[i]!.match(/- (\d)/)![1]!; if (!lost.has(d)) for (let k = 0; k < n; k++) put(`o${i}.${k}`, `other${dueI >= 0 && i > dueI ? " after" : ""}`, colX(i), ground - step * ++high[i]! + 4, -1, 0, seen);
+  });
+  let out = 0, order = 0; const names = new Map<string, number>();
+  for (const s of w.steps) { const k = names.get(s.key) ?? 0; names.set(s.key, k + 1);
+    const i = s.day == null ? -1 : SHOWN.indexOf(s.day), late = w.due != null && s.day != null && s.day > w.due;
+    for (let j = 0; j < s.n; j++) { const id = `${s.key}~${k}.${j}`, wait = first ? 0 : Math.min(order++ * 14, 220);
+      if (i >= 0) put(id, `mine${late ? " no" : ""}${j === 0 ? " a" : ""}${j === s.n - 1 ? " z" : ""}`, colX(i), ground - step * ++high[i]! + 4, s.line, wait, seen);
+      else if (s.day == null) put(id, "no", out++ * (size * .62 + 4), ground + 62, s.line, wait, seen); } }
+  for (const [id, t] of tiles) if (!seen.has(id)) { tiles.delete(id); t.style.opacity = "0"; t.style.transitionDelay = "0ms"; setTimeout(() => t.remove(), 300); }
+  const flag = $("#flag"); flag.hidden = dueI < 0; flag.style.transform = `translateX(${colX(dueI) + size + (unit - size) / 2 + (dueI === 4 ? unit * .1 : 0)}px)`; flag.style.height = `${ground + 30}px`;
+  const on = new Map(w.steps.map((s) => [s.line, s])), nowhere = w.steps.filter((s) => s.day == null), day = (d: number) => FULL[(d - MON) % 7] ?? Days.dayName(d, MON), when = w.due == null ? "" : `${w.due > MON + 6 ? "next " : ""}${day(w.due)}`;
+  ink.innerHTML = w.raw.map((l, i) => { const s = on.get(i), q = /^\s*\?/.test(l); let h = esc(l);
+    if (q) h = `<span class="q">${h}</span>`; else h = h.replace(/(\s!.*)$/, '<span class="dt">$1</span>').replace(/(\s-\s)(\d+(?:\.\d+)?[pmh]?)/, '<span class="q">$1</span><b>$2</b>');
+    const a = q && /fits/.test(l) ? w.answer ?? "" : s ? (s.day == null ? "nowhere" : Days.dayName(s.day, MON).replace("today", "Mon").replace("tomorrow", "Tue")) : "";
+    return `<div data-line="${i}"><span>${h || " "}</span><em class="${/^no|nowhere/.test(a) ? "bad" : q ? "good" : ""}">${esc(a)}</em></div>`; }).join("");
+  const short = w.f ? Math.round(-w.f.spare * 10) / 10 : 0;
+  const words = !w.steps.length ? ["", "Give a line a number.", "Like this: Write the intro - 2"]
+    : !w.f ? ["", "No deadline, no problem.", "Add !by fri to the first line to find out."]
+    : short > 0 ? ["bad", `It won’t fit by ${when}.`, `${short} too many${nowhere.length ? `. ${nowhere[0]!.name} has nowhere to go` : ""}.`]
+    : nowhere.length ? ["bad", `No day has room for ${nowhere[0]!.name}.`, `The total works, but it needs ${nowhere[0]!.n} on one day. Split it.`]
+    : ["good", `It fits by ${when}.`, -short ? `With ${-short} to spare.` : "With nothing to spare."];
+  says.className = words[0]!; says.innerHTML = `<b>${esc(words[1]!)}</b> <span>${esc(words[2]!)}</span>`;
+  first = false;
+}
+function fit() { const w = board.clientWidth; unit = Math.min(58, w / 10.3); size = Math.round(unit - (unit < 40 ? 4 : 8)); document.documentElement.style.setProperty("--sq", `${size}px`); first = true; draw(); }
+
+// What you wrote here opens in the app, through its own page links.
+$<HTMLAnchorElement>("#keep").addEventListener("click", (e) => {
+  if (e.metaKey || e.ctrlKey || e.shiftKey) return;
+  e.preventDefault(); const text = area.value.split("\n").map((l) => dated(l).text).join("\n"), name = text.split("\n").find((l) => l.trim())?.replace(/\s!.*/, "").trim() || "Project";
+  const c = createCore({ v: 4, current: "s", docs: [{ id: "s", kind: "project", name, text, meta: [], progress: {}, took: {}, folded: {}, zoom: null, created: 0, dir: "", file: null }], settings: {}, run: null, wins: { day: "", n: 0 } }, { now: () => Date.now(), timeZone: "UTC" });
+  void packPage(c as Core, c.doc("s")!).then((code) => { location.href = `/app/#p=${code}`; }, () => { location.href = "/app/"; });
+});
+
+const edit = (fn: (s: string) => string) => { area.value = fn(area.value); draw(); };
+const DO: Record<string, () => void> = {
+  tuesday: () => { lost.has(MON + 1) ? lost.delete(MON + 1) : lost.add(MON + 1); draw(); },
+  creep: () => edit((s) => (s.includes("One more thing") ? s : s.replace(/\n\n\?|\n*$/, (m) => `\n  One more thing - 4${m}`))),
+  days: () => edit((s) => s.replace(/!by [^\n]*/, "!by next tue")),
+  reset: () => { lost.clear(); area.value = START; draw(); },
 };
-const icon = (k: keyof typeof ICON) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICON[k]}</svg>`;
-
-/** A line's text in the app's colours. Tokens nest, outer first. */
-function ink(raw: string, tokens: Token[], unit: string): string {
-  let out = "", at = 0; const open: number[] = [];
-  const upTo = (n: number) => { out += esc(raw.slice(at, n)); at = n; }, closeBy = (n: number) => { while (open.length && open.at(-1)! <= n) { upTo(open.pop()!); out += "</span>"; } };
-  for (const t of [...tokens].sort((a, b) => a.from - b.from || b.to - a.to)) {
-    closeBy(t.from); upTo(t.from);
-    const bare = /\bhl-num\b/.test(t.cls) && /^\d+(\.\d+)?\s*$/.test(raw.slice(t.from, t.to));
-    out += `<span class="${esc(t.cls)}"${bare ? ` data-u="${unit}"` : ""}>`; open.push(t.to);
-  }
-  closeBy(raw.length); upTo(raw.length);
-  return out || "\u200b";
-}
-
-function mount(root: HTMLElement) {
-  const $ = <T extends HTMLElement>(s: string) => root.querySelector<T>(s)!;
-  const area = $<HTMLTextAreaElement>("textarea"), under = $(".lg-ink"), over = $(".lg-ans"), sum = $(".pg-sum"), go = $<HTMLButtonElement>(".pg-go"), keep = $<HTMLAnchorElement>(".pg-keep");
-  const kind = root.dataset.kind === "project" ? "project" : "plan", progress = JSON.parse(root.dataset.progress ?? "{}") as Record<string, number>;
-  let time = Date.now(), seen = performance.now();
-  const now = () => time;
-  const core: Core = createCore({ v: 4, current: "p", docs: [{ id: "p", kind, name: root.dataset.name, text: area.value, progress }] }, { now });
-  const doc = () => core.doc("p")!;
-
-  // ─── Drawing: a line is only touched when what it says has changed, so nothing is replaced under a finger ───
-  let inks: string[] = [], rows: string[] = [], acts: Command[][] = [];
-  const cmd = (i: number, c: Command) => acts[i]!.push(c) - 1;
-  const button = (i: number, a: ActionPart, cls: string, bare = false) => {
-    const name = a.title?.trim() || a.label;
-    return `<button type="button" class="${cls}${a.rest ? " b" : ""}" data-c="${cmd(i, a.cmd)}"${bare ? ` aria-label="${esc(name)}"` : ""} title="${esc(name)}">${a.icon ? icon(a.icon) : ""}${bare ? "" : `<span>${esc(a.label)}</span>`}</button>`;
-  };
-  function part(p: RowPart, i: number): string {
-    switch (p.k) {
-      case "text": return `<span class="a-${p.tone}${p.rest ? " b" : ""}">${esc(p.text)}</span>`;
-      case "bar": return `<span class="a-bar"><i style="transform:scaleX(${p.frac.toFixed(3)})"></i></span>`;
-      case "clock": return `<span class="a-live${p.rest ? " b" : ""}">${esc(p.prefix ?? "")}<span data-clock></span><span class="a-sfx">${esc(p.suffix ?? "")}</span></span>`;
-      case "dots": return `<span class="a-dots">${p.dots.map((d, n) => (p.key == null ? `<i class="dot ${d}"></i>`
-        : `<button type="button" class="dot ${d}" data-c="${cmd(i, { do: "logPomodoro", docId: "p", key: p.key, index: n })}" aria-pressed="${d === "on" || d === "over"}" aria-label="Pomodoro ${n + 1}"><i></i></button>`)).join("")}</span>`;
-      case "controls": return `<span class="a-ctl">${p.actions.filter((a) => a.cmd.do === "toggle" || a.cmd.do === "done" || a.cmd.do === "skip" || a.primary).map((a) => button(i, a, a.cmd.do === "toggle" ? "a-btn main" : a.icon && !a.primary ? "a-btn" : "a-go", !(a.primary && a.cmd.do !== "toggle"))).join("")}</span>`;
-      case "ask": return `<span class="a-ask"><span>${esc(p.label)}</span>${p.actions.map((a) => button(i, a, a.primary ? "a-word main" : "a-word")).join("")}</span>`;
-      case "action": return p.cmd.do === "split" ? button(i, p, "a-gap") : p.primary ? button(i, p, "a-go") : p.icon ? button(i, p, "a-btn play", true) : button(i, p, "a-word");
-      case "goto": return `<span class="a-time">${esc(p.text)}</span>`;
-    }
-  }
-  function draw() {
-    const d = doc(), raws = d.text.split("\n"), lines = core.lines(d) as Line[], marks = core.marks(d), answers = core.rows(d);
-    if (area.value !== d.text) { const s = area.selectionStart; area.value = d.text; area.setSelectionRange(s, s); }
-    while (under.children.length > raws.length) { under.lastElementChild!.remove(); over.lastElementChild!.remove(); }
-    while (under.children.length < raws.length) { under.append(document.createElement("div")); over.append(document.createElement("div")); }
-    inks.length = rows.length = acts.length = raws.length;
-    raws.forEach((raw, i) => {
-      const l = lines[i], row = answers[i], el = under.children[i] as HTMLElement, ans = over.children[i] as HTMLElement;
-      const text = ink(raw, core.tokens(raw, kind, l), l?.isBreak || kind === "plan" ? "m" : "p") + (row?.band ? `<b class="band ${row.band}"><i></i></b>` : "");
-      if (text !== inks[i]) el.innerHTML = inks[i] = text;
-      const cls = `ln ${marks[i] ?? ""}`; if (el.className !== cls) el.className = cls;
-      acts[i] = [];
-      const html = row ? row.parts.map((p) => part(p, i)).join("") : "";
-      if (html !== rows[i]) ans.innerHTML = rows[i] = html;
-      const ac = `ans ${row?.cls ?? ""}`; if (ans.className !== ac) ans.className = ac;
-    });
-    const s = core.summary(d), r = core.run(), live = !!r && core.state.run!.phase !== "done";
-    const say = r?.summary ?? [s.headline, s.doneBy && `done by ${s.doneBy}${live ? "" : " if you start now"}`].filter(Boolean).join(", "); if (sum.textContent !== say) sum.textContent = say;
-    const label = live ? "End" : r ? "Run it again" : s.startLabel || "Start"; if (go.textContent !== label) go.textContent = label;
-    go.hidden = !live && !s.canStart && !r; go.classList.toggle("quiet", live);
-    place(); paint();
-  }
-  /** Answers sit on the first row of their line, wherever wrapping puts it. */
-  function place() { [...under.children].forEach((el, i) => { (over.children[i] as HTMLElement).style.transform = `translateY(${(el as HTMLElement).offsetTop}px)`; }); }
-  function paint() {
-    const c = core.clock(); if (!c) return;
-    root.querySelectorAll("[data-clock]").forEach((el) => { if (el.textContent !== c.text) el.textContent = c.text; });
-    root.querySelectorAll<HTMLElement>(".band.now > i").forEach((el) => { el.style.transform = `scaleX(${c.frac.toFixed(4)})`; });
-  }
-
-  // ─── Doing ───
-  const run = (c: Command) => {
-    let r = core.dispatch(c); if (r.confirm) r = core.dispatch(c);
-    draw(); return r;
-  };
-  const lineAt = () => area.value.slice(0, area.selectionStart).split("\n").length - 1;
-  let theirs = false; // the caret is where they put it, so ⌘↵ starts there, as in the app
-  area.addEventListener("input", () => { theirs = true; run({ do: "text", docId: "p", text: area.value }); });
-  area.addEventListener("pointerdown", () => { theirs = true; });
-  area.addEventListener("keydown", (e) => {
-    const mod = e.metaKey || e.ctrlKey;
-    if (mod && e.key === "Enter") {
-      e.preventDefault();
-      if (e.shiftKey) run({ do: "check", docId: "p", lines: [lineAt()] }); else run({ do: "start", docId: "p", line: theirs ? lineAt() : null });
-    } else if (e.key === "Enter" && !e.shiftKey && !e.altKey && !e.isComposing) {
-      // The next line starts as deep as this one.
-      const at = area.selectionStart, lead = /^[ \t]*/.exec(area.value.slice(area.value.lastIndexOf("\n", at - 1) + 1, at))![0];
-      if (lead) { e.preventDefault(); area.setRangeText(`\n${lead}`, at, area.selectionEnd, "end"); area.dispatchEvent(new Event("input")); }
-    }
-  });
-  over.addEventListener("click", (e) => {
-    const b = (e.target as Element).closest<HTMLElement>("[data-c]"); if (!b) return;
-    const i = [...over.children].indexOf(b.closest(".ans")!), c = acts[i]?.[+b.dataset.c!]; if (!c) return;
-    const r = run(c);
-    if (c.do === "split" && r.line != null) { const at = doc().text.split("\n").slice(0, r.line + 1).join("\n").length; area.focus(); area.setSelectionRange(at, at); }
-  });
-  go.addEventListener("click", () => {
-    if (core.state.run && core.state.run.phase !== "done") { run({ do: "end" }); if (core.state.run) run({ do: "end" }); }
-    else run({ do: "start", docId: "p", line: null });
-  });
-  keep.addEventListener("click", (e) => {
-    if (e.metaKey || e.ctrlKey || e.shiftKey) return;
-    e.preventDefault();
-    void packPage(core, doc()).then((code) => { location.href = `/app/#p=${code}`; }, () => { location.href = "/app/"; });
-  });
-
-  // ─── Time ───
-  let near = true;
-  new IntersectionObserver(([x]) => { near = x!.isIntersecting; }).observe(root);
-  let version = -1, minute = 0;
-  setInterval(() => {
-    const t = performance.now(), run = core.state.run, going = run?.phase === "running", past = Math.min(t - seen, 1000); seen = t;
-    if (!run) time = Date.now(); // the fast clock is over: back to the real one
-    else if (near && !document.hidden) time += past * (going ? FAST : 1);
-    else return; // it waits for you to look
-    core.tick();
-    const m = Math.floor(time / 60_000);
-    if (core.version !== version || m !== minute) { version = core.version; minute = m; draw(); } else paint();
-  }, 200);
-  new ResizeObserver(place).observe(under);
-  draw(); root.classList.add("on");
-}
-document.querySelectorAll<HTMLElement>("[data-page]").forEach(mount);
+board.insertAdjacentHTML("afterbegin", SHOWN.map((d, i) => `<button type="button" class="day" id="d${i}" title="Take ${FULL[i % 5]} off, or put it back" aria-label="${FULL[i % 5]} ${new Date(d * 864e5).getUTCDate()} off"><span>${FULL[i % 5]!.slice(0, unit < 40 ? 1 : 3)}<small>${new Date(d * 864e5).getUTCDate()}</small></span></button>`).join("") + '<div id="flag"><span>due</span></div>');
+board.addEventListener("click", (e) => { const b = (e.target as Element).closest(".day"); if (!b) return; const d = SHOWN[+b.id.slice(1)]!; lost.has(d) ? lost.delete(d) : lost.add(d); draw(); });
+document.addEventListener("click", (e) => { const b = (e.target as Element).closest<HTMLElement>("[data-do]"); if (b) DO[b.dataset.do!]!(); });
+// A line and its squares are the same thing: point at one and the other lights up.
+const light = (n: string | undefined) => { const on = n != null && n !== "-1" && !!board.querySelector(`.sq[data-line="${n}"]`); $("#demo").classList.toggle("lit", on); document.querySelectorAll<HTMLElement>("#demo [data-line]").forEach((x) => x.classList.toggle("on", on && x.dataset.line === n)); };
+area.addEventListener("pointermove", (e) => light(String(Math.floor((e.clientY - area.getBoundingClientRect().top) / 34))));
+board.addEventListener("pointerover", (e) => light((e.target as HTMLElement).dataset?.line)); $("#demo").addEventListener("pointerleave", () => light(undefined));
+area.addEventListener("input", draw); addEventListener("resize", fit);
+// The words slide with the field when a line is longer than it, and a new line starts as deep as the last.
+area.addEventListener("scroll", () => ink.querySelectorAll("span").forEach((s) => { s.scrollLeft = area.scrollLeft; }));
+area.addEventListener("keydown", (e) => {
+  if (e.key !== "Enter" || e.shiftKey || e.altKey || e.metaKey || e.ctrlKey || e.isComposing) return;
+  const at = area.selectionStart, lead = /^[ \t]*/.exec(area.value.slice(area.value.lastIndexOf("\n", at - 1) + 1, at))![0];
+  if (lead) { e.preventDefault(); area.setRangeText(`\n${lead}`, at, area.selectionEnd, "end"); draw(); }
+});
+fit(); $("#demo").classList.add("on");

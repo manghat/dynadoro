@@ -1,6 +1,21 @@
 # Dynadoro
 
-A timer you drive with plain text, in any browser, on a phone and on a Mac. Write your day or your project like a note; Dynadoro answers each line on the right and runs the timer, block after block.
+Your to-do list has no idea how big Tuesday is. Dynadoro does.
+
+Write a project as an outline and give each step a number of pomodoros. Dynadoro knows how much a day holds, so it can tell you on Monday that Friday won't work. Then press Start, and the line you're on counts down where you wrote it. It's as if Dynalist and a pomodoro timer had a baby, and the baby was good at arithmetic.
+
+```
+Launch the site !by fri
+  Home page copy - 3
+  Pricing page - 2
+  Hero illustration - 3
+  Build it - 4
+  Try it on three people - 2
+
+? fits                                yes, 3p to spare by Fri
+```
+
+On the day, the same kind of page works in minutes:
 
 ```
 Write the proposal - 45                 10:00 am   45m
@@ -11,6 +26,8 @@ Ship pricing - 1.5h                     11:25 am  1h 30m
 
 ? finish                          if you start now, 12:55 pm
 ```
+
+It runs in any browser, on a phone and on a Mac, and your pages are plain text.
 
 ## Use it
 
@@ -174,7 +191,7 @@ More: `docs/PRODUCT.md` (direction and decisions), `docs/ARCHITECTURE.md` (how t
 
 ## Launch page
 
-`site/` is a static front page with two live pages you can edit. No external requests, no trackers. Those pages run on `packages/core`, the app's own parser and timer, bundled into `site/demo.js`. That file and the app at `site/app/` are built at deploy (`buildCommand` in `vercel.json`) and aren't in git, so build them before looking at the page here:
+`site/` is a static front page with a planner you can type in, an install page and the privacy page. No external requests, no trackers. The planner runs on `packages/core`, the app's own parser and dates, bundled into `site/demo.js`. That file and the app at `site/app/` are built at deploy (`buildCommand` in `vercel.json`) and aren't in git, so build them before looking at the page here:
 
 ```bash
 bun install
@@ -183,4 +200,4 @@ bun build site/demo.ts --minify --outfile site/demo.js
 node site/serve.mjs 4217   # then open http://localhost:4217/
 ```
 
-The font and sounds come from the app (`/app/fonts/`, `/app/sounds/`). `site/shots.mjs` takes the page's pictures from the built app. `site/icon.png` comes from the app icon.
+The font and sounds come from the app (`/app/fonts/`, `/app/sounds/`). `site/shots.mjs` takes the page's pictures from the built app, with blood-browser. `site/icon.png` comes from the app icon.
