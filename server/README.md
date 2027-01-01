@@ -20,6 +20,22 @@ Put it behind a proxy that does HTTPS (the apps only accept `https`, or `http://
 | `PUSH_KEY` | none | Rings phones whose app is closed. Without it that’s off, and the app says so |
 | `PUSH_CONTACT` | `PUBLIC_URL` | Where a push service can reach you: an `https:` or `mailto:` address |
 | `APP_URL` | `PUBLIC_URL/app/` | Where web sign-in returns, if the app is hosted elsewhere |
+| `ACCOUNTS_MAX` | none | No new accounts past this many. Everyone who has one carries on |
+| `POLAR_TOKEN`, `POLAR_YEAR`, `POLAR_MONTH` | none | Charge for sync. Without them it's free. See below |
+| `POLAR_URL` | `https://api.polar.sh` | `https://sandbox-api.polar.sh` to try it out |
+| `TRIAL_DAYS` | `14` | |
+| `FREE_ACCOUNTS` | none | Email addresses that don't pay, with commas between |
+
+## Charging for sync
+
+You don't need this to run your own server. How it works: docs/SYNC.md, "Paying for sync".
+
+1. In [Polar](https://polar.sh), make two subscription products, one yearly and one monthly, without a trial (ours needs no card). The prices shown in the app are in `server/billing.mjs` (`PRICES`), and for the Mac app in `renderSync` in `web/app.js`: keep them the same as Polar's.
+2. Make an organization access token with `checkouts:write`, `customers:read`, `customers:write` and `customer_sessions:write`.
+3. Set `POLAR_TOKEN`, and the products' IDs as `POLAR_YEAR` and `POLAR_MONTH`.
+4. Add a webhook to `PUBLIC_URL/api/billing/hook` for `customer.state_changed`. Use the address that answers without a redirect.
+
+Do all of it in the sandbox first. It has its own account, products and token.
 
 ## On Vercel
 

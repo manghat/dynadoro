@@ -12,6 +12,22 @@ Agreed with the owner, Dec 2026. See "State of the build" at the end.
 ## Hosting and money
 The repo stays public, server included. Anyone can host their own; we charge for hosting it for people (owner, Dec 2026). So the server runs with plain Node and files on disk, not only on Vercel; both apps let you set the server address; self-hosters bring their own Google client. The licence stays MIT unless the owner changes it.
 
+## Paying for sync
+Decided with the owner, 1 Jan 2027: charge from launch, not "free for now". $24 a year or $3 a month for sync between your own devices on our server, after a 14-day trial without a card. The app, files, live links and running your own server are free.
+
+- **Off without the Polar keys** (`server/billing.mjs`, `server/README.md`), so a server someone runs themselves never charges.
+- **Polar knows who has paid.** The server keeps a note of its answer. The webhook isn't believed, so it isn't checked for a signature either: it only makes the server ask Polar again, so a late, lost, repeated or made-up one can't change the answer. Without any webhook, a payment is still found when the app next looks.
+- **Only sending changes needs a plan** (`402` on `PUT /api/vault`). Reading never does, so a new device can always fetch what's there. Live and view-only links aren't touched.
+- **When it has stopped**, the app keeps the account and the pages, fetches what it hadn't seen once, and then leaves the server alone, asking about the plan every 10 minutes (15 seconds after a visit to the checkout). Each device rings for itself, as nothing tells it that another one will. What was written meanwhile goes out after paying.
+- **Three days' grace** on a renewal, for a card being retried or Polar being down. None after cancelling: that ends on the day it was paid to.
+- **The trial** starts at the first look at the plan, so accounts from before this get one too. Its end is kept for 400 days under the scrambled Google ID, so deleting an account and coming back doesn't start another.
+- **Paying during the trial** starts the subscription that day; days left aren't added.
+- **Deleting the account** cancels the subscription first. If Polar can't be reached, nothing is deleted.
+- **Cost:** a write is checked against the plan at most every 10 minutes per server instance (2 Redis commands), and the app asks about its plan twice a day.
+- Copies up to 2.11 don't know plans. Theirs says "sync has stopped" and goes on trying every 10 to 30 seconds; nothing is lost.
+
+`node --test tests/billing.test.mjs` runs it all against a pretend Polar.
+
 ## Signing in
 - **Web:** ordinary Google sign-in (authorisation code flow), handled by a few functions on the existing Vercel project.
 - **Mac app:** Google blocks sign-in inside embedded web views, so the app opens the default browser. The web page signs in, then returns to the app with `dynadoro://auth?code=…`. The app makes a random secret before opening the browser and must present it to redeem the code, so another app that catches the link gets nothing. Codes are single use and short-lived. `application(_:open:)` in `mac/main.swift` needs to accept this second kind of link.

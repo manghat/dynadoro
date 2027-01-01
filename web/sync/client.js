@@ -333,7 +333,11 @@
         if (st.account !== a) return;
         let put;
         try { put = await call(a.server, 'PUT', '/api/vault', { data: sending(a.id, data, merged), version: got.version || 0 }, a.token); }
-        catch (e) { if (direct && e.status === 404) { keep(); continue; } throw e; }
+        catch (e) {
+          if (direct && e.status === 404) { keep(); continue; }
+          if (e.status === 402) { const n = (st.sent[a.id] || []).pop(); if (st.said[a.id]) delete st.said[a.id][n]; keep(); } // refused, so it can't have landed
+          throw e;
+        }
         if (st.account !== a) return;
         if (put.status !== 409) { settled(); st.base = copy(merged); st.version = put.version; st.past[a.id] = after(past, data); forget(a.id); told(merged, linked); keep(); return; }
         keep(); // someone else wrote first: go round again
@@ -416,19 +420,44 @@
       const left = Math.max(0, ...late().map(([, l]) => l.since + GRACE - Date.now()));
       if (left) { let t; await Promise.race([Promise.all(late().map(([, l]) => l.turn)), new Promise((ok) => { t = setTimeout(ok, left); })]); clearTimeout(t); }
     }
+    // ─── The plan, on a server that charges for sync (docs/SYNC.md, "Paying for sync") ───
+    // `plan` is the server's last answer, null from one that doesn't charge. Once it has ended the account rests here:
+    // links go on, pages stay, and it's asked again now and then, or soon after a visit to the checkout (`buying`).
+    const ended = () => !!(st.account && st.account.plan && st.account.plan.state === 'ended');
+    const planDue = (a) => Date.now() - (a.planAt || 0) > (a.buying && Date.now() - a.buying < 36e5 ? 15e3 : ended() ? 6e5 : 432e5);
+    async function checkPlan() {
+      const a = st.account; if (!a) return null;
+      const was = a.plan && a.plan.state; let plan;
+      try { plan = (await call(a.server, 'GET', `/api/account${a.buying ? '?fresh=1' : ''}`, null, a.token)).plan || null; }
+      catch (e) { if (e.status !== 404) throw e; plan = null; } // a server from before plans
+      if (st.account !== a) return null;
+      a.plan = plan && plan.state !== 'free' ? plan : null; a.planAt = Date.now(); if (!ended()) a.rested = false;
+      if (a.buying && plan && plan.state === 'paid') { a.buying = 0; if (was !== 'paid') host.note('Thank you. Your pages are syncing.'); }
+      keep(); host.changed();
+      return a.plan;
+    }
+    const stopped = () => Object.assign(new Error('Sync has stopped. Your pages are safe on this device.'), { status: 402 });
     async function accountTurn() {
       await lateLinks();
       owed.clear(); if (!lanes.get('account').again) lanes.forEach((l, k) => { if (k !== 'account' && k !== 'views' && l.turn) owed.add(k); });
-      const a = st.account, before = Object.keys(st.links);
-      try { await syncAccount(); }
+      const a = st.account, before = Object.keys(st.links); let refused = null;
+      try {
+        if (a && planDue(a)) try { await checkPlan(); } catch (e) { if (e.status === 401) throw e; }
+        // Reading never needs a plan, so a device that hasn't looked since it ended gets what's there, once.
+        const last = st.account === a && ended() && !!a.key; if (last && a.rested) throw stopped();
+        try { await syncAccount(); } catch (e) { if (last && e.status === 402) { a.rested = true; keep(); } throw e; }
+        if (last && st.account === a) { a.rested = true; keep(); throw stopped(); }
+      }
       catch (e) {
         if (st.account !== a) return; // signed out while waiting: not about this account
         if (e.status === 401) { signOutHere(); host.note('You’ve been signed out. Your pages are still on this device.'); }
         else if (e.wrongKey) { st.account.key = null; keep(); }
+        else if (e.status === 402) { if (!ended()) { a.plan = { ...a.plan, state: 'ended' }; a.planAt = 0; keep(); } refused = stopped(); }
         else throw e;
       }
       goLinks(Object.keys(st.links).filter((id) => !before.includes(id)));
       if (liveViews().length) go('views', viewsTurn); // after the account, so what's published isn't older than what it has
+      if (refused) throw refused; // said in Settings; the links above don't need a plan
     }
     // Resolves once nothing is on its way any more.
     function sync() {
@@ -644,10 +673,17 @@
 
     return {
       savedKey() { if (st.account) { st.account.isNew = false; keep(); } },
-      sync, share, join, stop, signInUrl, redeem, enterKey, signOut, deleteAccount,
+      sync, share, join, stop, signInUrl, redeem, enterKey, signOut, deleteAccount, checkPlan,
+      // The address of the page that takes the payment ('year' or 'month'), and of the one for receipts and cancelling.
+      async checkout(every) {
+        const a = st.account, { url } = await call(a.server, 'POST', '/api/billing/checkout', { every }, a.token);
+        a.buying = Date.now(); keep(); return url;
+      },
+      async manage() { const a = st.account, { url } = await call(a.server, 'POST', '/api/billing/manage', {}, a.token); a.planAt = 0; keep(); return url; },
       // Something a person did to the timer: this device now rings, and its timer is the newest.
       touchedRun() { if (!lanes.size) st = load(); st.runAt = Date.now(); st.ringer = st.device; keep(); },
-      quiet: () => !!(st.account && st.account.key && st.ringer && st.ringer !== st.device),
+      // Nothing arrives once sync has stopped, so then every device rings for itself.
+      quiet: () => !!(st.account && st.account.key && !ended() && st.ringer && st.ringer !== st.device),
       linked: (id) => st.links[id] || null,
       shareView, stopView, viewOf,
       // Lines of this page shared by themselves: where each is, -1 for one that's gone.
@@ -663,7 +699,18 @@
     };
   }
 
-  const api = { createSync, look, track, seal, open, toRecovery, fromRecovery, linkCode, readLink, cleanServer };
+  // What the plan says in Settings, the same words in both apps. `buy`: offer the two prices. `manage`: there's a
+  // subscription, or was one.
+  function planWords(plan, now = Date.now()) {
+    if (!plan) return null;
+    const on = (t) => new Date(t).toLocaleDateString(undefined, { day: 'numeric', month: 'long', year: 'numeric' }), manage = !!plan.customer;
+    if (plan.state === 'paid') return { title: 'Sync is paid for', sub: plan.renews ? `Renews on ${on(plan.until)}.` : `Ends on ${on(plan.until)}. Your pages stay on your devices.`, buy: false, manage };
+    if (plan.state === 'trial') { const n = Math.max(1, Math.ceil((plan.until - now) / 864e5)); return { title: `${n} ${n === 1 ? 'day' : 'days'} left of your trial`, sub: 'After that, sync stops unless you subscribe. Your pages stay on your devices. A subscription starts the day you pay.', buy: true, manage }; }
+    return { title: 'Sync has stopped', sub: 'Your pages are safe on this device. Subscribe and they carry on syncing where they left off.', buy: true, manage };
+  }
+  const trialWords = (b) => (b ? `${b.trial ? `Free for ${b.trial} days, no card needed. Then ` : ''}${b.year} a year or ${b.month} a month, plus any tax.` : '');
+
+  const api = { createSync, planWords, trialWords, look, track, seal, open, toRecovery, fromRecovery, linkCode, readLink, cleanServer };
   if (typeof module === 'object' && module.exports) module.exports = api;
   else root.DynaSync = api;
 })(typeof self !== 'undefined' ? self : globalThis);

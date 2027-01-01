@@ -1,6 +1,7 @@
 // Settings → Sync: sign in, unlock, the recovery key, add a device, your own server, delete. Rows for a shell Group.
 import { Button } from "@dynadoro/ui/components/button";
 import { Row } from "@dynadoro/ui/components/settings";
+import { Sync } from "@dynadoro/sync";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useLive } from "@/state/live";
 import type { Inside } from "../index";
@@ -31,7 +32,7 @@ export function syncSettings(p: Inside) {
     const go = async () => { setBusy(true); try { await p.signIn(); } catch { unreachable(); } setBusy(false); };
     return (
       <>
-        <Row name="Sync across your devices" sub="Optional. Your pages are encrypted before they leave this device.">
+        <Row name="Sync across your devices" sub={`Optional. Your pages are encrypted before they leave this device. ${Sync.trialWords(v.prices)}`}>
           <Button look="primary" disabled={busy} onClick={() => void go()}>Sign in with Google</Button>
         </Row>
         {standalone && v.waiting && (
@@ -92,11 +93,12 @@ export function syncSettings(p: Inside) {
     // The key isn't left on a screen someone walked away from.
     useEffect(() => { if (!show) return; const t = setTimeout(() => setShow(""), HIDE_AFTER); return () => clearTimeout(t); }, [show]);
     useEffect(() => { if (!sure) return; const t = setTimeout(() => setSure(false), 4000); return () => clearTimeout(t); }, [sure]);
-    const state = v.error ? (v.error === "offline" ? "Offline. Changes send when you’re back." : v.error) : v.at ? `Synced ${ago(v.at)}.` : "Ready.";
+    const state = a.plan?.state === "ended" ? "Signed in." : v.error ? (v.error === "offline" ? "Offline. Changes send when you’re back." : v.error) : v.at ? `Synced ${ago(v.at)}.` : "Ready.";
     const key = sync.client.recoveryKey(), open = a.isNew || show === "key";
     return (
       <>
         <Row name={a.email} sub={state}><Button onClick={() => void sync.act((c) => c.signOut())}>Sign out</Button></Row>
+        <Plan p={p} />
         <Row name="Add a device" sub="Sign in with Google on the new device, then scan a code from this one.">
           <Button look={a.isNew || show === "code" ? "plain" : "primary"} aria-expanded={show === "code"} onClick={() => setShow(show === "code" ? "" : "code")}>{show === "code" ? "Hide" : "Show code"}</Button>
         </Row>
@@ -120,10 +122,31 @@ export function syncSettings(p: Inside) {
           ) : <Button onClick={() => setShow("key")}>Show</Button>}
         </Row>
         {open && <code className="block py-3 font-mono text-[13px] leading-relaxed break-words text-ink select-text">{key}</code>}
-        <Row name="Delete account" sub="Removes the synced copy. Pages on your devices stay.">
-          <Button look="danger" onClick={() => { if (!sure) return setSure(true); setSure(false); void sync.act((c) => c.deleteAccount()).catch(() => p.say("Couldn’t reach the server.")); }}>{sure ? "Delete for good?" : "Delete…"}</Button>
+        <Row name="Delete account" sub={`Removes the synced copy${a.plan?.customer ? " and cancels your subscription" : ""}. Pages on your devices stay.`}>
+          <Button look="danger" onClick={() => { if (!sure) return setSure(true); setSure(false); void sync.act((c) => c.deleteAccount()).catch((e: Error & { status?: number }) => p.say(e.status ? `Nothing was deleted: ${e.message}.` : "Couldn’t reach the server.")); }}>{sure ? "Delete for good?" : "Delete…"}</Button>
         </Row>
       </>
+    );
+  }
+
+  /** The trial, what's been paid for, or that sync has stopped. Nothing on a server that doesn't charge. */
+  function Plan({ p }: { p: Inside }) {
+    const plan = useLive(sync.view).account?.plan, [busy, setBusy] = useState(false), says = Sync.planWords(plan), cost = plan?.prices;
+    if (!says) return null;
+    const go = async (what: "year" | "month" | "manage") => {
+      setBusy(true);
+      try { location.assign(await sync.act((c) => (what === "manage" ? c.manage() : c.checkout(what)))); }
+      catch (e) { const x = e as Error & { status?: number }; if (x.status && x.status !== 401) p.say(`That didn’t work: ${x.message}.`); else unreachable(); }
+      setBusy(false);
+    };
+    return (
+      <Row name={says.title} sub={says.sub}>
+        <span className="flex flex-wrap gap-2">
+          {says.buy && cost && <Button look="primary" disabled={busy} onClick={() => void go("year")}>{cost.year} a year</Button>}
+          {says.buy && cost && <Button disabled={busy} onClick={() => void go("month")}>{cost.month} a month</Button>}
+          {says.manage && <Button look="quiet" disabled={busy} onClick={() => void go("manage")}>Manage</Button>}
+        </span>
+      </Row>
     );
   }
 
