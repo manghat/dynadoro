@@ -6,12 +6,12 @@
   <meta name="color-scheme" content="dark light">
   <meta name="theme-color" content="#0e0d0c" media="(prefers-color-scheme: dark)">
   <meta name="theme-color" content="#faf7f2" media="(prefers-color-scheme: light)">
-  <title>Dynadoro: write your day like a note, and it runs itself</title>
-  <meta name="description" content="A page you write on that keeps time. Type what you're doing and for how long, press Start, and the line you're on counts down. On the web, on your phone and on your Mac.">
+  <title>Dynadoro: your to-do list has no idea how big Tuesday is</title>
+  <meta name="description" content="Write a project as an outline and give each step a number. Dynadoro knows how much a day holds, so it can tell you on Monday that Friday won’t work.">
   <meta property="og:type" content="website">
   <meta property="og:url" content="https://www.dynadoro.app/">
-  <meta property="og:title" content="Write your day like a note. It runs itself.">
-  <meta property="og:description" content="A page you write on that keeps time. On the web, on your phone and on your Mac.">
+  <meta property="og:title" content="Your to-do list has no idea how big Tuesday is.">
+  <meta property="og:description" content="Write a project as an outline and give each step a number. Dynadoro knows how much a day holds, so it can tell you on Monday that Friday won’t work.">
   <meta property="og:image" content="https://www.dynadoro.app/shots/card.png">
   <meta name="twitter:card" content="summary_large_image">
   <link rel="icon" type="image/png" href="/favicon.png">
@@ -19,235 +19,105 @@
   <link rel="preload" href="/app/fonts/JetBrainsMono-latin.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="/site.css">
   <script src="/site.js" defer></script>
+  <script src="/demo.js" type="module"></script>
+  <noscript><style>#board, .hint, .does { display:none !important; }</style></noscript>
 </head>
-<body>
-  <a class="skip" href="#main">Skip to content</a>
+<body class="front">
+<a class="skip" href="#main">Skip to content</a>
+<header class="w top"><a class="brand" href="/" aria-label="Dynadoro"><span class="mark" aria-hidden="true"></span>dynadoro</a><nav aria-label="Main"><a href="#text-file">It’s text</a><a href="#questions">Questions</a><a href="https://github.com/manghat/dynadoro">Source</a><a href="/install">Install</a></nav></header>
 
-  <header class="top">
-    <a class="brand" href="/" aria-label="Dynadoro"><span class="mark" aria-hidden="true"></span>dynadoro</a>
-    <nav aria-label="Main">
-      <a href="#phone">Phone</a>
-      <a href="#sync">Sync</a>
-      <a href="#get">Mac app</a>
-      <a class="btn small main" href="/app/">Open Dynadoro</a>
-    </nav>
-  </header>
+<main class="w" id="main">
+  <h1>Your to-do list has no idea how big Tuesday is.</h1>
+  <div class="intro">
+    <div class="lead"><p>Write the project as an outline and give each step a number. Dynadoro knows how much a day holds, so it can tell you on Monday that Friday won’t work.</p><p class="baby">It’s as if Dynalist and a pomodoro timer had a baby, and the baby was good at arithmetic.</p></div>
+    <div><a class="btn" href="/app/">Plan something</a><p class="under">In your browser. No account needed.</p></div>
+  </div>
 
-  <main id="main">
-    <section class="hero">
-      <h1>Write your day like a note. <span class="line">It runs itself.<span class="pill" id="pill" aria-hidden="true">2:00</span><i aria-hidden="true"></i></span></h1>
-      <div class="hero-side">
-        <p class="lede">Type what you’re doing and for how long. Dynadoro answers each line with when it starts, counts down on the line you’re on, and chimes when it’s time for the next.</p>
-        <p class="go"><a class="btn main" href="/app/">Open Dynadoro</a><a class="btn wide-only" href="#get">Get the Mac app</a><a class="btn phone-only" href="#install">Put it on your phone</a></p>
-        <p class="small">Opens in your browser. No account needed.</p>
-      </div>
-      <picture class="phone-only hero-shot">
-        <source srcset="/shots/run-light.webp" media="(prefers-color-scheme: light)">
-        <img src="/shots/run-dark.webp" width="780" height="1560" loading="lazy" alt="Dynadoro on a phone: today’s plan, with the running line counting down and the timer in a bar at the bottom.">
-      </picture>
-    </section>
-
-    <section class="try" aria-labelledby="try-title">
-      <article class="pg" data-page data-kind="plan" data-name="Today">
-        <header>
-          <div><h2 id="try-title">Today</h2><p class="pg-sum">Numbers are minutes.</p></div>
-          <button type="button" class="btn main pg-go" hidden>Start</button>
-        </header>
-        <div class="lg">
-          <div class="lg-ink" aria-hidden="true"></div>
-          <textarea rows="11" spellcheck="false" autocomplete="off" autocapitalize="sentences" aria-label="Today, a plan you can edit. A line with a number is a block of that many minutes.">Write the proposal - 45
-  last quarter’s outline
-break (walk) - 10
-Design review - 30
-Launch
-  Write the email - 25
-  Send it - 5
-lunch - 40
-
-? finish
-? focus</textarea>
-          <div class="lg-ans"></div>
-        </div>
-        <footer><p>A real page. Change a number, add a line, press Start. While a block runs, this clock goes 60 times too fast.</p><a class="pg-keep" href="/app/">Open this page in the app</a></footer>
-      </article>
-    </section>
-
-    <section class="sec" id="devices" aria-labelledby="devices-title">
-      <h2 id="devices-title">One page, wherever you are</h2>
-      <p class="lede">Plan the day at your desk, then carry it with you. Dynadoro opens in a browser, on a computer or a phone, and there’s an app for the Mac.</p>
-      <div class="desk">
-        <picture class="desk-wide">
-          <source srcset="/shots/desk-light.webp 1280w, /shots/desk-light@2x.webp 2560w" sizes="(max-width: 1180px) 92vw, 1080px" media="(prefers-color-scheme: light)">
-          <img src="/shots/desk-dark.webp" srcset="/shots/desk-dark.webp 1280w, /shots/desk-dark@2x.webp 2560w" sizes="(max-width: 1180px) 92vw, 1080px" width="1280" height="800" loading="lazy" alt="Dynadoro in a desktop browser. Pages and tags are on the left; the plan is in the middle, with each line’s start time and length on the right and one line counting down.">
-        </picture>
-        <picture class="desk-phone wide-only">
-          <source srcset="/shots/run-light.webp" media="(prefers-color-scheme: light)">
-          <img src="/shots/run-dark.webp" width="780" height="1560" loading="lazy" alt="The same plan on a phone, with the same line counting down.">
-        </picture>
-      </div>
-      <ul class="facts">
-        <li><b>Nothing to install.</b> It opens in the browser you have. Installing it gives it its own icon and window.</li>
-        <li><b>Works with no connection.</b> Once it has opened, it opens again on a plane.</li>
-        <li><b>Your pages are yours.</b> They’re plain text, kept on your device. Export them all as Markdown whenever you like.</li>
-      </ul>
-    </section>
-
-    <section class="sec split" id="phone" aria-labelledby="phone-title">
+  <div id="demo">
+    <p id="says" class="good" aria-live="polite"><b>It fits by Friday.</b> <span>With 3 to spare.</span></p>
+    <div class="two">
       <div>
-        <h2 id="phone-title">Made for one thumb</h2>
-        <p class="lede">The timer sits at the bottom, where your thumb is. The keys you need for writing a plan sit right above the keyboard. Keep Dynadoro on screen while a block runs, so you hear it end.</p>
-        <dl class="pairs">
-          <div><dt>Swipe right</dt><dd>Check a line off</dd></div>
-          <div><dt>Swipe left</dt><dd>Start it, plan it for another day, or open it</dd></div>
-          <div><dt>Hold a line</dt><dd>Lift it and move it</dd></div>
-          <div><dt>Hold a number</dt><dd>Slide up or down to change it</dd></div>
-        </dl>
-        <div class="install" id="install">
-          <h3>Put it on your Home Screen</h3>
-          <div data-os="ios">
-            <h4>iPhone</h4>
-            <ol>
-              <li><a href="/app/">Open Dynadoro</a> in Safari.</li>
-              <li>Tap <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V3.5M8 7l4-3.5L16 7M7 11H5.5v9.5h13V11H17"/></svg> Share, then Add to Home Screen.</li>
-              <li>Open it from there. Do this before you write much: the Home Screen app keeps its own pages, apart from Safari’s. Sync brings them together.</li>
-            </ol>
-            <p class="small">On an iPhone, notifications only work from the Home Screen.</p>
-          </div>
-          <div data-os="android">
-            <h4>Android</h4>
-            <ol>
-              <li><a href="/app/">Open Dynadoro</a> in Chrome.</li>
-              <li>Open the browser’s menu and choose Install app or Add to Home screen.</li>
-              <li>Your pages come along.</li>
-            </ol>
-          </div>
-        </div>
+        <div class="ed"><div id="ink" aria-hidden="true"></div><textarea id="text" rows="8" spellcheck="false" autocomplete="off" autocapitalize="off" aria-label="A project you can edit. Each number is how many pomodoros a step takes, and !by fri is the deadline.">Launch the site !by fri
+  Home page copy - 3
+  Pricing page - 2
+  Hero illustration - 3
+  Build it - 4
+  Try it on three people - 2
+
+? fits</textarea></div>
+        <p class="hint">Type in it. Or make the week go wrong:</p>
+        <div class="does"><button type="button" data-do="tuesday">Lose Tuesday</button><button type="button" data-do="creep">Let the scope creep</button><button type="button" data-do="days">Ask for two more days</button><button type="button" data-do="reset">Start over</button></div>
+        <p class="keep"><a id="keep" href="/app/">Open this plan in the app</a></p>
       </div>
-      <div class="phones">
-        <picture>
-          <source srcset="/shots/write-light.webp" media="(prefers-color-scheme: light)">
-          <img src="/shots/write-dark.webp" width="780" height="1560" loading="lazy" alt="A project on a phone. A line is open, showing its pomodoros as dots big enough to tap.">
-        </picture>
-        <picture>
-          <source srcset="/shots/sheet-light.webp" media="(prefers-color-scheme: light)">
-          <img src="/shots/sheet-dark.webp" width="780" height="1560" loading="lazy" alt="The timer opened on a phone: the time left, pause, five more minutes, done and what comes next.">
-        </picture>
-      </div>
-    </section>
+      <div><div id="board"></div></div>
+    </div>
+    <p class="key"><span><i></i>One square is a pomodoro: 25 minutes of work</span><span><i class="o"></i>Your other projects</span><span>A day holds five, unless you say otherwise</span></p>
+  </div>
 
-    <section class="sec split flip" id="modes" aria-labelledby="modes-title">
-      <div>
-        <h2 id="modes-title">A day, or a whole project</h2>
-        <p class="lede">In a plan, numbers are minutes. In a project they’re pomodoros, 25 minutes of focus each unless you change it, and you fill them in over days.</p>
-        <dl class="pairs">
-          <div><dt><code>Task - 20</code></dt><dd>A dash and a number make a line something to do. With no length, it’s a note.</dd></div>
-          <div><dt><code>1.5h</code> <code>20m</code> <code>2p</code></dt><dd>Hours, minutes or pomodoros, on any page</dd></div>
-          <div><dt>Indent</dt><dd>Lines underneath are steps, and the parent adds them up. What you haven’t split yet shows as spare; too much shows in gold.</dd></div>
-          <div><dt><code>? left</code></dt><dd>Ask the page. Also finish, focus, breaks, next, days and done.</dd></div>
-          <div><dt><code>#deep</code> <code>[[Launch]]</code></dt><dd>Tag a line, or link to another page</dd></div>
-        </dl>
-      </div>
-      <article class="pg" data-page data-kind="project" data-name="Newsletter" data-progress='{"first issue › pick a subject":1,"first issue › write it":1,"ask three readers":2}'>
-        <header>
-          <div><h3>Newsletter</h3><p class="pg-sum">Numbers are pomodoros.</p></div>
-          <button type="button" class="btn main pg-go" hidden>Start</button>
-        </header>
-        <div class="lg">
-          <div class="lg-ink" aria-hidden="true"></div>
-          <textarea rows="10" spellcheck="false" autocomplete="off" autocapitalize="sentences" aria-label="Newsletter, a project you can edit. A line with a number is a step of that many pomodoros.">First issue - 6
-  Pick a subject - 1
-  Write it - 3
-    one idea, not three
-Sign-up page - 2
-  Words - 1
-  Build it - 2
-Ask three readers - 2
+  <section><div class="half">
+    <div><h2>Tuesday gets a timetable.</h2><p class="say">On the day, the same kind of page works in minutes. Each line says when it starts, and <code>? finish</code> says when you’ll be done. Lunch counts.</p></div>
+    <div class="led" role="img" aria-label="Tuesday: Email at 11:00 for 20 minutes. Pricing page at 11:20, two pomodoros, 55 minutes with the break between them. Lunch at 12:15. Numbers for the proposal at 12:55. Finish: 1:20 if you start now.">
+      <div><span>Email - <b>20</b></span><em>11:00</em><em class="d">20m</em></div>
+      <div><span>Pricing page - <b>2p</b></span><em>11:20</em><em class="d">55m</em></div>
+      <div class="br"><span>lunch - <b>40</b></span><em>12:15</em><em class="d">40m</em></div>
+      <div><span>Numbers for the proposal - <b>1p</b></span><em>12:55</em><em class="d">25m</em></div>
+      <div class="q"><span>? finish</span><em class="a">if you start now, 1:20 PM</em></div>
+    </div>
+  </div></section>
 
-? left</textarea>
-          <div class="lg-ans"></div>
-        </div>
-        <footer><p>Tap a dot to log a pomodoro.</p><a class="pg-keep" href="/app/">Open this page in the app</a></footer>
-      </article>
-    </section>
+  <section><div class="half">
+    <div><h2>Then do one square.</h2><p class="say">Most planners stop at the plan. Here you press Start, and the line you’re on counts down right where you wrote it. Twenty-five minutes later it chimes and you take a break.</p><p class="say">You can hear which way you’re going. Into focus, the sound falls and settles. Out of it, it rises and opens.</p><p class="does"><button type="button" data-snd="focus">Hear focus</button><button type="button" data-snd="break">Hear the break</button></p></div>
+    <div><button type="button" id="one" aria-label="Start the square"><u></u><span>Home page copy</span><b>17:00</b></button><p class="cap">Press it. Here, a minute takes a second.</p></div>
+  </div></section>
 
-    <section class="sec split" id="sync" aria-labelledby="sync-title">
-      <div>
-        <h2 id="sync-title">In step, and still private</h2>
-        <p class="lede">Sign in with Google on each device and your pages, settings and running timer stay the same on all of them. Pause on your phone and your Mac follows.</p>
-        <p>Everything is encrypted on your device before it’s sent, with a key we never get. Sync and live links are optional. Without them, what you write in the browser stays there.</p>
-        <p>To work on a page with someone else, send them a live link. No account needed on either side. Anyone who has the link can read and edit that page.</p>
-      </div>
-      <div class="limits">
-        <h3>What to know first</h3>
-        <dl>
-          <dt>Keep your recovery key</dt>
-          <dd>A new device needs it, by scanning a code from a device you’re signed in on or by typing it. If you lose the key and every signed-in device, the synced copy can’t be opened again, by you or by us.</dd>
-          <dt>What we can see</dt>
-          <dd>Your email address and account ID, how much you’ve stored and when it changes. Never the words.</dd>
-          <dt>What encryption can’t do here</dt>
-          <dd>In a browser, the code that does the encrypting comes from this site, so you’re trusting us to serve it honestly. It’s <a href="https://github.com/manghat/dynadoro">all public</a>, and you can run your own server.</dd>
-        </dl>
-        <p class="small"><a href="/privacy">The whole privacy page</a> is short.</p>
-      </div>
-    </section>
+  <section><div class="half">
+    <div><h2>You’ll guess wrong. It writes that down.</h2><p class="say">What a step took stays next to what you said it would. A few projects in, you’ll know that when you write 2, you mean 3.</p></div>
+    <div class="guess" role="img" aria-label="Home page copy: guessed 3, took 5. Pricing page: guessed 2, took 1. Hero illustration: guessed 3, took 3.">
+      <div>Home page copy<p><i></i><i></i><i></i><i class="v"></i><i class="v"></i></p><em class="v">5/3</em></div>
+      <div>Pricing page<p><i></i><i class="e"></i></p><em class="u">1 under</em></div>
+      <div>Hero illustration<p><i></i><i></i><i></i></p><em>3/3</em></div>
+    </div>
+  </div></section>
 
-    <section class="sec" id="sound" aria-labelledby="sound-title">
-      <h2 id="sound-title">You can hear which way you’re going</h2>
-      <p class="lede">Going into focus, the sound falls and settles. Coming out, it rises and opens. Pick one of four, or none.</p>
-      <ul class="sounds" id="sounds">
-        <li><b>Singing bowl</b><button type="button" data-snd="bowl-focus">Focus</button><button type="button" class="b" data-snd="bowl-break">Break</button></li>
-        <li><b>Kalimba</b><button type="button" data-snd="kalimba-focus">Focus</button><button type="button" class="b" data-snd="kalimba-break">Break</button></li>
-        <li><b>Glass</b><button type="button" data-snd="glass-focus">Focus</button><button type="button" class="b" data-snd="glass-break">Break</button></li>
-        <li><b>Tide</b><button type="button" data-snd="tide-focus">Focus</button><button type="button" class="b" data-snd="tide-break">Break</button></li>
-      </ul>
-    </section>
+  <section><h2>All your projects share the same Tuesday.</h2><p class="say">So Dynadoro counts them together. Each flag is a deadline, and the thin line before it is how long you can still put it off.</p>
+    <div class="shot"><picture><source srcset="/shots/runway-light.webp" media="(prefers-color-scheme: light)"><img src="/shots/runway-dark.webp" width="2560" height="1200" loading="lazy" alt="Four projects on one timeline, each with a deadline flag, its slack and the days it’s planned on. One is marked too much by Wednesday."></picture></div></section>
 
-    <section class="sec keys-sec" id="keys" aria-labelledby="keys-title">
-      <h2 id="keys-title">Your hands stay on the keyboard</h2>
-      <dl class="keys" id="keylist">
-        <div><dt><kbd>⌘↵</kbd></dt><dd>Start the line you’re on</dd></div>
-        <div><dt><kbd>⌘P</kbd></dt><dd>Pause, even while typing</dd></div>
-        <div><dt><kbd>⌘D</kbd></dt><dd>Done with this one</dd></div>
-        <div><dt><kbd>⇧⌘F</kbd></dt><dd>Dim everything but the running line</dd></div>
-        <div><dt><kbd>⌘K</kbd></dt><dd>Go to a page, a line or a command</dd></div>
-        <div><dt><kbd>⌘.</kbd></dt><dd>Open a line as its own page</dd></div>
-      </dl>
-    </section>
+  <section><h2>It goes where you go.</h2><p class="say">Open it in any browser, and it opens again on a plane. Put it on your phone’s Home Screen and the timer sits under your thumb. On a Mac, the countdown lives in the menu bar, and ⌃⌥Space brings up your page from anywhere.</p>
+    <div class="desk"><picture><source srcset="/shots/desk-light.webp" media="(prefers-color-scheme: light)"><img src="/shots/desk-dark.webp" width="2560" height="1600" loading="lazy" alt="Dynadoro in a desktop browser. Pages are on the left; the day is in the middle, with one line counting down."></picture><picture class="ph"><source srcset="/shots/run-light.webp" media="(prefers-color-scheme: light)"><img src="/shots/run-dark.webp" width="780" height="1560" loading="lazy" alt="The same day on a phone, with the same line counting down."></picture></div>
+    <p class="say"><a href="/install">How to install it</a>, on a phone or a Mac.</p></section>
 
-    <section class="sec split" id="get" aria-labelledby="get-title">
-      <div>
-        <h2 id="get-title">On a Mac, it lives in the menu bar</h2>
-        <p class="lede">The same pages and the same timer, there even when no window is open.</p>
-        <ul class="facts stack">
-          <li><b>The time left, in the menu bar.</b> As a clock, a pie, a moon, words, or nothing at all.</li>
-          <li><b>Your page from anywhere.</b> <kbd>⌃⌥Space</kbd> opens a small panel with the timer and the page to type on.</li>
-          <li><b>A timer that floats.</b> <kbd>⇧⌘M</kbd> keeps a small one above your other windows.</li>
-          <li><b>Pages as files.</b> Each is a Markdown file in a folder you choose. Edit one elsewhere and it changes here.</li>
-        </ul>
-      </div>
-      <div class="install-mac">
-        <h3>Paste this into Terminal</h3>
-        <div class="cmd"><code id="cmd">curl -fsSL https://dynadoro.app/install.sh | bash</code><button type="button" id="copy" hidden>Copy</button></div>
-        <p class="small">Any Mac on macOS 13 or later.</p>
-        <h3>Or</h3>
-        <ul>
-          <li><b>Homebrew:</b> <code>brew install --cask manghat/dynadoro/dynadoro</code></li>
-          <li><b>Download</b> <a href="https://github.com/manghat/dynadoro/releases/latest/download/Dynadoro.zip">Dynadoro.zip</a> and drag it to Applications. It isn’t notarised by Apple, so the first time, macOS says it can’t check it: go to System Settings, Privacy &amp; Security, and click Open Anyway.</li>
-          <li><b>Build it</b> from the <a href="https://github.com/manghat/dynadoro">source</a>. It’s open, under the MIT licence.</li>
-        </ul>
-        <p class="small">Already writing in the browser? Sign in on both to bring your pages over, or use Export all in Settings and import them on the Mac.</p>
-      </div>
-    </section>
+  <section id="text-file"><div class="half">
+    <div><h2>It’s a text file.</h2><p class="say">On a Mac, every page is a Markdown file in a folder you choose. Edit it in Vim and the app follows. Grep it, commit it, or leave with it.</p></div>
+    <pre><span class="m">$ cat "Launch the site.md"</span>
+<span class="m">---
+tempo: 1
+id: launch
+kind: project
+progress:
+  home page copy: 3
+due: 2027-01-08
+---</span>
+- [x] Home page copy - <b>3</b>
+  - say what it does in one line
+- [ ] Pricing page - <b>2</b>
+- [ ] Hero illustration - <b>3</b> !2027-01-06
+- [ ] Build it - <b>4</b>
+- [ ] Try it on three people - <b>2</b></pre>
+  </div></section>
 
-    <section class="last">
-      <p class="ask">? next</p>
-      <p><a class="btn main" href="/app/">Open Dynadoro</a></p>
-    </section>
-  </main>
+  <section id="questions"><h2>What you were about to ask</h2>
+    <dl class="faq">
+      <div><dt>Isn’t this a pomodoro timer?</dt><dd>There’s one inside. A timer knows about the next 25 minutes. This also knows about Friday.</dd></div>
+      <div><dt>Why not just estimate in hours?</dt><dd>You can: write <code>1.5h</code> or <code>20m</code>. But “two of these” is a guess you can make quickly, and every one is the same size, so you can check it later.</dd></div>
+      <div><dt>Is it Electron?</dt><dd>No. The Mac app is Swift around the system’s own WebKit, with plain JavaScript and no framework. The download is 4 MB.</dd></div>
+      <div><dt>Is there AI in it?</dt><dd>No. It’s addition.</dd></div>
+      <div><dt>Where does my stuff live?</dt><dd>On your device: in your browser, or as files on your Mac. You don’t need an account, and there are no analytics, here or in the app. The Mac app checks GitHub for updates once a day, and you can turn that off. The <a href="/privacy">privacy page</a> is short.</dd></div>
+      <div><dt>What can’t it do?</dt><dd>Split one step across two days. Read your calendar. Run natively on Windows, Linux or a phone: use it in the browser there. And Apple hasn’t notarised the Mac app yet, so a copy you download by hand needs <a href="/install#open-anyway">a trip to System Settings</a> the first time.</dd></div>
+      <div><dt>Is it open source?</dt><dd>All of it, server included, under MIT. <a href="https://github.com/manghat/dynadoro">Read it here</a>.</dd></div>
+    </dl></section>
 
-  <footer class="foot">
-    <span class="brand"><span class="mark" aria-hidden="true"></span>dynadoro</span>
-    <nav aria-label="More"><a href="/privacy">Privacy</a><a href="https://github.com/manghat/dynadoro">Source</a></nav>
-  </footer>
+  <section class="end"><h2>Find out about Friday.</h2><a class="btn" href="/app/">Plan something</a><br><code>brew install --cask manghat/dynadoro/dynadoro</code></section>
+</main>
+<footer class="w"><span>Dynadoro</span><a href="/install">Install</a><a href="/privacy">Privacy</a><a href="https://github.com/manghat/dynadoro">Source</a></footer>
 </body>
 </html>

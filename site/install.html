@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="dark light">
+  <meta name="theme-color" content="#0e0d0c" media="(prefers-color-scheme: dark)">
+  <meta name="theme-color" content="#faf7f2" media="(prefers-color-scheme: light)">
+  <title>Install Dynadoro</title>
+  <meta name="description" content="Use Dynadoro in a browser, put it on a phone, or get the Mac app.">
+  <link rel="icon" type="image/png" href="/favicon.png">
+  <link rel="apple-touch-icon" href="/icon.png">
+  <link rel="preload" href="/app/fonts/JetBrainsMono-latin.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/site.css">
+  <script src="/site.js" defer></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="w top"><a class="brand" href="/" aria-label="Dynadoro"><span class="mark" aria-hidden="true"></span>dynadoro</a><nav aria-label="Main"><a href="/app/">Open Dynadoro</a></nav></header>
+<main class="doc" id="main">
+  <h1>You may not need to install it.</h1>
+  <p class="lead"><a href="/app/">Open Dynadoro</a> in any browser and start writing. Once it has opened, it opens again with no connection. Installing it gets you an icon of its own, and on a Mac, a good deal more.</p>
+  <nav class="jump" aria-label="On this page"><a href="#mac">Mac</a><a href="#iphone">iPhone</a><a href="#android">Android</a></nav>
+
+  <h2 id="mac">Mac</h2>
+  <p>The Mac app keeps the countdown in your menu bar. <kbd>⌃⌥Space</kbd> brings up your page from anywhere, <kbd>⇧⌘M</kbd> floats a small timer over your other windows, and every page is a Markdown file in a folder you choose. It runs on macOS 13 or later, Apple silicon or Intel.</p>
+  <h3>Paste this into Terminal</h3>
+  <div class="cmd"><code>curl -fsSL https://dynadoro.app/install.sh | bash</code><button type="button" data-copy hidden>Copy</button></div>
+  <p class="small"><a href="/install.sh">Read the script first</a>, if you like. It’s short.</p>
+  <h3>Or use Homebrew</h3>
+  <div class="cmd"><code>brew install --cask manghat/dynadoro/dynadoro</code><button type="button" data-copy hidden>Copy</button></div>
+  <h3 id="open-anyway">Or download it</h3>
+  <p>Get <a href="https://github.com/manghat/dynadoro/releases/latest/download/Dynadoro.zip">Dynadoro.zip</a> and drag the app to Applications. Apple hasn’t notarised it yet, so the first time you open it, macOS says it can’t check it:</p>
+  <ol class="steps">
+    <li>Open System Settings, then Privacy &amp; Security.</li>
+    <li>Scroll down to the line about Dynadoro and click Open Anyway.</li>
+  </ol>
+  <p class="small">The two commands above don’t run into this.</p>
+  <h3>Or build it yourself</h3>
+  <p>It’s all in <a href="https://github.com/manghat/dynadoro#build-from-source">the source</a>, under the MIT licence.</p>
+  <h3>Bringing your pages from the browser</h3>
+  <p>In the browser, choose Export all in Settings. On the Mac, choose Import Markdown in the File menu.</p>
+
+  <h2 id="iphone">iPhone</h2>
+  <ol class="steps">
+    <li><a href="/app/">Open Dynadoro</a> in Safari.</li>
+    <li>Tap <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V3.5M8 7l4-3.5L16 7M7 11H5.5v9.5h13V11H17"/></svg> Share, then Add to Home Screen.</li>
+    <li>Open it from there.</li>
+  </ol>
+  <p>Do this before you write much: the Home Screen app keeps its own pages, apart from Safari’s. Notifications only work from the Home Screen.</p>
+
+  <h2 id="android">Android</h2>
+  <ol class="steps">
+    <li><a href="/app/">Open Dynadoro</a> in Chrome.</li>
+    <li>Open the browser’s menu and choose Install app or Add to Home screen.</li>
+  </ol>
+  <p>The pages you’ve already written come along.</p>
+
+  <h2>On any phone</h2>
+  <p>Keep Dynadoro on screen while a block runs, so you hear it end. Swipe a line right to check it off, and left to start it or plan it for another day.</p>
+</main>
+<footer class="w"><span>Dynadoro</span><a href="/privacy">Privacy</a><a href="https://github.com/manghat/dynadoro">Source</a></footer>
+</body>
+</html>

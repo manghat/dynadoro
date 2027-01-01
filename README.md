@@ -1,6 +1,21 @@
 # Dynadoro
 
-A timer you drive with plain text, in any browser, on a phone and on a Mac. Write your day or your project like a note; Dynadoro answers each line on the right and runs the timer, block after block.
+Your to-do list has no idea how big Tuesday is. Dynadoro does.
+
+Write a project as an outline and give each step a number of pomodoros. Dynadoro knows how much a day holds, so it can tell you on Monday that Friday won't work. Then press Start, and the line you're on counts down where you wrote it. It's as if Dynalist and a pomodoro timer had a baby, and the baby was good at arithmetic.
+
+```
+Launch the site !by fri
+  Home page copy - 3
+  Pricing page - 2
+  Hero illustration - 3
+  Build it - 4
+  Try it on three people - 2
+
+? fits                                yes, 3p to spare by Fri
+```
+
+On the day, the same kind of page works in minutes:
 
 ```
 Write the proposal - 45                 10:00 am   45m
@@ -11,6 +26,8 @@ Ship pricing - 1.5h                     11:25 am  1h 30m
 
 ? finish                          if you start now, 12:55 pm
 ```
+
+It runs in any browser, on a phone and on a Mac, and your pages are plain text.
 
 ## Use it
 
@@ -56,7 +73,11 @@ Dynadoro was called Tempo until 2.7. Updating from Tempo renames the app and mov
 - **A page you write on, like a notepad.** Dynadoro answers each line on the right: start times and durations for a day plan, dots and counts for a project, a live countdown on the line that's running, which also fills up behind the text. Any line without a time is a note, so keep links, details and ideas between tasks (click a link to open it).
 - **Two modes.** A *day plan* runs blocks back to back with live start and end times. A *project* is a breakdown in pomodoros that you fill in over days. The title says which: "numbers are minutes" or "numbers are pomodoros".
 - **Go deeper by indenting.** Indent a line under another to break it into steps. Parents add up their steps. A parent's own number is its estimate: it counts in full until the steps add up to more (the extra shows in gold), and the part not split into steps yet shows as *spare*. Click a bullet (or ⌘.) to open a line as its own page so only it exists, and Start runs just that branch; the arrow beside a bullet folds. Big steps get a `split` nudge; a branch glows when its last step is done. See `docs/OUTLINE.md`.
-- **Ask questions inline.** Start a line with `?`. Day plans: `? finish`, `? left`, `? focus`, `? breaks`, `? next`, `? wins`. Projects: `? left`, `? days`, `? done`, `? next`, `? wins`. Indented under a branch, a question answers for that branch.
+- **Dates.** Type `!` after a line, then a day: `!wed` is when you'll do it, `!by 15 jan` is when it's due, and a line can have both. `!every mon` comes back each Monday after you check it off. The date shows as a chip: click it to change it, or drag it to move it by days.
+- **Ahead (⇧⌘A).** Dated work from all your pages, by day, by week or as a runway: how full each day is, what's due, and how long you can still put it off. A day holds five pomodoros and weekends are off until you say otherwise (Settings → Days).
+- **Lay it out.** Gives a project's steps days of their own, as a suggestion you keep or drop. It never moves a day you chose.
+- **Came due.** Work whose day has come is offered under Today. Nothing is added until you take it.
+- **Ask questions inline.** Start a line with `?`. Day plans: `? finish`, `? left`, `? focus`, `? breaks`, `? next`, `? wins`. Projects: `? left`, `? days`, `? done`, `? next`, `? wins`, and `? fits` when there's a due date. Indented under a branch, a question answers for that branch.
 - **Tags that nest.** Type `#work/clients` and the tag sits under `#work`. The sidebar lists every tag with counts; click one for every line that has it, on every page. ⌘-click a tag in the text to show only those lines (Esc shows everything). Typing `#` suggests tags you use, then a starter set to begin with: `#essential`, `#quick`, `#deep`, `#waiting` and `#someday`, each in its own quiet colour (Settings → Tags renames, recolours, adds or removes them). `# later`, with a space, is still a comment.
 - **Wiki links.** `[[Launch]]` links to a page, `[[Launch › Pricing]]` to a line in it (it opens zoomed into that line), and `[[Pricing]]` to a line on the same page. Type `[[` for suggestions. A link to a page that doesn't exist yet is dashed and makes the page when you open it. `[label](https://…)` links to the web. Under each page, *Linked from* lists the lines elsewhere that point to it.
 - **Light or dark, and type you tune.** Settings → Theme: System, Light (warm paper) or Dark. Settings → Type: Mono, Allo or System, weight, cursor style, line spacing and letter spacing.
@@ -85,6 +106,8 @@ Dynadoro was called Tempo until 2.7. Updating from Tempo renames the app and mov
 | `[[Page]]`, `[[Page › Line]]` | A link to a page, or to a line in it. `[label](https://…)` links to the web. |
 | indented line | A step inside the line above. Indented notes under a task are its notes. |
 | `✓ Task - 20` or `[x] Task - 20` | Checked off. |
+| `Task - 3 !wed` | Do it on Wednesday. Also `!8 jan`, `!tomorrow` or `!every mon`. |
+| `Task - 3 !by fri` | Due by Friday. |
 | `? finish` | A question, answered on the right. |
 
 **Day plan**
@@ -157,6 +180,7 @@ Every timer key has ⌘, so it works while you type. They're all in the **Timer*
 | ⌘G / ⇧⌘G | Next / previous match (also ↵ / ⇧↵ in the search field) |
 | ⌘1…9 | Jump to a plan or project (in sidebar order) |
 | ⌘N / ⇧⌘N | New plan / new project |
+| ⇧⌘A | Ahead |
 | ⌃⌥Space | Menu bar panel, from anywhere |
 | ⌘, | Settings |
 
@@ -174,7 +198,7 @@ More: `docs/PRODUCT.md` (direction and decisions), `docs/ARCHITECTURE.md` (how t
 
 ## Launch page
 
-`site/` is a static front page with two live pages you can edit. No external requests, no trackers. Those pages run on `packages/core`, the app's own parser and timer, bundled into `site/demo.js`. That file and the app at `site/app/` are built at deploy (`buildCommand` in `vercel.json`) and aren't in git, so build them before looking at the page here:
+`site/` is a static front page with a planner you can type in, an install page and the privacy page. No external requests, no trackers. The planner runs on `packages/core`, the app's own parser and dates, bundled into `site/demo.js`. That file and the app at `site/app/` are built at deploy (`buildCommand` in `vercel.json`) and aren't in git, so build them before looking at the page here:
 
 ```bash
 bun install
@@ -183,4 +207,4 @@ bun build site/demo.ts --minify --outfile site/demo.js
 node site/serve.mjs 4217   # then open http://localhost:4217/
 ```
 
-The font and sounds come from the app (`/app/fonts/`, `/app/sounds/`). `site/shots.mjs` takes the page's pictures from the built app. `site/icon.png` comes from the app icon.
+The font and sounds come from the app (`/app/fonts/`, `/app/sounds/`). `site/shots.mjs` takes the page's pictures from the built app, with blood-browser. `site/icon.png` comes from the app icon.
