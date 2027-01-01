@@ -52,7 +52,7 @@ export const blankDoc = (src: Source, kind: Kind, name = "", text = ""): Doc =>
 
 function fresh(src: Source): AppState {
   const a = blankDoc(src, "plan", "Today", SAMPLE_PLAN), b = blankDoc(src, "project", "Launch", SAMPLE_PROJECT);
-  return { v: 4, current: a.id, docs: [a, b], settings: defaults(), pomoStreak: 0, run: null, onDisk: false, folder: null, folders: null, unmade: [], unsynced: [], wins: { day: "", n: 0 } };
+  return { v: 4, current: a.id, docs: [a, b], settings: { ...defaults(), planForDates: true }, pomoStreak: 0, run: null, onDisk: false, folder: null, folders: null, unmade: [], unsynced: [], wins: { day: "", n: 0 } };
 }
 
 const isObj = (x: unknown): x is Record<string, any> => !!x && typeof x === "object";
@@ -106,7 +106,7 @@ function fromV1(s: Record<string, any>, src: Source): AppState {
   const plan = blankDoc(src, "plan", "Today", t.plan != null ? t.plan : SAMPLE_PLAN);
   const proj = blankDoc(src, "project", "My project", t.project != null ? t.project : SAMPLE_PROJECT);
   proj.progress = { ...s.progress };
-  const settings = defaults();
+  const settings: Settings = { ...defaults(), planForDates: true };
   for (const k of ["pomo", "short", "long", "longEvery", "autoBreak"]) if (old[k] != null) (settings as Record<string, unknown>)[k] = old[k];
   settings.sound = old.sound === false ? "off" : "bowl";
   const out: AppState = { v: 4, current: s.mode === "project" ? proj.id : plan.id, docs: [plan, proj], settings, pomoStreak: s.pomoStreak || 0, run: null, onDisk: false, folder: null, folders: null, unmade: [], unsynced: [], wins: { day: "", n: 0 } };

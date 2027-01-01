@@ -146,7 +146,7 @@
         : kept ? `Keeps ${P(kept)} free for ${esc([...p.kept.keys()].slice(0, 2).join(' and '))}${p.kept.size > 2 ? ' and more' : ''}` : !p.firm ? 'There’s no deadline, so it starts with the next two weeks' : p.by - last > 0 ? `${many(p.by - last, 'day')} to spare` : 'Right up to the deadline';
       lay.innerHTML = `<div><b>${n ? `${many(n, 'step')}, ${name(Math.min(...ds))}${last > Math.min(...ds) ? ` to ${name(last)}` : ''}` : 'No room before the deadline'}</b><span>${note}</span></div>
         <div class="dd-seg" role="group" aria-label="Pace">${[['soon', 'Soonest'], ['steady', 'Steady'], ['late', 'Latest']].map(([k, s]) => `<button type="button" data-pace="${k}" aria-pressed="${p.pace === k}">${s}</button>`).join('')}</div>
-        <button type="button" class="dd-quiet" data-do="drop">Esc</button><button type="button" class="dd-go keep" data-do="keep"${n ? '' : ' disabled'}>Keep <kbd>↵</kbd></button>`;
+        <button type="button" class="dd-quiet" data-do="drop">Cancel <kbd>esc</kbd></button><button type="button" class="dd-go keep" data-do="keep"${n ? '' : ' disabled'}>Keep <kbd>↵</kbd></button>`;
     }
     const pace = (k) => { E.layOut(E.plan.root, k); draw(); const b = $('.keep', lay); if (b) b.focus({ preventScroll: true }); };
     lay.addEventListener('mousedown', (e) => e.preventDefault());

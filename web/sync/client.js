@@ -9,6 +9,7 @@
 //   untouched(id) → bool,          // a sample page nobody edited
 //   busy() → bool,                 // mid-composition or mid-drag: apply later
 //   backup(),                      // before the first account sync
+//   joined(),                      // optional: this device just joined an account that has pages already
 //   changed(),                     // status or links changed: redraw
 //   note(text) }
 (function (root) {
@@ -307,7 +308,7 @@
         // Every page this device knew about is gone at once: that's lost storage, not a decision. Join afresh.
         const known = base ? Object.keys(base.pages || {}) : [];
         if (known.length > 1 && !known.some((id) => mine.pages[id])) base = null;
-        if (!base && theirs) ({ local, base } = firstJoin(local, theirs));
+        if (!base && theirs) { ({ local, base } = firstJoin(local, theirs)); if (host.joined) host.joined(); }
         const merged = M.mergeVault(base, local, theirs), placed = joinViews(st.base, theirs);
         if (merged.settings) merged.settings = withViews(merged.settings, st.views);
         // `local` has the words to keep for these pages; they aren't merged again.

@@ -5,6 +5,7 @@ import { Transaction } from "@codemirror/state";
 import { calm, type Controller } from "./controller";
 import type { Num } from "./commands";
 import { stepNumber } from "./text";
+import { tried } from "@/state/tried";
 
 const NOTCH = 18;
 export interface Dial { turn(y: number, fine?: boolean): void; release(): void; cancel(): void }
@@ -13,7 +14,7 @@ export function dial(c: Controller, n: Num, y0: number, felt?: () => void): Dial
   const el = document.createElement("div"); el.className = "lg-dial"; el.setAttribute("aria-hidden", "true"); const b = over.getBoundingClientRect();
   Object.assign(el.style, { left: `${at.left - b.left}px`, top: `${(at.top + at.bottom) / 2 - b.top}px`, minWidth: `${end.right - at.left}px` }); over.append(el);
   document.body.classList.add("lg-dialing"); c.host.parentElement!.classList.add("dialing");
-  let to = n.to, value = n.value, acc = 0, y = y0, v = 0, t = performance.now(), fine = false, moved = false, raf = 0, closed = false, text = c.text;
+  let to = n.to, value = n.value, acc = 0, y = y0, v = 0, t = performance.now(), fine = false, moved = false, undone = false, raf = 0, closed = false, text = c.text;
   const draw = () => {
     const seq: (number | null)[] = [value]; let a = value, z = value;
     for (let i = 0; i < 2; i++) { const p = stepNumber(a, n.unit, -1, fine), q = stepNumber(z, n.unit, 1, fine); seq.unshift(p === a ? null : p); seq.push(q === z ? null : q); a = p; z = q; }
@@ -40,9 +41,9 @@ export function dial(c: Controller, n: Num, y0: number, felt?: () => void): Dial
   const close = () => {
     if (closed) return; closed = true; cancelAnimationFrame(raf); el.remove(); document.body.classList.remove("lg-dialing"); c.host.parentElement?.classList.remove("dialing");
     removeEventListener("keydown", key, true); removeEventListener("blur", close);
-    if (moved) view.dispatch({ annotations: isolateHistory.of("full") });
+    if (moved) { view.dispatch({ annotations: isolateHistory.of("full") }); if (!undone) tried.tick("turn"); }
   };
-  const cancel = () => { const was = moved; close(); if (was) undo(view); };
+  const cancel = () => { const was = moved; undone = true; close(); if (was) undo(view); };
   const key = (e: KeyboardEvent) => { if (/^(Shift|Meta|Alt|Control)$/.test(e.key)) return; if (e.key !== "Escape") return close(); e.preventDefault(); e.stopPropagation(); cancel(); };
   addEventListener("keydown", key, true); addEventListener("blur", close); draw();
   return {

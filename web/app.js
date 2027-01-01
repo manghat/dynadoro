@@ -79,7 +79,7 @@ Marketing and planning - 3
 
   function fresh() {
     const a = blankDoc('plan', 'Today', SAMPLE_PLAN), b = blankDoc('project', 'Launch', SAMPLE_PROJECT);
-    return { v: 4, current: a.id, docs: [a, b], settings: { ...DEFAULT_SETTINGS }, pomoStreak: 0, run: null, onDisk: false, folder: null, folders: null, unmade: [], unsynced: [], wins: { day: '', n: 0 } };
+    return { v: 4, current: a.id, docs: [a, b], settings: { ...DEFAULT_SETTINGS, planForDates: true }, pomoStreak: 0, run: null, onDisk: false, folder: null, folders: null, unmade: [], unsynced: [], wins: { day: '', n: 0 } };
   }
 
   const PLACED = new Set(); // pages whose folder came from the account, before their files know
@@ -95,12 +95,6 @@ Marketing and planning - 3
       s.settings = { ...DEFAULT_SETTINGS, ...s.settings };
       // A confirmed start is the default (owner, Dec 2026). Builds before 2.x defaulted to 'away'; move those over once.
       if (!s.settings.startNextSet) { if (s.settings.startNext === 'away') s.settings.startNext = 'ask'; s.settings.startNextSet = true; }
-      // Dates took the Tomorrow list's place (owner, Jan 2027). One with something written on it stays until you take it off.
-      if (!s.settings.planForDates) {
-        const t = (x) => s.docs.find((d) => d && d.kind === 'plan' && (x.id ? d.id === x.id : String(d.name || '').trim().toLowerCase() === 'tomorrow'));
-        if (Array.isArray(s.settings.planFor)) s.settings.planFor = s.settings.planFor.filter((x) => { const d = x && x.name === 'Tomorrow' ? t(x) : null; return !(x && x.name === 'Tomorrow') || !!(d && String(d.text || '').trim()); });
-        s.settings.planForDates = true;
-      }
       s.onDisk = !!s.onDisk; if (typeof s.folder !== 'string' || !s.folder) s.folder = null;
       s.unsynced = Array.isArray(s.unsynced) ? s.unsynced.filter((x) => typeof x === 'string') : [];
       s.docs = s.docs.filter((d) => d && typeof d === 'object');
@@ -132,7 +126,7 @@ Marketing and planning - 3
     const plan = blankDoc('plan', 'Today', t.plan != null ? t.plan : SAMPLE_PLAN);
     const proj = blankDoc('project', 'My project', t.project != null ? t.project : SAMPLE_PROJECT);
     proj.progress = { ...(s.progress || {}) };
-    const settings = { ...DEFAULT_SETTINGS };
+    const settings = { ...DEFAULT_SETTINGS, planForDates: true };
     ['pomo', 'short', 'long', 'longEvery', 'autoBreak'].forEach((k) => { if (old[k] != null) settings[k] = old[k]; });
     settings.sound = old.sound === false ? 'off' : 'bowl';
     const out = { v: 4, current: s.mode === 'project' ? proj.id : plan.id, docs: [plan, proj], settings, pomoStreak: s.pomoStreak || 0, run: null, onDisk: false, folder: null, folders: null, unmade: [], unsynced: [], wins: { day: '', n: 0 } };
@@ -1202,11 +1196,67 @@ Marketing and planning - 3
   // Renaming or re-parenting a line keeps its logged pomodoros, fold and zoom (carryKeys).
   function onDocText(doc, text) {
     carryKeys(doc, doc.text, text);
+    tryWrote(doc);
     doc.text = text; doc.updated = Date.now();
     typedAt.set(doc.id, Date.now()); // an outside edit to a page you're typing in becomes its own page (applyDisk)
     save();
     if (S.run && S.run.docId === doc.id) { scheduleRunSync(); if (runLineChecked(doc)) flushRunSync(); }
     renderAll();
+  }
+
+  // ─── Things to try (docs/ARCHITECTURE.md, "Things to try") ───
+  // A short list in the sidebar on someone's first days. `S.tryDay` is { did: [item], away }, and only a first launch with
+  // no pages from before makes it: without one there is never a list. It stays on this Mac. It isn't a setting, because
+  // settings go to the account, and every device that joined would pass for someone new.
+  // An item ticks on the result, however you got there. The web app's is apps/web/src/state/tried.ts: same words, same rules.
+  const TRY_DAY = [
+    ['write', 'Write something you’ll do today, like <code>Reply to Sam - 10</code>'],
+    ['start', 'With the caret on it, press <b>⌘↵</b> to start'],
+    ['done', 'Check it off before its time is up: <b>⌘D</b>'],
+    ['turn', 'Press on a number and drag up or down'],
+    ...(isNative ? [['panel', 'Close this window, then press <b>⌃⌥Space</b>']] : []),
+  ];
+  const tryState = () => { const t = S.tryDay; return t && typeof t === 'object' && Array.isArray(t.did) ? t : null; };
+  const tryLeft = (t) => TRY_DAY.filter(([k]) => !t.did.includes(k)).length;
+  function tryStart() { if (PRIMARY && !Sync.account()) S.tryDay = { did: [], away: false }; }
+  function tryNever() { if (!S.tryDay) return; delete S.tryDay; save(); if (!IS_POP) renderTry(); }
+  // Finished: the last tick was seen, so the list isn't there the next time.
+  function tryBoot() { const t = PRIMARY && tryState(); if (t && !tryLeft(t)) t.away = true; }
+  function tryTick(k) {
+    const t = tryState(); if (!t || t.did.includes(k)) return;
+    t.did.push(k); save(); if (!IS_POP) renderTry();
+  }
+  // A line with a length is theirs, once the typing has paused: a new one, or a sample written over. A changed number
+  // isn't. Called before the page takes the new text.
+  let tryT = 0, tryWas = null;
+  const timedNames = (d) => parseLines(d.text, d.kind).filter((l) => l.type === 'task').map((l) => l.name);
+  function tryWrote(doc) {
+    const t = tryState(); if (!t || t.did.includes('write')) return;
+    if (!tryWas || tryWas.id !== doc.id) tryWas = { id: doc.id, names: timedNames(doc) };
+    clearTimeout(tryT); tryT = setTimeout(() => {
+      const was = tryWas, d = was && docById(was.id); tryWas = null; if (!d) return;
+      const names = timedNames(d); if (names.length > was.names.length || names.some((n) => !was.names.includes(n))) tryTick('write');
+    }, 1200);
+  }
+  function renderTry() {
+    const el = $('#sideTry'); if (!el) return;
+    const a = Sync.account(); if (a && !a.key) tryNever(); // the account is from another device
+    const t = tryState(), d = curDoc();
+    // Not under an empty page, where the guide is, nor in focus mode.
+    const html = !t || t.away || !d.text.trim() || focusOn(d) ? '' : `<div class="try-h"><span id="tryH">Things to try</span><button class="try-x" data-act="tryAway" title="Put away" aria-label="Put away">${SI.close}</button></div>`
+      + TRY_DAY.map(([k, words]) => { const did = t.did.includes(k); return `<button class="try-i${did ? ' did' : ''}" data-act="tryGo" data-k="${k}"><i></i><span>${did ? '<span class="try-sr">Done: </span>' : ''}${words}</span></button>`; }).join('');
+    setHTML('#sideTry', html); el.hidden = !html;
+  }
+  // To the place, and no further: it never does the thing for you.
+  function tryGo(k) {
+    if (k === 'panel') return sayNote('Close the window, and ⌃⌥Space brings your page up from anywhere.');
+    if (narrowMQ.matches) toggleSide(false);
+    const d = curDoc().kind === 'plan' ? curDoc() : S.docs.find((x) => x.kind === 'plan') || curDoc();
+    const on = k === 'done' && S.run ? docById(S.run.docId) : null, at = on ? runTaskLine(S.run, on) : -1;
+    const l = parseLines(d.text, d.kind).find((x) => x.type === 'task' && !x.done && !x.isBreak);
+    const doc = at >= 0 ? on : d, f = k === 'write' ? -1 : at >= 0 ? at : l ? l.line : -1;
+    showLine(doc, f); renderAll();
+    if (f < 0) homeEd.focusEnd(); else { homeEd.focusLine(f); homeEd.flash(f); }
   }
 
   // ───────────────────────── Links and tags ─────────────────────────
@@ -1806,6 +1856,7 @@ Marketing and planning - 3
     // A file with no id yet is matched by its name until the main window writes one into it. Every Mac on the same
     // folder gives it the same one, or an account they share would hold the page once for each of them.
     const id = [p.id, file && fileId(p, file)].find((x) => !taken(x)) || uid();
+    if (p.tempo) tryNever(); // a page Dynadoro wrote somewhere else: not someone new
     return { ...blankDoc(p.kind), ...pageFields(p), id, file: file || null, dir: dirOf(file) };
   }
   // Once, at boot: keys written before a dangling separator stopped counting as part of a name
@@ -1928,12 +1979,21 @@ Marketing and planning - 3
     if (!isNative || !DISK || !DISK.ok) return;
     const files = DISK.files || [];
     if (Array.isArray(DISK.names)) diskNames = DISK.names;
-    if (WAS_FRESH) { S.onDisk = true; if (files.length) S.docs = []; }
+    if (WAS_FRESH) { S.onDisk = true; if (files.length) S.docs = []; else tryStart(); }
     if (S.onDisk) { if (!S.folders && (DISK.shown || []).length) S.folders = DISK.shown.slice();
       // Folders still to be made are the ones noted before quitting. Any other that isn't there was renamed or deleted in Finder.
       const unmade = S.unmade; diskDirs = new Set(DISK.dirs || []); mergeDisk(files); S.unmade = unmade; applyDirs(DISK);
     }
     else if (PRIMARY) migrateToDisk();
+  }
+  // Dates took the Tomorrow list's place (owner, Jan 2027): it goes once, unless something is written on it. On the Mac
+  // that's judged by the files, so it waits for a start where they could all be read. Someone new starts with it done
+  // (fresh), so a Tomorrow list they make is theirs.
+  function dropTomorrow() {
+    const s = S.settings; if (s.planForDates || (isNative && !(DISK && DISK.ok && !(DISK.files || []).some((f) => f.pending)))) return;
+    const page = (x) => S.docs.find((d) => d.kind === 'plan' && (x.id ? d.id === x.id : (d.name || '').trim().toLowerCase() === 'tomorrow'));
+    if (Array.isArray(s.planFor)) s.planFor = s.planFor.filter((x) => !(x && x.name === 'Tomorrow') || !!((page(x) || {}).text || '').trim());
+    s.planForDates = true;
   }
   // Native's answers: writes confirmed or failed, the folder's state, outside edits, a migration or a new folder.
   function diskMsg(m) {
@@ -2573,7 +2633,7 @@ Marketing and planning - 3
   // The page shows the start itself (watchRun): the running line breathes out once and comes into view.
   function afterStart(cue) {
     const f = S.settings.focusStart; if (f === 'on' || f === 'off') S.settings.focusMode = f === 'on';
-    unlockAudio(); cueFired(cue, true); commit();
+    tryTick('start'); unlockAudio(); cueFired(cue, true); commit();
   }
 
   function cmd(c) {
@@ -2903,6 +2963,7 @@ Marketing and planning - 3
   function winTally() {
     const day = new Date().toLocaleDateString('en-CA');
     if (!S.wins || S.wins.day !== day) S.wins = { day, n: 0 };
+    tryTick('done');
     return ++S.wins.n;
   }
   const ORD = ['first', 'second', 'third', 'fourth', 'fifth', 'sixth', 'seventh', 'eighth', 'ninth', 'tenth'];
@@ -3221,6 +3282,7 @@ Marketing and planning - 3
       if (c === 'newPlan' || c === 'newProject') return newDoc(c === 'newPlan' ? 'plan' : 'project');
       // The panel opens on the running line (caret at its end), or at the end of the page when nothing runs on it.
       if (c === 'popShown') {
+        tryTick('panel');
         renderAll(); if (!popEd) return;
         const r = S.run, d = curDoc(), f = r && isActive(r) && r.docId === d.id ? runTaskLine(r, d) : -1;
         if (f >= 0 && popEd.view && !popEd.view.empty && popEd.view.vis.includes(f)) popEd.focusLine(f); else popEd.focusEnd();
@@ -4955,11 +5017,11 @@ Marketing and planning - 3
       if (/^(Shift|Meta|Alt|Control)$/.test(e.key)) return;
       if (e.key !== 'Escape') return endDial();
       e.preventDefault(); e.stopPropagation();
-      const moved = dial.moved; endDial(); if (moved) { undo(false); redoS = []; }
+      const moved = dial.moved; dial.moved = false; endDial(); if (moved) { undo(false); redoS = []; }
     }
     function endDial() {
       if (!dial) return;
-      cancelAnimationFrame(dial.raf); dial = null;
+      cancelAnimationFrame(dial.raf); if (dial.moved) tryTick('turn'); dial = null;
       removeEventListener('mousemove', dialMove); removeEventListener('mouseup', dialUp); removeEventListener('keydown', dialKey, true); removeEventListener('blur', endDial);
       dialEl.classList.remove('on'); host.classList.remove('dialing'); document.body.classList.remove('lg-dialing');
       scheduleCaret();
@@ -5506,10 +5568,10 @@ Marketing and planning - 3
     syncNameInput($('#docName'), d);
     setText('#docKind', d.kind === 'plan' ? 'Day plan' : 'Project');
     const show = S.settings.guide || !d.text.trim();
-    const gk = show ? `${d.kind}:${S.settings.pomo}:${S.settings.short}:${starterTags().map((s) => s.name + s.color).join()}` : '';
+    const back = !!(tryState() && S.tryDay.away), gk = show ? `${back}:${d.kind}:${S.settings.pomo}:${S.settings.short}:${starterTags().map((s) => s.name + s.color).join()}` : '';
     if (lastGuide !== gk) {
       lastGuide = gk;
-      $('#guidePanel').innerHTML = show ? `<div class="guide"><div class="g-head"><span>${d.kind === 'plan' ? 'How day plans work' : 'How projects work'}</span>${S.settings.guide ? '<button class="icon-btn sm" data-act="guide" aria-label="Close">✕</button>' : ''}</div>${guideHTML(d.kind)}</div>` : '';
+      $('#guidePanel').innerHTML = show ? `<div class="guide"><div class="g-head"><span>${d.kind === 'plan' ? 'How day plans work' : 'How projects work'}</span>${back ? '<button class="try-back" data-act="tryBack">Things to try</button>' : ''}${S.settings.guide ? '<button class="icon-btn sm" data-act="guide" aria-label="Close">✕</button>' : ''}</div>${guideHTML(d.kind)}</div>` : '';
     }
     $('#guideBtn').setAttribute('aria-pressed', String(!!S.settings.guide));
     homeEd.refresh();
@@ -7370,6 +7432,9 @@ Marketing and planning - 3
     settings: () => (settingsOn && !IS_POP ? closeSettings() : openSettings()),
     closeSettings: () => closeSettings(),
     viewMenu: () => (viewOpen() ? closeViewMenu() : openViewMenu()),
+    tryBack: () => { const t = tryState(); if (!t) return; if (!tryLeft(t)) t.did = []; t.away = false; save(); renderAll(); },
+    tryAway: () => { const t = tryState(); if (!t) return; t.away = true; save(); renderAll(); sayNote('It’s under ? if you want it back.'); },
+    tryGo: (b) => tryGo(b.dataset.k),
     // The guide sits under the page; bring it into view, or it opens below the fold on a long page.
     guide: () => {
       S.settings.guide = !S.settings.guide; save(); renderAll();
@@ -7556,7 +7621,7 @@ Marketing and planning - 3
   function renderAll() {
     daysOld = true; applyType();
     if (IS_POP) renderPop();
-    else { applySide(); renderSide(); renderHome(); renderMini(); renderTitle(); watchRun(); renderSettingsMode(); renderViewMenu(); renderShareBtn(); navNote(); }
+    else { applySide(); renderSide(); renderTry(); renderHome(); renderMini(); renderTitle(); watchRun(); renderSettingsMode(); renderViewMenu(); renderShareBtn(); navNote(); }
     renderDates();
     markFocus();
     renderTick();
@@ -7664,6 +7729,7 @@ Marketing and planning - 3
     untouched: (id) => { const d = docById(id); return !!d && !Object.keys(d.progress || {}).length && ((d.name === 'Today' && d.text === SAMPLE_PLAN) || (d.name === 'Launch' && d.text === SAMPLE_PROJECT)); },
     // Mid-composition or mid-drag, or with the pages folder unreadable, nothing is changed underneath you.
     busy: () => composing || pointerHeld || !!(isNative && DISK && !DISK.ok),
+    joined: () => tryNever(), // the account had pages already
     backup: () => { try { localStorage.setItem('dynadoro.backup-before-sync', JSON.stringify(S)); } catch (e) {} },
     changed: () => { renderSync(); syncNative(); },
     note: (t) => sayNote(t, null, null, 7000),
@@ -7952,8 +8018,12 @@ Marketing and planning - 3
   }
 
   // ───────────────────────── Boot ─────────────────────────
+  if (!isNative && WAS_FRESH) tryStart();
   bootDisk(); // the Mac app: pages come from their Markdown files
+  dropTomorrow();
+  tryBoot();
   if (!IS_POP) bindDrop();
+  if (!IS_POP) $('#sideTry').addEventListener('mousedown', (e) => e.preventDefault()); // the caret stays where it was
   if (!IS_POP) $('#docSum').addEventListener('mousedown', (e) => { if (e.target.closest('button')) e.preventDefault(); });
   S.docs.forEach(tidyKeys);
   if (S.run && S.run.kind === 'plan') syncRunFromDoc();
