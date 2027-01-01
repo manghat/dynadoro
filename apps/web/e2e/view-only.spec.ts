@@ -50,7 +50,7 @@ test("with a line open, Share is that line and nothing else", async ({ page, bas
   const server = await startServer({ front: new URL(baseURL!).origin }), c = await browser.newContext({ viewport: page.viewportSize() }), p = await c.newPage();
   try {
     await owner(page, `${server.url}/app/`, LINE);
-    await menu(page, true); await expect(page.getByText("Sharing MVP scoping and what’s under it, not the rest of the page")).toBeVisible(); await expect(page.getByText("Edit together")).toHaveCount(0); await shot(page, "menu-line");
+    await menu(page, true); await expect(page.getByText("Sharing MVP scoping and what’s under it, not the rest of the page")).toBeVisible(); await expect(page.getByText("Edit together")).toBeVisible(); await shot(page, "menu-line");
     await pick(page, "Send a copy"); await expect(page.getByText("This line and what’s under it are in it, nothing else.")).toBeVisible();
     const copy = await copied(page);
     await menu(page, true); await pick(page, "View only"); await expect(page.getByText("Anyone with it can see this line and what’s under it.")).toBeVisible();
@@ -87,7 +87,7 @@ test("the shipped app opens and makes the same links", async ({ page, baseURL, b
     // Into a line of it, then Share is about that line: the one on screen.
     await p.getByRole("button", { name: "Zoom into Core flows" }).first().click({ force: true }); /* the grip that shows on hover takes it */ await expect(p.locator(".zc-head")).toContainText("Core flows");
     await button.click(); await expect(p.locator("#shareMenu")).toContainText("Sharing Core flows and what’s under it, not the rest of the page"); await shot(p, "old-menu-line");
-    await expect(choice("Edit together")).toHaveCount(0); await choice("View only").click(); await expect(p.getByText("Anyone with it can see this line and what’s under it.")).toBeVisible();
+    await expect(choice("Edit together")).toBeVisible(); await choice("View only").click(); await expect(p.getByText("Anyone with it can see this line and what’s under it.")).toBeVisible();
     await page.goto("about:blank"); await page.goto((await copied(p)).replace(/^[^#]*/, `${server.url}/app/`)); const line = page.getByRole("article", { name: "Core flows, view only" });
     await expect(line).toContainText("Core flows"); expect(await line.innerText()).not.toMatch(/MVP|Cut/);
     await page.goto("about:blank"); await page.goto(whole.replace(/^[^#]*/, `${server.url}/app/`)); await expect(page.getByRole("heading", { name: "That view-only link has ended" })).toBeVisible();
