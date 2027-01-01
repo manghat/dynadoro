@@ -331,12 +331,12 @@ Marketing and planning - 3
   const todayISO = () => new Date().toLocaleDateString('en-CA');
   const isLater = (l) => !!(l.dates && l.dates.when && l.dates.when > todayISO());
   // Changes the size at the end of a line, leaving the dates after it alone.
-  const onSize = (raw, fn) => { const [body, tail] = cutDates(raw); return fn(body) + tail; };
-  function taskMatch(line) {
-    line = cutDates(line)[0];
-    const m = line.match(SEP_RE) || line.match(UNIT_RE);
-    return m && m[1].trim() && !/^[-–—:|=@]+$/.test(m[1].trim()) ? m : null;
-  }
+  const onSize = (raw, fn) => { const [body, tail] = cutDates(raw), [said, half] = cutHalf(body); return fn(said) + half + tail; };
+  const sizeOf = (line) => { const m = line.match(SEP_RE) || line.match(UNIT_RE); return m && m[1].trim() && !/^[-–—:|=@]+$/.test(m[1].trim()) ? m : null; };
+  // A date still being typed after the size ('Copy - 2 !we'), or one that isn't a date, doesn't cost the line its size: the
+  // timer may be on it. → ['Copy - 2', ' !we']
+  function cutHalf(s) { const m = s.includes('!') && !sizeOf(s) && s.match(/^(.*\S)(\s+!(?:[^!]*|![^!]*))$/); return m && sizeOf(m[1]) ? [m[1], m[2]] : [s, '']; }
+  const taskMatch = (line) => sizeOf(cutHalf(cutDates(line)[0])[0]);
   // ─── Units (docs/MODES.md, "One language on every page") ───
   // `m`, `h` and `p` mean the same on every page; a bare number takes the page's default (plan: minutes, project:
   // pomodoros). Every task gets `mins` (how long it takes on the clock, the breaks inside it included) and `focus`
@@ -417,7 +417,7 @@ Marketing and planning - 3
       if (pm) { if (pm[1].trim()) { name = pm[1].trim(); note = pm[2].trim(); } else { name = pm[2].trim(); } }
       // The timer and dock show a task's name without its tags (#work belongs to the line, not the name).
       const shown = plainText(name).replace(TAG_RE, '$1').replace(/\s+/g, ' ').trim() || plainText(name);
-      const item = { type: 'task', title: cap(shown), note: plainText(note), name: m[1].trim().toLowerCase(), isBreak: BREAK_RE.test(line), error: false };
+      const item = { type: 'task', title: cap(shown), note: plainText(note), name: m[1].trim().toLowerCase(), isBreak: BREAK_RE.test(cutHalf(line)[0]), error: false };
       Object.assign(item, measure(parseFloat(m[2]), m[3], kind, item.isBreak));
       // A rest block in a project is only a length, even written in pomodoros (as in a plan: planPomos).
       if (item.isBreak && kind !== 'plan' && item.count != null) { delete item.count; item.focus = 0; }
@@ -1102,7 +1102,7 @@ Marketing and planning - 3
     const dm = body.match(/^(✓|✔|\[x\])(\s*)/i);
     if (dm) return `${esc(ws)}<span class="hl-check">${esc(dm[1])}</span>${esc(dm[2])}<span class="hl-done">${hlLine(body.slice(dm[0].length), kind, estimate)}</span>`;
     // Dates at the end of a line are chips of their own, after everything the line says.
-    const [said, dates] = cutDates(raw), after = datesHTML(dates);
+    const [words, dates] = cutDates(raw), [said, half] = cutHalf(words), after = (half ? `<span class="hl-note">${mdInline(half)}</span>` : '') + datesHTML(dates);
     raw = said;
     const tm = taskMatch(raw.replace(BULLET_RE, '').trim());
     const m = tm && raw.match(TAIL_RE);
@@ -6153,7 +6153,7 @@ Marketing and planning - 3
       const open = n.path && !isShut(n.path), cur = here && n.id === S.current, f = facts(n), ed = side.ed && side.ed.id === n.id && !o.pin;
       const off = isAside(n.path || nodeDir(n)), live = liveId && (n.id === liveId || (n.path && !open && under(liveDoc ? liveDoc.dir || '' : '', n.path))), holds = n.path && !open && here && under(curDoc().dir || '', n.path);
       const k = pins.indexOf(n.id) + 1, where = o.where && nodeDir(n);
-      return `<div class="sr ${n.path ? 'folder' : 'page'}${open ? ' open' : ''}${cur ? ' cur' : ''}${!o.pin && side.sel.has(n.id) ? ' sel' : ''}${!o.pin && side.at === n.id ? ' at' : ''}${live ? ' live' : ''}${holds ? ' holds' : ''}${off ? ' aside' : ''}" data-n="${esc(n.id)}" data-d="${d}"${o.pin ? ' data-pin="1"' : ` role="treeitem" aria-level="${d + 1}" aria-selected="${side.sel.has(n.id)}"${n.path ? ` aria-expanded="${!!open}"` : ''}`} style="--d:${d}" title="${esc(nodeName(n))} · ${esc(f.tip)}${k && k < 10 ? `  ⌘${k}` : ''}">
+      return `<div class="sr ${n.path ? 'folder' : 'page'}${open ? ' open' : ''}${cur ? ' cur' : ''}${!o.pin && side.sel.has(n.id) && !(aheadOn && side.sel.size < 2) ? ' sel' : ''}${!o.pin && side.at === n.id ? ' at' : ''}${live ? ' live' : ''}${holds ? ' holds' : ''}${off ? ' aside' : ''}" data-n="${esc(n.id)}" data-d="${d}"${o.pin ? ' data-pin="1"' : ` role="treeitem" aria-level="${d + 1}" aria-selected="${side.sel.has(n.id)}"${n.path ? ` aria-expanded="${!!open}"` : ''}`} style="--d:${d}" title="${esc(nodeName(n))} · ${esc(f.tip)}${k && k < 10 ? `  ⌘${k}` : ''}">
         <span class="g">${glyph(n)}</span>${ed ? `<input class="edit" value="${esc(nodeName(n))}" maxlength="60" aria-label="Name" spellcheck="false" autocomplete="off">` : `<span class="nm">${o.hit ? markHits(nodeName(n)) : esc(nodeName(n))}${where ? `<small>${esc(where.replace(/\//g, ' / '))}</small>` : ''}</span>`}${f.num}<span class="acts">${n.path ? `<button data-side="newIn" tabindex="-1" title="New in ${esc(nodeName(n))}" aria-label="New in ${esc(nodeName(n))}">${SI.plus}</button>` : ''}<button data-side="menu" tabindex="-1" title="More" aria-label="More">${SI.more}</button></span></div>`;
     };
     let html = ''; side.rows = [];

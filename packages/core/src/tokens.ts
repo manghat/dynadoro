@@ -6,7 +6,7 @@
 import type { Kind, Token } from "./types";
 import type { PLine } from "./ctx";
 import type { Links } from "./links";
-import { BREAK_RE, BULLET_RE, MDLINK_RE, MD_BOX_RE, MD_CODE_RE, MD_EMPH, SUB_RE, TAG_RE, TAIL_RE, URL_RE, WIKI_RE, DATE_TOK, cutDates, isComment, isQuestion, leadOf, linkSpans, taskMatch } from "./text";
+import { BREAK_RE, BULLET_RE, MDLINK_RE, MD_BOX_RE, MD_CODE_RE, MD_EMPH, SUB_RE, TAG_RE, TAIL_RE, URL_RE, WIKI_RE, DATE_TOK, cutDates, cutHalf, isComment, isQuestion, leadOf, linkSpans, taskMatch } from "./text";
 
 const web = (u: string) => (/^www\./i.test(u) ? "https://" + u : u);
 type Span = [from: number, to: number];
@@ -87,6 +87,7 @@ export function makeTokens({ resolveLink }: Links) {
       // Dates at the end of a line are chips of their own, after everything the line says.
       const [said, dates] = cutDates(rest);
       if (dates) { for (const d of dates.matchAll(new RegExp(DATE_TOK, "gi"))) { const x = at + said.length + d.index; const y = x + d[0].length; add(x, y, /^!by\b/i.test(d[0].trimStart()) ? "hl-date by" : "hl-date"); add(x, y, "hl-dt"); } rest = said; end = at + said.length; }
+      const [front, half] = cutHalf(rest); if (half) { add(at + front.length, end, "hl-note"); inline(at + front.length, end); rest = front; end = at + front.length; }
       const m = taskMatch(rest.replace(BULLET_RE, "").trim()) && rest.match(TAIL_RE);
       if (!m || !m[1]!.trim()) { add(at, end, "hl-note"); return inline(at, end); }
       const brk = BREAK_RE.test(rest), num = at + m[1]!.length, had = out.length + 1;

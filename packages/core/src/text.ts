@@ -133,12 +133,12 @@ export function readDates(tail: string): Dates {
 }
 export const writeDates = (d: Dates) => `${d.when ? ` !${d.when}` : ''}${d.time ? ` !${d.time}` : ''}${d.every ? ` !every ${d.every}` : ''}${d.by ? ` !by ${d.by}` : ''}`;
 // Changes the size at the end of a line, leaving the dates after it alone.
-export const onSize = (raw: string, fn: (s: string) => string) => { const [body, tail] = cutDates(raw); return fn(body) + tail; };
-export function taskMatch(line: string): RegExpMatchArray | null {
-  line = cutDates(line)[0];
-  const m = line.match(SEP_RE) || line.match(UNIT_RE);
-  return m && m[1]!.trim() && !/^[-–—:|=@]+$/.test(m[1]!.trim()) ? m : null;
-}
+export const onSize = (raw: string, fn: (s: string) => string) => { const [body, tail] = cutDates(raw), [said, half] = cutHalf(body); return fn(said) + half + tail; };
+const sizeOf = (line: string): RegExpMatchArray | null => { const m = line.match(SEP_RE) || line.match(UNIT_RE); return m && m[1]!.trim() && !/^[-–—:|=@]+$/.test(m[1]!.trim()) ? m : null; };
+// A date still being typed after the size ('Copy - 2 !we'), or one that isn't a date, doesn't cost the line its size: the
+// timer may be on it. → ['Copy - 2', ' !we']
+export function cutHalf(s: string): [string, string] { const m = s.includes('!') && !sizeOf(s) && s.match(/^(.*\S)(\s+!(?:[^!]*|![^!]*))$/); return m && sizeOf(m[1]!) ? [m[1]!, m[2]!] : [s, '']; }
+export const taskMatch = (line: string): RegExpMatchArray | null => sizeOf(cutHalf(cutDates(line)[0])[0]);
 
 // `m`, `h` and `p` mean the same on every page; a bare number takes the page's default (plan: minutes, project:
 // pomodoros). Every task gets `mins` (how long it takes on the clock, the breaks inside it included) and `focus`
