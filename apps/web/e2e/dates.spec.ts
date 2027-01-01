@@ -45,7 +45,8 @@ test("typing ! opens the picker; words set the day", async ({ page }, info) => {
   expect((await textOf(page, "Mailer")).split("\n")[1]).toBe(`Design - 4 !${await day(page, 1)}`);
 });
 test("a chip opens the picker; a whole project takes a due date", async ({ page }, info) => {
-  await open(page, "Mailer"); await page.locator(".lg .hl-date").first().click(); await expect(page.getByRole("dialog", { name: "Pick a date" })).toBeVisible(); await snap(page, "picker", info.project.name); await page.keyboard.press("Escape");
+  await open(page, "Mailer"); await page.locator(".lg .hl-date").first().click(); await expect(page.getByRole("dialog", { name: "Pick a date" })).toBeVisible(); await snap(page, "picker", info.project.name);
+  expect(await page.locator(".dd-pick").evaluate((p) => Math.max(...[...p.querySelectorAll("button")].map((b) => b.getBoundingClientRect().right)) - p.getBoundingClientRect().right)).toBeLessThanOrEqual(-4); await page.keyboard.press("Escape");
   await expect(page.getByRole("dialog", { name: "Pick a date" })).toBeHidden();
   await page.getByRole("button", { name: "Add a due date" }).click(); await page.getByRole("textbox", { name: "When" }).fill("by in 3 weeks"); await snap(page, "due", info.project.name); await page.keyboard.press("Enter");
   const want = await day(page, 21); await expect.poll(() => page.evaluate(() => (window as unknown as W).DynadoroTest.core.state.docs.find((d) => d.name === "Mailer")!.meta)).toContain(`due: ${want}`);
