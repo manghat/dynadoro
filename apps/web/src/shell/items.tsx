@@ -1,6 +1,6 @@
 import type { Core, Doc } from "@dynadoro/core";
 import type { MenuItem } from "@dynadoro/ui/components/menu";
-import { useShell } from "./shell";
+import { useShell, useStatus } from "./shell";
 
 /** Why a line edited together is waiting, and what to do about it. The same words are in web/app.js. */
 const pausedWhy = (p: { why: "old" | "page"; here: boolean }) => `Paused. ${p.why === "old" ? "An older version of Dynadoro changed this page, and it can’t tell where this line ends. Update Dynadoro on that Mac." : "Someone with the link to the whole page changed this line."} ${p.here ? "Check that everything under this line is meant to be shared, then resume." : "Resume it on the device that shared it."}`;
@@ -12,6 +12,7 @@ export function openLine(core: Core, doc: Doc): number | null {
 // What a page's Share and More offer: rows of a menu on a desktop, of a sheet on a phone. With a line open, Share is
 // about that line and what's under it, and says so.
 export function ShareItems({ doc, item: Item }: { doc: Doc; item: typeof MenuItem }) {
+  useStatus(); // sharing became possible, or a link was made or ended, while this is open
   const s = useShell(), { platform, core } = s, { live } = platform, line = openLine(core, doc), on = live.shared(doc.id, line), viewed = live.viewed(doc.id, line), paused = live.paused(doc.id, line), L = core.lines(doc);
   return <>
     <p className="px-2.5 pt-1.5 pb-1 text-[12px] text-pretty text-muted touch:px-3 touch:text-[13.5px]">{line == null ? "Sharing the whole page" : <>Sharing <b className="font-semibold text-ink-2">{core.branchPage(doc, line)?.name}</b> and what’s under it, not the rest of the page</>}</p>

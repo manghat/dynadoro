@@ -60,7 +60,7 @@ test("a chip opens the picker; a whole project takes a due date", async ({ page 
 });
 test("what came due is offered under Today, and written only when taken", async ({ page }, info) => {
   const box = page.getByRole("region", { name: "Came due" }); await expect(box).toContainText("Send invoice"); await snap(page, "came", info.project.name);
-  expect(await textOf(page, "Today")).not.toContain("Send invoice"); await box.getByRole("button", { name: /Take/ }).first().click();
+  expect(await textOf(page, "Today")).not.toContain("Send invoice"); await box.getByRole("group", { name: /Send invoice/ }).press("Enter"); // not "Take all": a weekend has no room, so it isn't there
   await expect.poll(() => textOf(page, "Today")).toContain("Send invoice"); await expect(box).toBeHidden();
 });
 for (const theme of ["dark", "light"]) test(`Ahead: three views, and the one you choose stays (${theme})`, async ({ page }, info) => {

@@ -5,7 +5,7 @@ The owner asked (Dec 2026) for a full web app: installable, synced, good on a ph
 ## Shape
 
 ```
-apps/web        React 19 + TanStack Router + Tailwind 4 + CodeMirror 6, a PWA, served at /app/
+apps/web        React 19 + Tailwind 4 + CodeMirror 6, a PWA, served at /app/
 packages/core   the parser, roll-up, answers and timer. TypeScript, no DOM, no clock of its own
 packages/sync   a typed door to web/sync/*.js (the shipped merge and client, loaded as they are)
 packages/ui     tokens and a few primitives (Base UI underneath)
@@ -26,7 +26,8 @@ Bun workspaces and Turborepo. `bun install`, `bun run dev`, `bun run test`, `bun
 
 ## Rules
 - The contract is `packages/core/src/types.ts`. Need a change? Tell the lead; don't fork it.
-- New dependencies need a reason in your report. No animation library, no state library, no component kit beyond what's there. First load of the app: under 280 KB of JavaScript gzipped (raised from 250 by the owner, Dec 2026, so the page is there to write on at once).
+- New dependencies need a reason in your report. No animation library, no state library, no component kit beyond what's there. First load of the app: under 280 KB of JavaScript gzipped (raised from 250 by the owner, Dec 2026, so the page is there to write on at once). It was 268 in Jan 2027. What isn't needed to write on the page comes after it: menus, settings, each place but the page's frame (`shell/router.tsx`), push, and sync for whoever has never used it (`platform/sync-late.ts`; with an account or a link it's there from the start).
+- The router is ours (`shell/router.tsx`, with addresses read and written in `shell/places.ts`). The history under it is TanStack's, which Back and its blocking depend on.
 - Copy: plain, warm, short. No exclamation marks, no emoji in UI chrome. Reuse the shipped wording where there is some.
 - The words-that-come-alive drawings (`web/fx.js`) are an Easter egg: not in this version, and never mentioned anywhere public.
 - Accessibility is part of done: keyboard for everything, visible focus, names on icon buttons, 44px touch targets, Reduce Motion, WCAG AA contrast in both themes.

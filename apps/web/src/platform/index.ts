@@ -212,7 +212,7 @@ export async function createPlatform(): Promise<Platform & { inside: Inside; sto
   const compute = (): PlatformStatus => {
     const v = sync.view.get(), h = keeper.health.get();
     const state = !v.account ? (v.links.length && v.error === "offline" ? "offline" : "off") : v.locked ? "locked" : v.error === "offline" ? "offline" : v.error ? "error" : v.busy ? "busy" : "ok";
-    return { storage: h === "failing" ? "full" : h, online: navigator.onLine, sync: { state, ...(v.account ? { email: v.account.email } : {}), ...(v.at ? { at: v.at } : {}), ...(v.error ? { error: v.error } : {}) }, offer: offer(), shared: v.links, ...pretend };
+    return { storage: h === "failing" ? "full" : h, online: navigator.onLine, sync: { state, ...(v.account ? { email: v.account.email } : {}), ...(v.at ? { at: v.at } : {}), ...(v.error ? { error: v.error } : {}) }, offer: offer(), shared: v.links, canShare: v.available, ...pretend };
   };
   // The same object while nothing changed, so React can read it.
   let status = compute(), shown = JSON.stringify(status);

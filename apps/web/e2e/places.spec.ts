@@ -28,3 +28,12 @@ test("two places asked for at once: the last one wins", async ({ page }) => {
   await page.evaluate(() => { location.hash = "#/search?q=twenty"; }); await page.waitForTimeout(100); await page.evaluate(() => { location.hash = "#/settings"; });
   await expect(page.getByRole("heading", { name: "Settings", level: 1 })).toBeVisible(); await page.waitForTimeout(1200); await expect(page.getByRole("heading", { name: "Settings", level: 1 })).toBeVisible();
 });
+test("Share opened before sync is here: live links appear in it once they can be made", async ({ page, baseURL }) => {
+  const { startServer } = await import("../../../packages/sync/test/server"), server = await startServer({ front: new URL(baseURL!).origin });
+  try {
+    let letGo = () => {}; const held = new Promise<void>((ok) => { letGo = ok; }); await page.route("**/api/config", async (r) => { await held; await r.continue(); });
+    await page.goto(`${server.url}/app/?test`); await expect(page.getByRole("textbox", { name: "Page name" })).toBeVisible(); const phone = (page.viewportSize()?.width ?? 0) < 700;
+    await page.getByRole("button", { name: phone ? "This page" : "Share this page", exact: true }).click(); await expect(page.getByText("Send a copy")).toBeVisible(); await expect(page.getByText("Edit together")).toHaveCount(0);
+    letGo(); await expect(page.getByText("Edit together")).toBeVisible();
+  } finally { await page.goto("about:blank"); await server.close(); }
+});

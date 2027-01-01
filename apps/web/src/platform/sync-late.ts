@@ -11,7 +11,8 @@ export interface LateSync extends SyncControl {
 }
 export type SyncCode = Pick<typeof import("./sync"), "createSyncControl">;
 export const syncCode = (): Promise<SyncCode> => import("./sync");
-const AFTER = 500, AGAIN = 15_000;
+/** Once the page is drawn, and well before anyone gets to Share. */
+const AFTER = 30, AGAIN = 15_000;
 
 /** What the engine writes down before anyone has used it: this device's name, and who last moved the timer. */
 const OWN = new Set(["device", "runAt", "ringer"]);

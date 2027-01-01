@@ -190,7 +190,7 @@ Every timer key has ⌘, so it works while you type. They're all in the **Timer*
 - `mac/main.swift`: native shell (WKWebView) that adds the menu bar countdown and panel, notifications, sounds, the global hotkey, the mini timer, App Nap prevention and state persistence.
 - `mac/make-sounds.mjs`: synthesises every sound into `web/sounds/` (already generated). `mac/make-icon.swift`: the app icon.
 - Timers use timestamps, not decrements, so they stay exact through sleep, hidden windows and relaunches.
-- `apps/web` and `packages/`: the web app at `/app/` (React, TanStack Router, CodeMirror; Bun workspaces). `bun install`, then `bun run dev`. The design is in `docs/WEBAPP.md`.
+- `apps/web` and `packages/`: the web app at `/app/` (React, CodeMirror; Bun workspaces). `bun install`, then `bun run dev`. The design is in `docs/WEBAPP.md`.
 - `server/` and `api/`: the sync server, which anyone can run (`server/README.md`).
 - `site/`: the launch page (see below).
 

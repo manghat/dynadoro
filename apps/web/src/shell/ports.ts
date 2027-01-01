@@ -108,6 +108,8 @@ export interface PlatformStatus {
   offer: Offer | null;
   /** One entry for each link there is, so whoever shows them hears of a new one. */
   shared: string[];
+  /** Live links can be made. Here as well as in `live`, so a menu that's already open hears of it. */
+  canShare: boolean;
 }
 export interface SharedPage { kind: Doc["kind"]; name: string; text: string }
 export interface Platform {
