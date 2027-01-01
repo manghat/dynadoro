@@ -8,7 +8,8 @@ import { hasMini } from "./mini";
 import { pageName } from "./places";
 import { ago, results } from "./search";
 import { useCore, useShell } from "./shell";
-import { command, PALETTE_FIELD } from "./use-keys";
+import { spaced } from "./side";
+import { command, PALETTE_FIELD, showSide } from "./use-keys";
 
 interface Entry { id: string; group: string; name: ReactNode; sub?: string; lead?: ReactNode; keys?: string; run(): void }
 /** ⌘K: pages, lines and commands, one list. */
@@ -30,12 +31,12 @@ function List({ close }: { close(): void }) {
     const live = !!run && run.phase !== "done";
     const doing = [
       ...(live ? [cmd("toggle", run.paused || run.held ? "Resume" : "Pause"), cmd("done", "Done: check off the running step"), cmd("skip", "Finish the block"), cmd("add5", "Add 5 minutes"), cmd("show", "Go to the running line"), cmd("end", "End the timer")] : [cmd("start", "Start")]),
-      cmd("newPlan", "New plan"), cmd("newProject", "New project"), cmd("findAll", "Search every page"), cmd("planFor", "Plan this line for…"), cmd("focusMode", set.focusMode ? "Turn off focus mode" : "Focus mode"), cmd("hideDone", set.hideDone ? "Show done lines" : "Hide done lines"),
+      cmd("ahead", "Ahead: which days your work fits"), cmd("newPlan", "New plan"), cmd("newProject", "New project"), { id: "newFolder", group: "Do", name: "New folder", run: () => { showSide(s); s.side.newFolder(s.side.homeDir()); } } satisfies Entry, cmd("findAll", "Search every page"), cmd("planFor", "Plan this line for…"), cmd("focusMode", set.focusMode ? "Turn off focus mode" : "Focus mode"), cmd("hideDone", set.hideDone ? "Show done lines" : "Hide done lines"),
       ...(hasMini() ? [cmd("mini", "Mini timer")] : []), cmd("side", "Show or hide the sidebar"),
       { id: "theme", group: "Do", name: set.theme === "light" ? "Dark theme" : "Light theme", run: () => s.set({ theme: set.theme === "light" ? "dark" : "light" }) } satisfies Entry, cmd("settings", "Settings"), cmd("keys", "Keyboard shortcuts"),
     ];
     const words = q.toLowerCase().split(/\s+/).filter(Boolean), found = results(core, q);
-    const pages = found.pages.slice(0, 6).map((d): Entry => { const p = core.summary(d); return { id: `p${d.id}`, group: "Pages", name: p.name, sub: ago(d.updated), lead: <Ring frac={p.frac} live={p.running} size={17} />, run: () => s.openPage(d.id) }; });
+    const pages = found.pages.slice(0, 6).map((d): Entry => { const p = core.summary(d); return { id: `p${d.id}`, group: "Pages", name: p.name, sub: d.dir ? spaced(d.dir) : ago(d.updated), lead: <Ring frac={p.frac} live={p.running} size={17} />, run: () => s.openPage(d.id) }; });
     const lines = found.groups.flatMap(({ doc, hits }) => hits.slice(0, 5).map((h): Entry => ({ id: `${doc.id}:${h.line}`, group: "Lines", name: <LineText doc={doc} line={h.line} ranges={h.ranges} className="truncate text-[13.5px]" />, sub: pageName(doc), run: () => s.openPage(doc.id, { line: h.line, col: h.ranges.at(-1)?.[1], glow: true }) }))).slice(0, 12);
     const acts = doing.filter((c) => words.every((w) => String(c.name).toLowerCase().includes(w)));
     return words.length ? [...pages, ...acts.slice(0, 6), ...lines] : [...pages, ...acts];

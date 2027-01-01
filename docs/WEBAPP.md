@@ -38,6 +38,15 @@ The same warm dark and paper themes: tokens come from `web/styles.css` (`:root`)
 ## Desktop
 As the shipped app: sidebar (folds to a rail), the page, answers right-aligned, the run on its line, a chip in the top bar when that line is out of sight. All the shipped keys that a browser lets us have; where the browser keeps one (⌘T, ⌘N, ⌘W, ⌘1-9 in some), offer an alternative and show the one that works. ⌘K opens a palette of pages, lines and commands. In browsers with Document Picture-in-Picture, a mini timer that floats above other windows.
 
+### The sidebar
+The Mac app's (docs/PRODUCT.md, "Folders and the map"): folders first, pins on top, drag, jump, rename in place, undo. The rules are the core's (`packages/core/src/side.ts`), held to `web/app.js` by `packages/core/test/side.test.ts`, which makes the same random moves on both. `shell/side.ts` is what's chosen and open; `tree.tsx`, `side-keys.ts` and `side-drag.ts` are the wide window's list and come after the first load. What differs:
+- **The jump box is ⇧⌘K.** A browser tab keeps ⌘T, so ⌘J is already "Go to the running line".
+- **⌥⇧→ and ⌥⇧← move a row into the folder above, or out.** The Mac uses Tab, which on the web has to leave the list.
+- **Move to… is in every row's menu**, so nothing needs a drag. On touch the menu also has Move up and Move down, and rows don't drag.
+- **Phones and tablets** have the list in the Pages sheet: pins, then folders that fold in place, each row with its menu.
+- **The question about older Macs** (`foldersOk`) is asked here too: an old Mac on the account loses pages put in folders from a browser just the same.
+- Not here: the map, and a width you can drag.
+
 ## Phone
 A phone has no hover, no ⌘ and no menu bar, so three things are its own:
 - **The thumb bar**, at the bottom: pages (left), the run or Start (middle, widest), new (right). It is the phone's menu bar, not the dock the owner removed: it doesn't exist on desktop. Tapping the run opens the **run sheet**: the menu bar panel's card at phone size (time, name, until, pause, +5, done, finish, end, what's next).
@@ -55,6 +64,9 @@ Typing a 52-character recovery key on a phone is where people would give up. "Ad
 
 ## Coming from the old web app
 Same address, same origin. First run imports `tempo.v2` (pages, settings, a running timer) and `dynadoro.sync` (session, keys, last agreed version) together, checks what it wrote, and leaves the old keys as a backup. `#p=` page links, `#p=L…` live links, `#p=V…` view-only links (shown at `#/view/…`, `shell/shared-view.tsx`) and `#auth=` returns keep working. The new service worker lives at the old one's address, so returning visitors get the new app.
+
+## Things to try
+Someone new gets a short list: above Settings at a desk, a card under the page on a phone, where it teaches the swipes. `state/tried.ts` keeps it in localStorage `dynadoro.try`, in this browser only. It's made by the write that makes the first page, so anyone with pages saved (or moved in from the old app) never has it, and joining an account that has pages removes it. Words: `shell/try-list.tsx`, the same as the Mac app's (docs/ARCHITECTURE.md "Things to try"). A tablet has only the rail, so no list.
 
 ## Not in this version
 Payments (hosting is what's sold, docs/SYNC.md; pricing is the owner's), Sign in with Apple, faces, menu bar styles, the pages folder.

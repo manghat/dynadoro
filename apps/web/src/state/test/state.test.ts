@@ -120,7 +120,7 @@ test("moving in brings pages, settings, a run in the middle and the session; twi
   const first = await moveIn(store, keys(old), migrate, "a");
   expect(first.from).toBe("old");
   const s = unpack(first.stored!.pack), was = JSON.parse(old.get(OLD.state)!);
-  expect(s).toEqual({ ...was, settings: { ...was.settings, startNextSet: true } }); // the one thing migrate() notes
+  expect(s).toEqual({ ...was, settings: { ...was.settings, startNextSet: true, planForDates: true } }); // the two things migrate() notes
   expect(s.run).toMatchObject({ phase: "running", index: 1 }); expect(first.stored!.sync.state).toBe(old.get(OLD.sync));
   const again = await moveIn(store, keys(old), migrate, "b");
   expect(again).toMatchObject({ from: "here", stored: first.stored! });

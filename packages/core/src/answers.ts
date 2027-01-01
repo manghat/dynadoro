@@ -21,7 +21,7 @@ export function makeAnswers(c: Base & Parse & Rollup & Clock & Plan) {
   // Questions answer for the branch they sit in (scope = parent line's key); top-level ones for the page.
   // `P`: the plan's schedule, when the caller already has it (one page of rows answers every ? line from one).
   function answerQ(q: string, doc: Doc, scope: LineKey | null = null, P?: Schedule | null): Answer {
-    const hint: Answer = { text: doc.kind === "plan" ? "ask finish · left · focus · breaks · next · wins" : "ask left · days · done · next · wins", cls: "a-hint" };
+    const hint: Answer = { text: doc.kind === "plan" ? "ask finish · left · focus · week · next · wins" : "ask left · fits · week · done · next · wins", cls: "a-hint" };
     if (!q) return hint;
     if (/win|saved|early/.test(q)) return { text: winsAnswer(doc, scope) };
     return (doc.kind === "plan" ? planAnswer(q, doc, scope, P || planSchedule(doc)) : projectAnswer(q, doc, scope)) || hint;

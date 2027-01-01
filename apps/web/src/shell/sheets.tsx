@@ -1,21 +1,23 @@
-import type { Doc } from "@dynadoro/core";
+import type { Doc, SideNode } from "@dynadoro/core";
 import { IconButton } from "@dynadoro/ui/components/button";
 import type { MenuItem } from "@dynadoro/ui/components/menu";
-import { Ring } from "@dynadoro/ui/components/ring";
 import { SwitchRow } from "@dynadoro/ui/components/settings";
 import { Sheet } from "@dynadoro/ui/components/sheet";
 import { cn } from "@dynadoro/ui/lib/utils";
-import { Plus, Settings as Gear } from "lucide-react";
-import { useEffect, useState } from "react";
+import { Ellipsis, FoldVertical, Plus, Settings as Gear } from "lucide-react";
+import { Fragment, useEffect, useState } from "react";
+import { AheadRow } from "./ahead-row";
 import { AskCard } from "./ask";
-import { Clock } from "./clock";
 import { PageItems, ShareItems } from "./items";
 import { pageName } from "./places";
-import { counting, RunCard, RunExtras } from "./run-card";
+import { RunCard, RunExtras } from "./run-card";
 import { Results, SearchField, useListKeys } from "./search";
 import { useCore, useShell } from "./shell";
-import { allTags, sideOrder, TagRow, useCurrent } from "./sidebar";
+import { treeRows } from "./side";
+import { SheetOver } from "./side-menu";
+import { allTags, TagRow, useCurrent } from "./sidebar";
 import { useSize } from "./size";
+import { Glyph, NameField, Num, tipOf } from "./side-row";
 import { command } from "./use-keys";
 
 export function Sheets() {
@@ -40,26 +42,33 @@ function PageSheet({ doc }: { doc: Doc }) {
     </div>
   );
 }
-/** Every page, its ring and how far it's come, then tags. Search sits at the thumb, and the list answers as you type. */
+/** Pinned pages, then every folder and page, then tags. Search sits at the thumb, and the list answers as you type. */
 function PagesSheet({ open, onClose }: { open: boolean; onClose(): void }) {
-  const s = useShell(), core = useCore(), here = useCurrent(), [q, setQ] = useState(""), keys = useListKeys(q), docs = sideOrder(core), tags = allTags(core), run = core.run();
-  const list = (kind: Doc["kind"], title: string, label: string) => (
-    <section aria-label={title} className="pb-3">
-      <div className="flex items-center justify-between pl-2.5"><h3 className="label text-[13px]">{title}</h3><IconButton label={label} onClick={() => s.newPage(kind)}><Plus size={20} /></IconButton></div>
-      {docs.filter((d) => d.kind === kind).map((d) => { const p = core.summary(d); return (
-        <button key={d.id} type="button" aria-current={here.k === "page" && here.id === d.id ? "page" : undefined} onClick={() => s.openPage(d.id)} className="flex min-h-15 w-full items-center gap-3.5 rounded-lg px-2.5 py-2 text-left active:bg-panel-hi aria-[current]:bg-panel-hi">
-          <Ring frac={p.frac} size={28} stroke={2.2} live={p.running} /><span className="flex min-w-0 flex-1 flex-col"><span className="truncate text-[17px] font-medium">{p.name}</span><span className="truncate text-[14px] text-muted nums">{p.sub}</span></span>
-          {p.running && run && counting(run) && <Clock className={cn("text-[15px] font-medium", run.isBreak || run.won ? "text-rest-ink" : "text-focus-ink")} />}
-        </button>); })}
-    </section>
-  );
+  const s = useShell(), { side } = s, core = useCore(), here = useCurrent(), [q, setQ] = useState(""), keys = useListKeys(q), tags = allTags(core), edit = side.ui.use((u) => u.edit), facts = core.side.facts(), pins = core.side.pins();
+  const row = (n: SideNode, d: number, pin?: boolean) => {
+    const f = facts(n), shown = !!n.path && !core.side.isShut(n.path), cur = here.k === "page" && here.id === n.id, holds = !!n.path && !shown && here.k === "page" && `${core.doc(here.id)?.dir}/`.startsWith(`${n.path}/`);
+    return <div key={n.id} style={{ paddingLeft: d * 18 }} className={cn("flex items-center rounded-lg", cur && !pin && "bg-panel-hi", f.aside && !cur && "opacity-50")}>
+      {edit?.id === n.id && !pin ? <div className="flex h-13 flex-1 items-center gap-3.5 px-2.5"><Glyph n={n} f={f} open={shown} size={22} /><NameField n={n} className="h-10 text-[17px]" /></div>
+        : <button type="button" aria-current={cur ? "page" : undefined} aria-expanded={n.path ? shown : undefined} aria-label={`${n.name}, ${tipOf(n, f)}`} onClick={() => (n.path ? side.fold(n.path) : s.openPage(n.id))} className="flex min-h-13 min-w-0 flex-1 items-center gap-3.5 rounded-lg py-2 pr-1 pl-2.5 text-left active:bg-panel-hi">
+          <Glyph n={n} f={f} open={shown} size={22} /><span className={cn("min-w-0 flex-1 truncate text-[17px]", (n.path || cur) && "font-medium")}>{n.name}{holds && <span className="ml-2 inline-block size-1.5 rounded-full bg-focus-b align-middle" />}</span><Num core={core} n={n} f={f} shut={!shown} className="text-[15px]" />
+        </button>}
+      {!pin && <IconButton label={`More for ${n.name}`} aria-haspopup="menu" onClick={(e) => { side.pick(n.id); side.menu(n.id, e.currentTarget.getBoundingClientRect()); }} className="text-faint"><Ellipsis size={19} /></IconButton>}
+    </div>;
+  };
+  const head = "label text-[13px]";
   return (
     <Sheet open={open} onClose={() => { onClose(); setQ(""); }} title="Pages" hideTitle={!!q}
       foot={<div className="flex items-center gap-2"><SearchField q={q} onChange={setQ} onKeyDown={keys.onKeyDown} className="flex-1 bg-tint/5" /><IconButton label="Settings" onClick={() => s.openSettings()} className="size-12"><Gear size={21} strokeWidth={1.7} /></IconButton></div>}>
       {q.trim() ? <div className="min-h-[50dvh] px-2.5 pb-4"><Results q={q} onGo={() => { onClose(); setQ(""); }} /></div> : <>
-        {list("plan", "Plans", "New plan")}{list("project", "Projects", "New project")}
-        {!!(tags.used.length + tags.spare.length) && <section aria-label="Tags" className="pb-3"><h3 className="label px-2.5 pb-1 text-[13px]">Tags</h3>{[...tags.used, ...tags.spare].map((t) => <TagRow key={t.tag} {...t} big />)}</section>}
+        <div className="pb-2"><AheadRow on={here.k === "ahead"} big /></div>
+        {!!pins.length && <section aria-label="Pinned" className="pb-3"><h3 className={cn(head, "px-2.5 pb-1")}>Pinned</h3>{pins.map((id) => row(core.side.node(id)!, 0, true))}</section>}
+        <section aria-label="Folders and pages" className="pb-3">
+          <div className="flex items-center pl-2.5"><h3 className={cn(head, "flex-1")}>All pages</h3>{!!core.state.folders?.length && <IconButton label="Fold or unfold every folder" onClick={side.foldAll}><FoldVertical size={18} /></IconButton>}<IconButton label="New page or folder" aria-haspopup="menu" onClick={(e) => side.newMenu(e.currentTarget.getBoundingClientRect())}><Plus size={20} /></IconButton></div>
+          {treeRows(core, null).map(({ n, d }) => <Fragment key={n.id}>{row(n, d)}{n.path && !core.side.isShut(n.path) && !core.side.children(n.path).length && <p style={{ paddingLeft: 46 + d * 18 }} className="pb-2 text-[15px] text-muted">Empty</p>}</Fragment>)}
+        </section>
+        {!!(tags.used.length + tags.spare.length) && <section aria-label="Tags" className="pb-3"><h3 className={cn(head, "px-2.5 pb-1")}>Tags</h3>{[...tags.used, ...tags.spare].map((t) => <TagRow key={t.tag} {...t} big />)}</section>}
       </>}
+      <SheetOver />
     </Sheet>
   );
 }

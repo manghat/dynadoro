@@ -16,12 +16,12 @@ import { useKeyboard, useKeyRow, useSize } from "./size";
 import { PALETTE_FIELD, useKeys } from "./use-keys";
 import { Wins } from "./wins";
 
-const Palette = later(() => import("./palette").then((m) => m.Palette)), KeysDialog = later(() => import("./keys-dialog").then((m) => m.KeysDialog)), PlanFor = later(() => import("./plan-for").then((m) => m.PlanFor)), Sheets = later(() => import("./sheets").then((m) => m.Sheets)), ViewMenu = later(() => import("./menus").then((m) => m.ViewMenu));
+const Palette = later(() => import("./palette").then((m) => m.Palette)), KeysDialog = later(() => import("./keys-dialog").then((m) => m.KeysDialog)), PlanFor = later(() => import("./plan-for").then((m) => m.PlanFor)), Sheets = later(() => import("./sheets").then((m) => m.Sheets)), SideOver = later(() => import("./side-menu").then((m) => m.SideOver)), ViewMenu = later(() => import("./menus").then((m) => m.ViewMenu));
 export function Frame({ children }: { children: ReactNode }) {
   const s = useShell(), core = useCore(), size = useSize(), phone = size === "phone", rail = size === "tablet" || core.state.settings.sideHidden, keys = useKeyRow(), up = useKeyboard(), away = up || keys > 0, u = s.ui.use((x) => x);
   useKeys();
   // Fetched once things are quiet, so they open at once and work offline.
-  useEffect(() => { const t = setTimeout(() => { for (const x of [Sheets, Palette, KeysDialog, PlanFor]) void x.fetch(); }, 600); return () => clearTimeout(t); }, []);
+  useEffect(() => { const t = setTimeout(() => { for (const x of [Sheets, SideOver, Palette, KeysDialog, PlanFor]) void x.fetch(); }, 600); return () => clearTimeout(t); }, []);
   // Text files dropped anywhere become pages. Everything else the page's own drag and drop deals with.
   useEffect(() => {
     const files = (e: DragEvent) => !!e.dataTransfer?.types.includes("Files");
@@ -43,7 +43,7 @@ export function Frame({ children }: { children: ReactNode }) {
   }, [phone, away, keys]);
   return <>
     {!phone && <Sidebar rail={rail} />}
-    <div className={cn("relative min-h-dvh", !phone && (rail ? "pl-15" : "pl-62"))}>
+    <div className={cn("relative min-h-dvh", !phone && (rail ? "pl-15" : "pl-66"))}>
       {phone ? <div aria-hidden="true" className="sticky top-0 z-20 h-(--safe-t) bg-page" /> : <TopBar />}
       <Trouble /><main>{children}</main>
     </div>
@@ -51,6 +51,7 @@ export function Frame({ children }: { children: ReactNode }) {
     <Notes /><Wins /><Mini />
     <Once when={!!u.sheet} of={Sheets} close={() => s.ui.set({ sheet: null })} /><Once when={u.palette} of={Palette} field={PALETTE_FIELD} close={() => s.ui.set({ palette: false })} />
     <Once when={u.keys} of={KeysDialog} close={() => s.ui.set({ keys: false })} /><Once when={!!u.planFor} of={PlanFor} close={() => s.ui.set({ planFor: null })} />
+    <Once when={!u.sheet && (!!u.side || !!u.folders)} of={SideOver} close={() => s.ui.set({ side: null, folders: null })} />
   </>;
 }
 function TopBar() {

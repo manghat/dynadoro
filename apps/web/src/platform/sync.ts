@@ -6,6 +6,7 @@ import type { Keeper } from "@/state/keeper";
 import { live, type Live } from "@/state/live";
 import type { Store } from "@/state/store";
 import type { Tabs } from "@/state/tabs";
+import { tried } from "@/state/tried";
 
 type Json = Record<string, unknown>;
 /** These belong to one machine or one window, so they don't follow you (web/app.js LOCAL_SETTINGS). */
@@ -119,6 +120,7 @@ export function createSyncControl(o: SyncParts): SyncControl {
     backup: () => { void o.store.set("backup-before-sync", copy(core.state)).catch(() => {}); },
     changed: () => show(),
     note: (text) => o.say(text, 7000),
+    joined: () => tried.never(),
   };
   const client = Sync.createSync({
     host, server: origin, storage: { get: () => keeper.sync.state, set(s) { keeper.sync.state = s; keeper.changed(); } },

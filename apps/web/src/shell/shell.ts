@@ -4,6 +4,8 @@ import { createBrowserHistory, type AnyRouter } from "@tanstack/react-router";
 import type { Command, CommandResult, Kind, LineKey } from "@dynadoro/core";
 import { createContext, use, useSyncExternalStore, type ComponentType } from "react";
 import { closeOnBack } from "./closing";
+import { createDates } from "./dates";
+import { createSide, type SideMenuAt } from "./side";
 import { placeName, placeOf, pageName, type Place } from "./places";
 import type { CaretMark, LedgerHandle, LedgerProps, Platform, SettingsSection } from "./ports";
 import { createStore } from "./store";
@@ -19,6 +21,10 @@ interface Around {
   find: { q: string; i: number } | null;
   /** A line being planned for a list, and where its menu hangs. */
   planFor: { docId: string; line: number; at: DOMRect } | null;
+  /** A menu of the sidebar. */
+  side: SideMenuAt | null;
+  /** Waiting to put pages in a folder until you've said your other Macs are up to date. */
+  folders: (() => void) | null;
   notes: Note[]; win: Win | null;
   /** The running line isn't on screen: the chip stands in for it. */
   runSeen: boolean;
@@ -47,7 +53,7 @@ export function createShell(platform: Platform, Ledger: ComponentType<LedgerProp
     createHref: (href) => `${location.pathname}${location.search}#${href}`,
   });
   window.history.scrollRestoration = "manual"; // settle() does it, once the page is drawn
-  const ui = createStore<Around>({ sheet: null, palette: false, keys: false, menu: null, early: "", find: null, planFor: null, notes: [], win: null, runSeen: true, askSeen: false, mini: null, places: 0 });
+  const ui = createStore<Around>({ sheet: null, palette: false, keys: false, menu: null, early: "", find: null, planFor: null, side: null, folders: null, notes: [], win: null, runSeen: true, askSeen: false, mini: null, places: 0 });
   const ledger: { current: LedgerHandle | null } = { current: null };
   let router: AnyRouter, seq = 0;
   closeOnBack(ui, history);
@@ -153,8 +159,9 @@ export function createShell(platform: Platform, Ledger: ComponentType<LedgerProp
     const r = core.run(); ui.set({ sheet: null }); if (!r) return;
     openPage(r.docId, r.line >= 0 ? { line: r.line, caret } : {});
   }
-  function newPage(kind: Kind, name?: string, text?: string, replace?: boolean) {
-    const r = core.dispatch({ do: "newDoc", kind, name, text });
+  /** It goes where the page you're on is, unless told. */
+  function newPage(kind: Kind, name?: string, text?: string, replace?: boolean, at: { dir?: string; make?: string[] } = { dir: page()?.dir }) {
+    const r = core.dispatch({ do: "newDoc", kind, name, text, ...at });
     if (r.docId) { openPage(r.docId, { replace }); if (!name) requestAnimationFrame(() => document.querySelector<HTMLInputElement>("[data-page-name]")?.focus()); }
   }
   /** The page on screen isn't there any more. Said only when it went without you: deleted on another device, or in another tab. */
@@ -199,15 +206,25 @@ export function createShell(platform: Platform, Ledger: ComponentType<LedgerProp
     celebrate: (w) => { ui.set({ win: { ...w, id: ++seq } }); },
     cue: () => {},
   });
+  const side = createSide({
+    core, signedIn: () => platform.status().sync.state !== "off", write: () => requestAnimationFrame(() => ledger.current?.focus("end")), openPage, onPage: () => { const p = place(); return p.k === "page" ? p.id : null; },
+    newPage: (kind, { name, ...at }) => newPage(kind, name, undefined, false, at), say: (text, action, ms) => say(text, action, ms), hush: (text) => ui.set({ notes: ui.get().notes.filter((n) => n.text !== text) }),
+    menu: (m) => ui.set({ side: m }), askFolders: (go) => ui.set({ folders: go }), gone: deleted,
+  });
+  const dates = createDates({
+    core, dispatch: (cmd) => told(core.dispatch(cmd), cmd), say: (text, action) => say(text, action), openPage: (id, line) => openPage(id, line == null ? { at: null } : { line, glow: true }),
+    busy: () => { const u = ui.get(); return u.palette || u.keys || !!u.sheet || !!u.planFor || !!u.side || !!u.folders || !!u.menu; }, focusPage: () => ledger.current?.focus("end"), again: () => ledger.current?.again?.(),
+  });
+  const openAhead = () => { ui.set({ sheet: null, palette: false, find: null }); go("/ahead"); };
   const openSettings = (section?: SettingsSection) => { ui.set({ sheet: null, palette: false }); go("/settings/{-$section}", { params: { section } }); };
 
   return {
-    platform, core, Ledger, ledger, ui, history,
+    platform, core, Ledger, ledger, ui, history, side, dates,
     use(r: AnyRouter) { router = r; now.key = ""; r.subscribe("onBeforeNavigate", leave); r.subscribe("onResolved", arrive); },
     place, settle, openPage, closePlace, can, back: () => step(-1), forward: () => step(1),
     openTag: (tag: string) => { ui.set({ sheet: null, palette: false, find: null }); go("/tag/$", { params: { _splat: tag } }); },
     openView: (code: string, replace?: boolean) => { ui.set({ sheet: null, palette: false, find: null }); go("/view/$code", { params: { code }, replace }); },
-    openSearch, openSettings, go,
+    openSearch, openSettings, openAhead, go,
     say, hush, run, told, page, start, goToRun, goToAsk, newPage, deletePage, importFiles, lost, zoomCame, end, openFind, closeFind,
     set: (settings: Parameters<typeof core.dispatch>[0] extends infer C ? (C extends { do: "set"; settings: infer S } ? S : never) : never) => core.dispatch({ do: "set", settings }),
   };

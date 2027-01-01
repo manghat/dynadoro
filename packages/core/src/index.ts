@@ -2,11 +2,15 @@
 // Each file below adds its functions to one shared context (ctx.ts), so a part can only use the parts before it.
 export * from "./types";
 export { tidyFolders, type Folders } from "./folders";
-import type { AppState, Core, CoreHost } from "./types";
+import type { AppState, Core, CoreHost, Doc } from "./types";
 import type { Base, LiveRun } from "./ctx";
 import { makeAnswers } from "./answers";
+import { Days, type Engine } from "./dates";
+import { pageDue, withDue } from "./markdown";
+import { cutDates, readDates, writeDates } from "./text";
 import { makeClock } from "./clock";
 import { makeCommands } from "./commands";
+import { makeFresh } from "./fresh";
 import { makeLinks } from "./links";
 import { fromMarkdown, toMarkdown } from "./markdown";
 import { makeOutline } from "./outline";
@@ -16,6 +20,7 @@ import { makePlan } from "./plan";
 import { makeRollup } from "./rollup";
 import { makeRows } from "./rows";
 import { makeRunView } from "./run";
+import { makeSide } from "./side";
 import { blankDoc, migrateFrom, tidyKeys } from "./state";
 import { fmtClock } from "./text";
 import { makeTimer } from "./timer";
@@ -36,10 +41,10 @@ export function assemble(saved: unknown, host: CoreHost) {
     S: migrateFrom(copy(saved), { now, uid }),
     get run() { return this.S.run as LiveRun | null; },
     set run(r) { this.S.run = r as AppState["run"]; },
-    version: 0, host, now, uid,
+    version: 0, host, now, uid, today: () => new Date(now()).toLocaleDateString("en-CA", { timeZone: host.timeZone }),
     commit(why = "local") { this.version++; if (!depth) watchers.forEach((fn) => fn(why)); else if (why !== "tick" || !waiting) waiting = why; /* the clock moving on never hides what a person did */ },
     cue(cue, manual) { host.cue?.(cue, manual); },
-    runEdited() {},
+    runEdited() {}, dates: null as unknown as Engine, // made below, once what it reads is there
   };
   // However much one command changes, whoever is watching hears about it once, when it's done.
   function together<T>(fn: () => T): T {
@@ -60,8 +65,19 @@ export function assemble(saved: unknown, host: CoreHost) {
   const tokens = Object.assign(view, makeTokens(view));
   const timer = Object.assign(tokens, makeTimer(tokens));
   const run = Object.assign(timer, makeRunView(timer));
-  const c = Object.assign(run, makeCommands(run));
-  return Object.assign(c, { together, watchers });
+  const side = Object.assign(run, makeSide(run));
+  const c = Object.assign(side, makeCommands(side));
+  // A date still being typed: its page without those words, so the line keeps its size and its days meanwhile.
+  let draft: Doc | null = null, seen: unknown[] = [];
+  const todayPlan = () => { const x = c.planLists()[0]; return x ? c.listDoc(x) : null; };
+  c.dates = Days.make({
+    today: () => Days.day(c.today()), pomo: () => c.S.settings.pomo, settings: () => c.S.settings, planned: c.plannedSteps,
+    todayPlan,
+    fresh: () => { const at = [c.version, c.S, c.S.docs, c.today(), draft, c.dates.plan], same = at.every((x, i) => x === seen[i]); seen = at; return same; },
+    pages: () => c.S.docs.map((d) => { const doc = draft?.id === d.id ? draft : d; return { doc, lines: () => c.parseLines(doc.text, doc.kind) }; }), linked: (plan, l) => c.linkedStep(plan, l.name),
+    due: pageDue, aside: (doc) => c.isAside(doc.dir || ""), cutDates, readDates, writeDates, withDue, dayFirst: host.dayFirst,
+  });
+  return Object.assign(c, { together, watchers, todayPlan, draftDates: (d: Doc | null) => { draft = d; } }, makeFresh(c));
 }
 export type Assembled = ReturnType<typeof assemble>;
 
@@ -100,6 +116,7 @@ export function coreOf(c: Assembled): Core {
       return L;
     },
     tokens: c.tokens, rows: c.rows, view: c.view, marks: c.lineMarks, lists: c.lists, branchPage: c.branchPage, zoomAfter: c.zoomAfter, zoomTitle: c.zoomTitle, summary: c.summary,
+    side: { node: c.node, children: c.childrenOf, isShut: c.isShut, pins: c.pins, asides: c.asides, facts: c.facts },
     run: c.runView, ask: c.ask,
     clock: () => (c.isActive(c.run) ? { text: fmtClock(c.remainingMs()), remainingMs: c.remainingMs(), frac: c.fracDone() } : null),
     timeline: c.timeline,
@@ -114,16 +131,20 @@ export function coreOf(c: Assembled): Core {
       const r = c.resolveLink(link, from);
       return !r ? null : r.doc ? { docId: r.doc.id, line: r.line ? r.line.line : null } : { url: r.url };
     },
-    backlinks: links, find: c.find,
+    backlinks: links, find: c.find, dates: c.dates, draftDates: c.draftDates, todayPlan: c.todayPlan, freshText: c.freshText,
     toMarkdown: (doc) => toMarkdown(doc),
     fromMarkdown(md, fileName) { const { tempo: _, id, ...page } = fromMarkdown(md, fileName); return id ? { ...page, id } : page; },
   };
 }
 
 export { isSample } from "./state";
+export { dirOf, leafOf } from "./side";
 // What the editor needs to know about sublines (docs/PRODUCT.md "Sublines").
 export { itemOf, subEnd } from "./outline";
-export { SUB_RE, codeFences } from "./text";
+export { pageDue, withDue } from "./markdown";
+export { chipOf, type Chip, type DateKind } from "./chip";
+export { Days, type Dated, type Day, type DaysHost, type Engine, type Look, type Typed } from "./dates";
+export { SUB_RE, codeFences, cutDates, fmtDur, onSize, readDates, writeDates, type Dates } from "./text";
 
 /** Older shapes to today's, exactly as the shipped app does it. */
 export function migrate(saved: unknown): AppState {

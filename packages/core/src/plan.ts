@@ -16,11 +16,13 @@ export function makePlan(c: Base & Parse & Rollup & Clock) {
   // `from`: a run started at a later line ({ key, skip }) runs from that line down; the lines above it aren't in the
   // run at all (owner, Dec 2026: "start from that line and nothing happens to the ones at the top"). Its place is the
   // start line's, while that line is on the page (checked or not); after that, the keys that were above it.
+  // A line for a later day isn't in today's run.
+  const isLater = (l: PLine) => !!l.dates?.when && l.dates.when > c.today();
   function planSnapshot(doc: Doc, scope?: LineKey | null, pin?: Pin | null, from?: LiveRun["from"]): Item[] {
     const L = parseLines(doc.text, 'plan'), rg = scopeRange(L, scope); if (!rg) return [];
     const cut = rg[2] != null && rg[0] !== rg[2] ? L[rg[2]!]!.depth : 0; // the path keeps the zoomed branch's own name
     const head = from && L.find((l) => l.type === 'task' && l.key === from.key), skip = from && !head ? new Set(from.skip) : null;
-    const items = L.filter(isTask).filter((l) => !l.done && inRange(rg, l.line) && (!head || l.line >= head.line) && (!skip || !skip.has(l.key)))
+    const items = L.filter(isTask).filter((l) => !l.done && !isLater(l) && inRange(rg, l.line) && (!head || l.line >= head.line) && (!skip || !skip.has(l.key)))
       .map(({ key, title, note, mins, isBreak, line, path, parent, count, focus }) => ({ key, title, note, mins, isBreak, line, path: path.slice(cut), up: parent, count, focus, lead: 0, ends: [] as string[] }));
     planPomos(items, pin);
     // `ends`: the branches inside the run that this block finishes, outermost first.
@@ -68,5 +70,5 @@ export function makePlan(c: Base & Parse & Rollup & Clock) {
   const stepEnd = (P: Schedule, i: number) => (P.live && !P.won && i === P.idx ? c.now() + remainingMs() + segTail(c.run!) * 60000 : P.at.get(P.tasks[i]!.line)! + P.tasks[i]!.mins * 60000);
   // When a plan block's own time starts (after its lead break), for the start time on its line.
   const shownAt = (P: Schedule, i: number) => P.at.get(P.tasks[i]!.line)! + (P.tasks[i]!.lead || 0) * 60000;
-  return { planSnapshot, runSnap, aboveRun, pinOf, pinAfter, onLead, pomosBefore, cueOf, planSchedule, stepEnd, shownAt };
+  return { isLater, planSnapshot, runSnap, aboveRun, pinOf, pinAfter, onLead, pomosBefore, cueOf, planSchedule, stepEnd, shownAt };
 }

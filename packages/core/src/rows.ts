@@ -2,7 +2,7 @@
 // in web/app.js, which wrote the same things as HTML. Titles leave out key hints: the UI knows the keys that work here.
 import type { ActionPart, Ask, Command, Doc, LineKey, Row, RowPart, Tone } from "./types";
 import type { Base, LiveRun, LogEntry, PLine, RollNode, Task } from "./ctx";
-import type { Answers } from "./answers";
+import type { Answer, Answers } from "./answers";
 import type { Clock } from "./clock";
 import type { Links } from "./links";
 import type { Pages } from "./pages";
@@ -10,6 +10,7 @@ import type { Parse } from "./parse";
 import type { Plan, Schedule } from "./plan";
 import type { Rollup } from "./rollup";
 import type { Words } from "./words";
+import { Days } from "./dates";
 import { fmtDur, plural } from "./text";
 
 const text = (t: string, tone: Tone, more?: { rest?: boolean; title?: string }): RowPart => ({ k: "text", text: t, tone, ...more });
@@ -22,7 +23,7 @@ interface Host { kind: "break" | "won" | "pending" | "ready"; key?: LineKey | nu
 
 export function makeRows(c: Base & Parse & Rollup & Clock & Plan & Links & Answers & Pages & Words) {
   const { parseLines, parse, rollup, planSchedule, answerQ, parentKey, timeParts, fmtTime, shownAt, stepEnd, isActive, segInfo, remainingMs, segTail, planSeg, subOf, pomosBefore, tookOf, activeAsk, askOpenOn, canMoreTime,
-    aboveRun, nextTask, projectTasks, isOpen, isTask, fmtU, fmtUWords, fracU, lastMinute, docById, docName, linkedStep, plannedSteps, stepId, runEyebrow, runSub, wonInfo } = c;
+    aboveRun, nextTask, projectTasks, isOpen, isTask, fmtU, fmtUWords, fracU, lastMinute, docById, docName, linkedStep, isLater, plannedSteps, stepId, runEyebrow, runSub, wonInfo } = c;
 
   // ─── The run ───
   // The controls beside the countdown. `lead` goes first (a break's "Start now").
@@ -208,7 +209,7 @@ export function makeRows(c: Base & Parse & Rollup & Clock & Plan & Links & Answe
     const liveKey = here && r.kind === "project" && !r.isBreak && isActive(r) ? r.taskKey : null, host = P ? null : projHost(doc);
     const next = !P && !liveKey ? nextTask(doc, here ? r.lastKey : null, doc.zoom) : null;
     for (const l of L) {
-      if (l.type === "q") { const a = answerQ(l.q || "", doc, parentKey(L, l), P); out[l.line] = row([text(a.text, a.cls ? "hint" : "question", a.title ? { title: a.title } : undefined)], a.cls); }
+      if (l.type === "q") { const w = c.dates.answer(l.q || "", doc, l.line), a: Answer = w ? { text: w } : answerQ(l.q || "", doc, parentKey(L, l), P); out[l.line] = row([text(a.text, a.cls ? "hint" : "question", a.title ? { title: a.title } : undefined)], a.cls); }
       else if (wantsStep(L, l)) out[l.line] = row([text("first step?", "hint")], "step-hint");
       else if (l.type === "group") out[l.line] = P ? planGroupRow(doc, l, R.get(l.line)!, P) : projectGroupRow(doc, l, R.get(l.line)!);
       else if (isTask(l)) out[l.line] = P ? planRow(doc, l, pos.get(l.line), P, log) : runOnLine(doc, l, host) || stepRow(doc, l, liveKey === l.key, next?.line === l.line);
@@ -221,12 +222,25 @@ export function makeRows(c: Base & Parse & Rollup & Clock & Plan & Links & Answe
     const times = new Map<string, Schedule>();
     for (const l of L) {
       const had = out[l.line], p = had && l.type === "task" && !l.done && planned.get(stepId(doc, l.key)); if (!p) continue;
-      const name = docName(p.plan); let at = "";
+      const name = isLater(p.line) ? Days.dayName(Days.day(p.line.dates!.when!), c.dates.T) : docName(p.plan); let at = "";
       if (p.i === 0) {
         let P = times.get(p.plan.id); if (!P) times.set(p.plan.id, (P = planSchedule(p.plan)));
         const t = P.at.get(p.line.line); if (t) at = ` ${timeParts(t).clock}`;
       }
       had.parts.unshift({ k: "goto", docId: p.plan.id, line: p.line.line, text: name.toLowerCase() + at, title: `On ${name}. Go to it` });
+    }
+  }
+  // What the answer column says about a deadline, and the days on offer while you lay something out.
+  function dateMarks(doc: Doc, L: PLine[], out: (Row | undefined)[]) {
+    const E = c.dates; if (!doc.text.includes("!") && !E.plan) return;
+    for (const l of L) {
+      const x = l.dates?.by || E.plan ? E.at(doc.id, l.line) : null; if (!x || E.isDone(x)) continue;
+      const had = out[l.line] ?? row([]), on = E.plan?.map.get(x.id);
+      if (on != null) out[l.line] = { ...had, parts: [{ k: "laid", text: E.name(on) }, ...had.parts.filter((p) => !(p.k === "action" && p.cmd.do === "split" && !p.cmd.atEnd))] };
+      else if (x.by != null && l.type !== "task" && !/\bnow\b/.test(had.cls)) {
+        const v = E.verdict(x);
+        out[l.line] = { ...had, parts: [{ k: "verdict", text: v.text, tone: v.tone, ...(v.lay && !E.plan ? { lay: { docId: doc.id, line: l.line } } : {}) }, ...had.parts] };
+      }
     }
   }
   // A block running on one side of a link shows on the other too, with the same countdown and controls.
@@ -248,8 +262,10 @@ export function makeRows(c: Base & Parse & Rollup & Clock & Plan & Links & Answe
     }
   }
   function rows(doc: Doc): (Row | undefined)[] {
-    const L = parseLines(doc.text, doc.kind), out = baseRows(doc, L);
-    planMarks(doc, L, out); liveMarks(doc, L, out);
+    const L = parseLines(doc.text, doc.kind);
+    if (c.dates.plan || L.some((l) => l.dates || l.type === "q")) c.dates.index();
+    const out = baseRows(doc, L);
+    planMarks(doc, L, out); dateMarks(doc, L, out); liveMarks(doc, L, out);
     return out;
   }
   /** The line the timer is asking about, wherever it is: its page may not be open, or the line may be off screen. */

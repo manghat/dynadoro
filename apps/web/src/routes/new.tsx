@@ -5,7 +5,7 @@ import { useShell } from "../shell/shell";
 /** A page made from outside: the installed app's shortcuts, or text shared into it. Once, then the address is the page's. */
 function New() {
   const s = useShell(), q = Route.useSearch(), made = useRef(false);
-  useEffect(() => { if (made.current) return; made.current = true; s.newPage(q.kind, q.name?.slice(0, 60), q.text, true); }, [s, q]);
+  useEffect(() => { if (made.current) return; made.current = true; s.newPage(q.kind, q.name?.slice(0, 60), q.text, true, {}); }, [s, q]);
   return null;
 }
 const text = (v: unknown) => (v == null || v === "" ? undefined : String(v));

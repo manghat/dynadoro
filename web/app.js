@@ -54,7 +54,10 @@ Marketing and planning - 3
     // always waits for you; 'away' starts it on its own unless you've stepped away from the Mac; 'auto' never waits.
     startNext: 'ask',
     // The plans ⇧⌘T can send a line to (Settings → Writing): { name, id once the page exists }.
-    planFor: [{ name: 'Today' }, { name: 'Tomorrow' }, { name: 'Someday' }],
+    planFor: [{ name: 'Today' }, { name: 'Someday' }],
+    // Dates (docs/PRODUCT.md, "Dates"): what a day holds in pomodoros, the days off (0 is Sunday), days set apart
+    // ({ '2027-01-15': 3 }), and the view Ahead opens with.
+    dayRoom: 5, daysOff: [0, 6], roomOn: {}, aheadView: 'runway',
     // Starter tags (Settings → Tags; docs/PRODUCT.md "Tags and links"): offered when you type #, listed faintly in the
     // sidebar until used (unless tagStarters is off), and tinted. `color` names a --tc-* ink in styles.css.
     tags: [
@@ -71,12 +74,12 @@ Marketing and planning - 3
   };
   const uid = () => Math.random().toString(36).slice(2, 10);
   // `dir` is the folder it's in ("Clients/Northwind", '' at the top level; see "Folders").
-  // `file` is the page's Markdown file, as a path in the pages folder (Mac app), `meta` any front matter lines Dynadoro doesn't know.
+  // `file` is the page's Markdown file, as a path in the pages folder (Mac app), `meta` its other front matter lines, as written (see pageDue).
   const blankDoc = (kind, name = '', text = '') => ({ id: uid(), kind, name, text, progress: {}, took: {}, folded: {}, zoom: null, created: Date.now(), dir: '', file: null, meta: [] });
 
   function fresh() {
     const a = blankDoc('plan', 'Today', SAMPLE_PLAN), b = blankDoc('project', 'Launch', SAMPLE_PROJECT);
-    return { v: 4, current: a.id, docs: [a, b], settings: { ...DEFAULT_SETTINGS }, pomoStreak: 0, run: null, onDisk: false, folder: null, folders: null, unmade: [], unsynced: [], wins: { day: '', n: 0 } };
+    return { v: 4, current: a.id, docs: [a, b], settings: { ...DEFAULT_SETTINGS, planForDates: true }, pomoStreak: 0, run: null, onDisk: false, folder: null, folders: null, unmade: [], unsynced: [], wins: { day: '', n: 0 } };
   }
 
   const PLACED = new Set(); // pages whose folder came from the account, before their files know
@@ -123,7 +126,7 @@ Marketing and planning - 3
     const plan = blankDoc('plan', 'Today', t.plan != null ? t.plan : SAMPLE_PLAN);
     const proj = blankDoc('project', 'My project', t.project != null ? t.project : SAMPLE_PROJECT);
     proj.progress = { ...(s.progress || {}) };
-    const settings = { ...DEFAULT_SETTINGS };
+    const settings = { ...DEFAULT_SETTINGS, planForDates: true };
     ['pomo', 'short', 'long', 'longEvery', 'autoBreak'].forEach((k) => { if (old[k] != null) settings[k] = old[k]; });
     settings.sound = old.sound === false ? 'off' : 'bowl';
     const out = { v: 4, current: s.mode === 'project' ? proj.id : plan.id, docs: [plan, proj], settings, pomoStreak: s.pomoStreak || 0, run: null, onDisk: false, folder: null, folders: null, unmade: [], unsynced: [], wins: { day: '', n: 0 } };
@@ -157,8 +160,9 @@ Marketing and planning - 3
   let S = load();
 
   let saveT, dirty = false;
+  var daysOld = true; // something changed since the dates were last read (see DE)
   function save() {
-    clearTimeout(saveT); dirty = true;
+    clearTimeout(saveT); dirty = true; daysOld = true;
     saveT = setTimeout(writeNow, 150);
   }
   // Also called by the Mac app just before it quits (Tempo.flush), so the last keystrokes aren't lost.
@@ -294,7 +298,42 @@ Marketing and planning - 3
   // A subline (docs/PRODUCT.md, "Sublines"): `//> text`, indented, right under its item or another of its sublines. Anywhere
   // else it's the quiet comment it always was, which is also how versions without sublines read it.
   const SUB_RE = /^\/\/>(?: |$)/;
+  // ─── Dates (docs/PRODUCT.md, "Dates") ───
+  // A line can end in dates: `!2027-01-15` the day to do it, `!by 2027-01-15` the day it's due, `!14:00` a time, `!every fri`
+  // how it comes back. They go after the size and aren't part of the line's name, so changing a date never changes its key
+  // (logged pomodoros, folds and links stay). Anything else after a `!` is just text, and so is a day that doesn't exist.
+  const EVERY = 'day|weekday|week|month|\\d{1,2} (?:days|weeks|months)|mon|tue|wed|thu|fri|sat|sun|\\d{1,2}(?:st|nd|rd|th)';
+  const DATE_TOK = `!(?:(by )?(\\d{4}-\\d\\d-\\d\\d)|(\\d\\d:\\d\\d)|every (${EVERY}))`;
+  const DATE_END_RE = new RegExp(`\\s+${DATE_TOK}\\s*$`, 'i');
+  const realDay = (d) => { const t = new Date(`${d}T00:00:00Z`); return !isNaN(+t) && t.toISOString().slice(0, 10) === d; };
+  const realTime = (t) => +t.slice(0, 2) < 24 && +t.slice(3) < 60;
+  // A line as [what it says, its dates as typed]: 'Copy - 2 !2027-01-15' → ['Copy - 2', ' !2027-01-15'].
+  function cutDates(s) {
+    if (!s.includes('!')) return [s, ''];
+    let end = s.length;
+    for (;;) {
+      const m = s.slice(0, end).match(DATE_END_RE);
+      if (!m || !s.slice(0, m.index).trim() || (m[2] && !realDay(m[2])) || (m[3] && !realTime(m[3]))) break;
+      end = m.index;
+    }
+    return [s.slice(0, end), s.slice(end)];
+  }
+  // The dates in a line's tail. The last of each kind counts.
+  function readDates(tail) {
+    const out = {};
+    for (const m of tail.matchAll(new RegExp(DATE_TOK, 'gi'))) {
+      if (m[2]) out[m[1] ? 'by' : 'when'] = m[2]; else if (m[3]) out.time = m[3]; else out.every = m[4].toLowerCase();
+    }
+    return out;
+  }
+  const writeDates = (d) => `${d.when ? ` !${d.when}` : ''}${d.time ? ` !${d.time}` : ''}${d.every ? ` !every ${d.every}` : ''}${d.by ? ` !by ${d.by}` : ''}`;
+  // Today where you are, as a date reads on a line; and a line on a day plan that's for a later day, so not in today's run.
+  const todayISO = () => new Date().toLocaleDateString('en-CA');
+  const isLater = (l) => !!(l.dates && l.dates.when && l.dates.when > todayISO());
+  // Changes the size at the end of a line, leaving the dates after it alone.
+  const onSize = (raw, fn) => { const [body, tail] = cutDates(raw); return fn(body) + tail; };
   function taskMatch(line) {
+    line = cutDates(line)[0];
     const m = line.match(SEP_RE) || line.match(UNIT_RE);
     return m && m[1].trim() && !/^[-–—:|=@]+$/.test(m[1].trim()) ? m : null;
   }
@@ -365,7 +404,8 @@ Marketing and planning - 3
       if (isQuestion(t)) return Object.assign(l, { type: 'q', q: t.slice(1).trim().toLowerCase(), name: t.toLowerCase(), title: t });
       // `- [x] ` is checked like `✓ `; `- [ ] ` is a checkbox not ticked yet. Either way the box isn't part of the name.
       const box = t.match(MD_BOX_RE);
-      const own = box ? box[1] !== ' ' : DONE_RE.test(t), line = (box ? t.slice(box[0].length) : t.replace(DONE_RE, '').replace(BULLET_RE, '')).trim();
+      const own = box ? box[1] !== ' ' : DONE_RE.test(t), [line, dates] = cutDates((box ? t.slice(box[0].length) : t.replace(DONE_RE, '').replace(BULLET_RE, '')).trim());
+      if (dates) l.dates = readDates(dates);
       // A separator still waiting for its number ("Development - ") isn't part of the name.
       const label = line.replace(/\s+[-–—:|=@]+$/, '') || line;
       Object.assign(l, { own, type: 'note', name: label.toLowerCase(), title: cap(plainText(label)) });
@@ -774,7 +814,7 @@ Marketing and planning - 3
     const L = parseLines(doc.text, 'plan'), rg = scopeRange(L, scope); if (!rg) return [];
     const cut = rg[2] != null && rg[0] !== rg[2] ? L[rg[2]].depth : 0; // the path keeps the zoomed branch's own name
     const head = from && L.find((l) => l.type === 'task' && l.key === from.key), skip = from && !head ? new Set(from.skip) : null;
-    const items = L.filter((l) => l.type === 'task' && !l.done && inRange(rg, l.line) && (!head || l.line >= head.line) && (!skip || !skip.has(l.key)))
+    const items = L.filter((l) => l.type === 'task' && !l.done && !isLater(l) && inRange(rg, l.line) && (!head || l.line >= head.line) && (!skip || !skip.has(l.key)))
       .map(({ key, title, note, mins, isBreak, line, path, parent, count, focus }) => ({ key, title, note, mins, isBreak, line, path: path.slice(cut), up: parent, count, focus }));
     planPomos(items, pin);
     // `ends`: the branches inside the run that this block finishes, outermost first.
@@ -837,8 +877,10 @@ Marketing and planning - 3
     const lead = (f) => raws[f].match(/^[ \t]*/)[0];
     // A Markdown checkbox (`- [ ] `) is ticked in place; any other line gets a ✓ in front.
     const box = (f, ch) => { const w = lead(f), m = raws[f].slice(w.length).match(MD_BOX_RE); if (!m) return false; const at = w.length + m[0].indexOf('[') + 1; raws[f] = raws[f].slice(0, at) + ch + raws[f].slice(at + 1); delta.set(f, 0); return true; };
-    const on = (f) => { if (L[f].own || box(f, 'x')) return; const w = lead(f); raws[f] = w + '✓ ' + raws[f].slice(w.length); delta.set(f, 2); };
-    const off = (f) => { if (!L[f].own || delta.has(f) || box(f, ' ')) return; const w = lead(f), m = raws[f].slice(w.length).match(DONE_RE); raws[f] = w + raws[f].slice(w.length + m[0].length); delta.set(f, -m[0].length); };
+    // A line that repeats goes to its next day when it's checked off, and back to today when it's unchecked.
+    const turn = (f, done) => { const to = DynaDates.turn(L[f].dates, done, DynaDates.day(todayISO())); if (to) raws[f] = cutDates(raws[f])[0].trimEnd() + writeDates(to); };
+    const on = (f) => { if (L[f].own) return; turn(f, true); if (box(f, 'x')) return; const w = lead(f); raws[f] = w + '✓ ' + raws[f].slice(w.length); delta.set(f, 2); };
+    const off = (f) => { if (!L[f].own || delta.has(f)) return; turn(f, false); if (box(f, ' ')) return; const w = lead(f), m = raws[f].slice(w.length).match(DONE_RE); raws[f] = w + raws[f].slice(w.length + m[0].length); delta.set(f, -m[0].length); };
     if (!fs.every((f) => L[f].done)) { fs.forEach(on); return { text: raws.join('\n'), delta }; }
     const path = new Set(fs), above = new Set();
     fs.forEach((f) => { for (let a = L[f].parent; a >= 0; a = L[a].parent) { path.add(a); above.add(a); } });
@@ -975,7 +1017,7 @@ Marketing and planning - 3
       const core = t.replace(DONE_RE, '').replace(BULLET_RE, '').trim(), m = taskMatch(core);
       const brk = BREAK_RE.test(core);
       if (!m || m[3] || defaultUnit(from, brk) === defaultUnit(to, brk)) return raw;
-      return raw.replace(/(\d+(?:\.\d+)?)(\.?\s*)$/, `$1${defaultUnit(from, brk)}$2`);
+      return onSize(raw, (s) => s.replace(/(\d+(?:\.\d+)?)(\.?\s*)$/, `$1${defaultUnit(from, brk)}$2`));
     }).join('\n');
   }
   // The clipboard remembers which kind of page a copy came from (a private type, plus this window's memory of it).
@@ -1027,6 +1069,12 @@ Marketing and planning - 3
     const n = raw.length - raw.trimStart().length, m = raw.slice(n).match(SUB_RE)[0];
     return `${esc(raw.slice(0, n))}<span class="md-tok hl-sub"><span class="md-mk">${esc(m)}</span>${mdInline(raw.slice(n + m.length))}</span>`;
   }
+  // Dates are drawn as chips: what's typed stays in the text, hidden, and the chip says the day. An editor then gives each
+  // chip what it knows of its line (dressDates).
+  const datesHTML = (tail) => tail.replace(new RegExp(DATE_TOK, 'gi'), (m) => {
+    const d = readDates(m), k = Object.keys(d)[0], o = k === 'every' ? `\u21bb ${d.every}` : DynaDates.label(k, { ...d, done: true }, DynaDates.day(todayISO()));
+    return `<span class="hl-date${k === 'by' ? ' by' : ''}" data-k="${k}" data-l="${esc(o)}"><span class="hl-dt">${esc(m)}</span></span>`;
+  });
   const hlOf = (l, raw, kind) => (l.type === 'sub' ? hlSub(raw) : hlLine(raw, kind));
   // `estimate` marks a parent's own number as an estimate ('est', or 'over' when its steps add up to more), so it never
   // reads as the total, which is in the answer column.
@@ -1053,15 +1101,18 @@ Marketing and planning - 3
     if (li) return `${esc(ws)}<span class="${/\d/.test(li[1]) ? 'md-num' : 'md-li'}">${esc(li[1])}</span>${esc(li[2])}${hlLine(body.slice(li[0].length), kind, estimate)}`;
     const dm = body.match(/^(✓|✔|\[x\])(\s*)/i);
     if (dm) return `${esc(ws)}<span class="hl-check">${esc(dm[1])}</span>${esc(dm[2])}<span class="hl-done">${hlLine(body.slice(dm[0].length), kind, estimate)}</span>`;
+    // Dates at the end of a line are chips of their own, after everything the line says.
+    const [said, dates] = cutDates(raw), after = datesHTML(dates);
+    raw = said;
     const tm = taskMatch(raw.replace(BULLET_RE, '').trim());
     const m = tm && raw.match(TAIL_RE);
-    if (!m || !m[1].trim()) return `<span class="hl-note">${mdInline(raw)}</span>`;
+    if (!m || !m[1].trim()) return `<span class="hl-note">${mdInline(raw)}</span>${after}`;
     const brk = BREAK_RE.test(raw), cls = brk ? 'hl-break' : 'hl-task';
     const pre = mdInline(m[1])
       .replace(/\(([^)]*)\)/g, '<span class="hl-paren">($1)</span>')
       .replace(/([-–—:|=@])(\s*)$/, '<span class="hl-sep">$1</span>$2');
     const est = estimate ? ` hl-est${estimate === 'over' ? ' over' : ''}` : '';
-    return `<span class="${cls}">${pre}${numHTML(m[2], kind, est, brk)}</span>`;
+    return `<span class="${cls}">${pre}${numHTML(m[2], kind, est, brk)}</span>${after}`;
   }
   // A line in a code block: plain text in the code font. Its ``` marks show (quietly) only while the caret is in the block.
   function codeHTML(raw, l) {
@@ -1121,7 +1172,7 @@ Marketing and planning - 3
 
   function select(id) {
     if (!docById(id)) return;
-    leaveMap(); tagView = null; settingsOn = false; if (tagFilter && tagFilter.docId !== id) tagFilter = null;
+    leaveMap(); tagView = aheadOn = null; settingsOn = false; if (tagFilter && tagFilter.docId !== id) tagFilter = null;
     // Searching this page follows you to the next one; the every-page list steps aside for the page you picked.
     if (find && find.all) find = null; else if (find && id !== S.current) { find.cur = -1; find.from = null; }
     S.current = id; save(); renderAll();
@@ -1129,7 +1180,7 @@ Marketing and planning - 3
   // In the folder you're in, unless told otherwise.
   function newDoc(kind, dir = curDoc().dir || '', name = '') {
     const d = { ...blankDoc(kind, name), dir };
-    S.docs.push(d); S.current = d.id; settingsOn = false; save();
+    S.docs.push(d); S.current = d.id; settingsOn = false; tagView = aheadOn = null; save();
     renderAll();
     if (!name) setTimeout(() => { const n = $(IS_POP ? '#pName' : '#docName'); if (n) n.focus(); }, 60);
   }
@@ -1145,11 +1196,67 @@ Marketing and planning - 3
   // Renaming or re-parenting a line keeps its logged pomodoros, fold and zoom (carryKeys).
   function onDocText(doc, text) {
     carryKeys(doc, doc.text, text);
+    tryWrote(doc);
     doc.text = text; doc.updated = Date.now();
     typedAt.set(doc.id, Date.now()); // an outside edit to a page you're typing in becomes its own page (applyDisk)
     save();
     if (S.run && S.run.docId === doc.id) { scheduleRunSync(); if (runLineChecked(doc)) flushRunSync(); }
     renderAll();
+  }
+
+  // ─── Things to try (docs/ARCHITECTURE.md, "Things to try") ───
+  // A short list in the sidebar on someone's first days. `S.tryDay` is { did: [item], away }, and only a first launch with
+  // no pages from before makes it: without one there is never a list. It stays on this Mac. It isn't a setting, because
+  // settings go to the account, and every device that joined would pass for someone new.
+  // An item ticks on the result, however you got there. The web app's is apps/web/src/state/tried.ts: same words, same rules.
+  const TRY_DAY = [
+    ['write', 'Write something you’ll do today, like <code>Reply to Sam - 10</code>'],
+    ['start', 'With the caret on it, press <b>⌘↵</b> to start'],
+    ['done', 'Check it off before its time is up: <b>⌘D</b>'],
+    ['turn', 'Press on a number and drag up or down'],
+    ...(isNative ? [['panel', 'Close this window, then press <b>⌃⌥Space</b>']] : []),
+  ];
+  const tryState = () => { const t = S.tryDay; return t && typeof t === 'object' && Array.isArray(t.did) ? t : null; };
+  const tryLeft = (t) => TRY_DAY.filter(([k]) => !t.did.includes(k)).length;
+  function tryStart() { if (PRIMARY && !Sync.account()) S.tryDay = { did: [], away: false }; }
+  function tryNever() { if (!S.tryDay) return; delete S.tryDay; save(); if (!IS_POP) renderTry(); }
+  // Finished: the last tick was seen, so the list isn't there the next time.
+  function tryBoot() { const t = PRIMARY && tryState(); if (t && !tryLeft(t)) t.away = true; }
+  function tryTick(k) {
+    const t = tryState(); if (!t || t.did.includes(k)) return;
+    t.did.push(k); save(); if (!IS_POP) renderTry();
+  }
+  // A line with a length is theirs, once the typing has paused: a new one, or a sample written over. A changed number
+  // isn't. Called before the page takes the new text.
+  let tryT = 0, tryWas = null;
+  const timedNames = (d) => parseLines(d.text, d.kind).filter((l) => l.type === 'task').map((l) => l.name);
+  function tryWrote(doc) {
+    const t = tryState(); if (!t || t.did.includes('write')) return;
+    if (!tryWas || tryWas.id !== doc.id) tryWas = { id: doc.id, names: timedNames(doc) };
+    clearTimeout(tryT); tryT = setTimeout(() => {
+      const was = tryWas, d = was && docById(was.id); tryWas = null; if (!d) return;
+      const names = timedNames(d); if (names.length > was.names.length || names.some((n) => !was.names.includes(n))) tryTick('write');
+    }, 1200);
+  }
+  function renderTry() {
+    const el = $('#sideTry'); if (!el) return;
+    const a = Sync.account(); if (a && !a.key) tryNever(); // the account is from another device
+    const t = tryState(), d = curDoc();
+    // Not under an empty page, where the guide is, nor in focus mode.
+    const html = !t || t.away || !d.text.trim() || focusOn(d) ? '' : `<div class="try-h"><span id="tryH">Things to try</span><button class="try-x" data-act="tryAway" title="Put away" aria-label="Put away">${SI.close}</button></div>`
+      + TRY_DAY.map(([k, words]) => { const did = t.did.includes(k); return `<button class="try-i${did ? ' did' : ''}" data-act="tryGo" data-k="${k}"><i></i><span>${did ? '<span class="try-sr">Done: </span>' : ''}${words}</span></button>`; }).join('');
+    setHTML('#sideTry', html); el.hidden = !html;
+  }
+  // To the place, and no further: it never does the thing for you.
+  function tryGo(k) {
+    if (k === 'panel') return sayNote('Close the window, and ⌃⌥Space brings your page up from anywhere.');
+    if (narrowMQ.matches) toggleSide(false);
+    const d = curDoc().kind === 'plan' ? curDoc() : S.docs.find((x) => x.kind === 'plan') || curDoc();
+    const on = k === 'done' && S.run ? docById(S.run.docId) : null, at = on ? runTaskLine(S.run, on) : -1;
+    const l = parseLines(d.text, d.kind).find((x) => x.type === 'task' && !x.done && !x.isBreak);
+    const doc = at >= 0 ? on : d, f = k === 'write' ? -1 : at >= 0 ? at : l ? l.line : -1;
+    showLine(doc, f); renderAll();
+    if (f < 0) homeEd.focusEnd(); else { homeEd.focusLine(f); homeEd.flash(f); }
   }
 
   // ───────────────────────── Links and tags ─────────────────────────
@@ -1181,7 +1288,7 @@ Marketing and planning - 3
     return d === from && !pageNamed(path[0]) ? path.join(' › ') : [docName(d), ...path].join(' › ');
   }
   function openPage(d) {
-    leaveMap(); const fromTags = !!tagView; tagView = null;
+    leaveMap(); const fromTags = !!tagView || !!aheadOn; tagView = aheadOn = null;
     if (S.current !== d.id) select(d.id); else if (fromTags) renderAll();
     if (d.zoom) setZoom(d, null);
   }
@@ -1271,9 +1378,10 @@ Marketing and planning - 3
     return lit;
   }
   let tagFilter = null; // { docId, tag }: view state for this session, like a search
+  let aheadOn = null; // true while Ahead is open in the main window
   let tagView = null; // the tag open in the main window's tag list
   function filterPage(d, tag) { tagFilter = tag ? { docId: d.id, tag } : null; editors.forEach((e) => { if (e.docId === d.id) e.layout(); }); renderAll(); }
-  function openTag(tag) { if (IS_POP) { native({ type: 'openApp' }); return; } tagView = tag; find = null; settingsOn = false; renderAll(); $('#doc').scrollTop = 0; }
+  function openTag(tag) { if (IS_POP) { native({ type: 'openApp' }); return; } tagView = tag; aheadOn = null; find = null; settingsOn = false; renderAll(); $('#doc').scrollTop = 0; }
   // The lines elsewhere that link to this page (or into it).
   function backlinks(d) {
     const out = [];
@@ -1593,6 +1701,26 @@ Marketing and planning - 3
     return { fields, extra };
   }
 
+  // A project's own due date: a `due: 2027-02-01` line among the page's other details (`meta`), not a field of its own.
+  // Copies of the app from before dates write those lines back as they were, but drop a page field they don't know.
+  const dueLine = (ln) => { const m = ln.match(KEY_LINE); return !!m && yKey(m[1]) === 'due'; };
+  function pageDue(d) {
+    for (const ln of d.meta || []) {
+      const m = dueLine(ln) && (yScalar(ln.match(KEY_LINE)[2]) || '').match(/^(\d{4}-\d\d-\d\d)(?:[T ]|$)/);
+      if (m && realDay(m[1])) return m[1];
+    }
+    return null;
+  }
+  // The page's details with this due date in them (null: none). Every other line stays as it was.
+  function withDue(meta, day) {
+    const out = []; let put = !day, gone = false;
+    (meta || []).forEach((ln) => {
+      if (dueLine(ln)) { gone = true; if (!put) { out.push(`due: ${day}`); put = true; } }
+      else if (!(gone && /^(?:\s+[^\s#]|-\s)/.test(ln))) { gone = false; out.push(ln); } // what belonged to the old one goes with it
+    });
+    return put ? out : [...out, `due: ${day}`];
+  }
+
   const PAGE_EXT = /\.(md|markdown|txt)$/i;
   // A page's file name (without .md): its name, safe for the file system.
   function stemFor(doc) {
@@ -1728,6 +1856,7 @@ Marketing and planning - 3
     // A file with no id yet is matched by its name until the main window writes one into it. Every Mac on the same
     // folder gives it the same one, or an account they share would hold the page once for each of them.
     const id = [p.id, file && fileId(p, file)].find((x) => !taken(x)) || uid();
+    if (p.tempo) tryNever(); // a page Dynadoro wrote somewhere else: not someone new
     return { ...blankDoc(p.kind), ...pageFields(p), id, file: file || null, dir: dirOf(file) };
   }
   // Once, at boot: keys written before a dangling separator stopped counting as part of a name
@@ -1850,12 +1979,21 @@ Marketing and planning - 3
     if (!isNative || !DISK || !DISK.ok) return;
     const files = DISK.files || [];
     if (Array.isArray(DISK.names)) diskNames = DISK.names;
-    if (WAS_FRESH) { S.onDisk = true; if (files.length) S.docs = []; }
+    if (WAS_FRESH) { S.onDisk = true; if (files.length) S.docs = []; else tryStart(); }
     if (S.onDisk) { if (!S.folders && (DISK.shown || []).length) S.folders = DISK.shown.slice();
       // Folders still to be made are the ones noted before quitting. Any other that isn't there was renamed or deleted in Finder.
       const unmade = S.unmade; diskDirs = new Set(DISK.dirs || []); mergeDisk(files); S.unmade = unmade; applyDirs(DISK);
     }
     else if (PRIMARY) migrateToDisk();
+  }
+  // Dates took the Tomorrow list's place (owner, Jan 2027): it goes once, unless something is written on it. On the Mac
+  // that's judged by the files, so it waits for a start where they could all be read. Someone new starts with it done
+  // (fresh), so a Tomorrow list they make is theirs.
+  function dropTomorrow() {
+    const s = S.settings; if (s.planForDates || (isNative && !(DISK && DISK.ok && !(DISK.files || []).some((f) => f.pending)))) return;
+    const page = (x) => S.docs.find((d) => d.kind === 'plan' && (x.id ? d.id === x.id : (d.name || '').trim().toLowerCase() === 'tomorrow'));
+    if (Array.isArray(s.planFor)) s.planFor = s.planFor.filter((x) => !(x && x.name === 'Tomorrow') || !!((page(x) || {}).text || '').trim());
+    s.planForDates = true;
   }
   // Native's answers: writes confirmed or failed, the folder's state, outside edits, a migration or a new folder.
   function diskMsg(m) {
@@ -2109,7 +2247,7 @@ Marketing and planning - 3
     let p; try { p = await unpackPage(code); } catch (e) { return sayNote('That link doesn’t open. It may have been cut short.', null, null, 7000); }
     let d = S.docs.find((x) => x.kind === p.kind && x.name === p.name && x.text === p.text);
     if (!d) { d = blankDoc(p.kind, p.name, p.text); S.docs.push(d); }
-    S.current = d.id; settingsOn = false; tagView = null; find = null;
+    S.current = d.id; settingsOn = false; tagView = aheadOn = null; find = null;
     commit(); homeEd.ta.blur(); scrollTo(0, 0);
     const mac = !isNative && /Mac/.test(navigator.platform || '') && !navigator.maxTouchPoints;
     sayNote(`Someone sent you ${p.name ? `“${p.name}”` : 'a page'}. It’s yours now.`, mac ? 'Open in the Mac app' : null, () => { location.href = `dynadoro://open?p=${code}`; }, 12000);
@@ -2136,7 +2274,7 @@ Marketing and planning - 3
   }
 
   // ─── Plan for… (docs/PRODUCT.md, "Today draws from the projects") ───
-  // A short list of plan pages (Today, Tomorrow, Someday to start; Settings → Writing). ⇧⌘T on a project step writes a
+  // A short list of plan pages (Today and Someday to start; Settings → Writing). ⇧⌘T on a project step writes a
   // linked line at the end of one; on a plan line it moves the line there. The lists are ordinary plans, made on first
   // use. Nothing moves between them on its own.
   const planLists = () => (Array.isArray(S.settings.planFor) ? S.settings.planFor : DEFAULT_SETTINGS.planFor);
@@ -2204,9 +2342,9 @@ Marketing and planning - 3
     commit();
     sayNote(`${now || !step ? 'Moved' : 'Added'} to ${docName(plan)}`, 'Show', () => { openPage(plan); focusEditor(plan); });
   }
-  // What a project step's row says about where it's planned: "today 9:00", "tomorrow", "someday".
+  // What a project step's row says about where it's planned: "today 9:00", "someday".
   function whenChip(p, times) {
-    const name = docName(p.plan);
+    const name = isLater(p.line) ? DynaDates.dayName(DynaDates.day(p.line.dates.when), DynaDates.day(todayISO())) : docName(p.plan);
     let at = '';
     if (p.i === 0) {
       let P = times.get(p.plan.id); if (!P) times.set(p.plan.id, (P = planSchedule(p.plan)));
@@ -2259,15 +2397,15 @@ Marketing and planning - 3
     const now = doc.kind === 'project' ? plannedSteps().get(stepId(doc, l.key)) : null;
     const items = planLists().map((x, i) => ({ i, name: listName(x), on: !!now && now.i === i, here: listDoc(x) === doc })).filter((x) => !x.here);
     if (now) items.push({ i: -1, name: `Take off ${docName(now.plan)}` });
-    if (!items.length) return sayNote('Add a list in Settings, under Writing.');
+    items.push({ i: -2, name: 'Another day…' });
     const el = document.createElement('div'); el.id = 'forMenu'; el.setAttribute('role', 'menu'); el.setAttribute('aria-label', 'Plan for');
-    el.innerHTML = `<div class="for-head">${doc.kind === 'plan' ? 'Move to' : 'Plan for'}</div>${items.map((x, n) => `<button type="button" role="menuitem" data-list="${x.i}" class="${x.on ? 'on' : ''}"><span>${esc(x.name)}${x.on ? ' ✓' : ''}</span>${x.i < 0 ? '' : `<kbd>${n + 1}</kbd>`}</button>`).join('')}`;
+    el.innerHTML = `<div class="for-head">${doc.kind === 'plan' ? 'Move to' : 'Plan for'}</div>${items.map((x, n) => `<button type="button" role="menuitem" data-list="${x.i}" class="${x.on ? 'on' : ''}"><span>${esc(x.name)}${x.on ? ' ✓' : ''}</span>${x.i === -2 ? '<kbd>!</kbd>' : x.i < 0 ? '' : `<kbd>${n + 1}</kbd>`}</button>`).join('')}`;
     forMenu = { el, back: document.activeElement };
     document.body.append(el);
     const a = anchor ? anchor.getBoundingClientRect() : { left: innerWidth / 2, right: innerWidth / 2 + 100, top: innerHeight / 3, bottom: innerHeight / 3 };
     el.style.left = `${Math.max(8, Math.min(innerWidth - el.offsetWidth - 8, a.right - el.offsetWidth))}px`;
     el.style.top = `${a.bottom + 6 + el.offsetHeight > innerHeight ? Math.max(8, a.top - el.offsetHeight - 6) : a.bottom + 6}px`;
-    const pick = (i) => { closeForMenu(true); planFor(docId, f, i); };
+    const pick = (i) => { closeForMenu(true); if (i !== -2) return planFor(docId, f, i); DE.index(); const x = DE.at(docId, f); if (x) DUI.open([x.id], { anchor: a }); };
     el.addEventListener('click', (e) => { e.stopPropagation(); const b = e.target.closest('[data-list]'); if (b) pick(+b.dataset.list); });
     el.addEventListener('keydown', (e) => {
       const bs = [...el.querySelectorAll('button')], at = bs.indexOf(document.activeElement);
@@ -2276,6 +2414,7 @@ Marketing and planning - 3
       if (e.key === 'Escape') closeForMenu(true);
       else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') bs[(at + (e.key === 'ArrowDown' ? 1 : -1) + bs.length) % bs.length].focus();
       else if (e.key === 'Enter' || e.key === ' ') { if (at >= 0) pick(+bs[at].dataset.list); }
+      else if (e.key === '!') pick(-2);
       else if (/^[1-9]$/.test(e.key)) { const x = items[+e.key - 1]; if (x && x.i >= 0) pick(x.i); }
     });
     el.querySelector('button').focus({ preventScroll: true });
@@ -2297,8 +2436,8 @@ Marketing and planning - 3
     const lines = doc.text.split('\n');
     // A line in minutes gets ten more minutes (as a plan's "+10 min"); a line in pomodoros keeps the unit it was written in.
     const mins = task.count == null, next = mins ? Math.max(task.mins, doc.progress[key] || 0) + 10 : Math.max(task.count, doc.progress[key] || 0) + 1;
-    lines[task.line] = mins ? lines[task.line].replace(new RegExp(`(\\d+(?:\\.\\d+)?)\\s*(?:${UNIT})?\\.?(\\s*)$`, 'iu'), `${Math.round(next)}m$2`)
-      : lines[task.line].replace(new RegExp(`(\\d+(?:\\.\\d+)?)(\\s*(?:${UNIT})?\\.?\\s*)$`, 'iu'), `${next}$2`);
+    lines[task.line] = onSize(lines[task.line], (s) => (mins ? s.replace(new RegExp(`(\\d+(?:\\.\\d+)?)\\s*(?:${UNIT})?\\.?(\\s*)$`, 'iu'), `${Math.round(next)}m$2`)
+      : s.replace(new RegExp(`(\\d+(?:\\.\\d+)?)(\\s*(?:${UNIT})?\\.?\\s*)$`, 'iu'), `${next}$2`)));
     const text = lines.join('\n');
     // An editor showing this page re-reads it and keeps the caret where it was.
     onDocText(doc, text);
@@ -2494,7 +2633,7 @@ Marketing and planning - 3
   // The page shows the start itself (watchRun): the running line breathes out once and comes into view.
   function afterStart(cue) {
     const f = S.settings.focusStart; if (f === 'on' || f === 'off') S.settings.focusMode = f === 'on';
-    unlockAudio(); cueFired(cue, true); commit();
+    tryTick('start'); unlockAudio(); cueFired(cue, true); commit();
   }
 
   function cmd(c) {
@@ -2824,6 +2963,7 @@ Marketing and planning - 3
   function winTally() {
     const day = new Date().toLocaleDateString('en-CA');
     if (!S.wins || S.wins.day !== day) S.wins = { day, n: 0 };
+    tryTick('done');
     return ++S.wins.n;
   }
   const ORD = ['first', 'second', 'third', 'fourth', 'fifth', 'sixth', 'seventh', 'eighth', 'ninth', 'tenth'];
@@ -3142,6 +3282,7 @@ Marketing and planning - 3
       if (c === 'newPlan' || c === 'newProject') return newDoc(c === 'newPlan' ? 'plan' : 'project');
       // The panel opens on the running line (caret at its end), or at the end of the page when nothing runs on it.
       if (c === 'popShown') {
+        tryTick('panel');
         renderAll(); if (!popEd) return;
         const r = S.run, d = curDoc(), f = r && isActive(r) && r.docId === d.id ? runTaskLine(r, d) : -1;
         if (f >= 0 && popEd.view && !popEd.view.empty && popEd.view.vis.includes(f)) popEd.focusLine(f); else popEd.focusEnd();
@@ -3439,7 +3580,7 @@ Marketing and planning - 3
 
     // ─── The model: the view's text and selection. `domVal` is the text the DOM shows; until a paint catches up,
     // the DOM is never read and the selection is written once it has (selDirty). ───
-    let val = '', s0 = 0, s1 = 0, back = false, starts = null, subMarks = null, domVal = null, selDirty = false, composing = false, wantScroll = false;
+    let bang = null, val = '', s0 = 0, s1 = 0, back = false, starts = null, subMarks = null, dateEnds = [], domVal = null, selDirty = false, composing = false, wantScroll = false;
     function lineStarts() { if (!starts) { starts = [0]; for (let i = val.indexOf('\n'); i >= 0; i = val.indexOf('\n', i + 1)) starts.push(i + 1); } return starts; }
     const lineOf = (pos) => { const s = lineStarts(); let lo = 0, hi = s.length - 1; while (lo < hi) { const m = (lo + hi + 1) >> 1; if (s[m] <= pos) lo = m; else hi = m - 1; } return lo; };
     const lineStart = (k) => { const s = lineStarts(); return k < s.length ? s[k] : val.length; };
@@ -3464,12 +3605,29 @@ Marketing and planning - 3
     const focused = () => document.activeElement === ce;
     // The few places that think in textarea terms (selected lines, Tab after a name, suggestions) read the model through this.
     const ta = { get value() { return val; }, get selectionStart() { return s0; }, get selectionEnd() { return s1; }, setSelectionRange(a, b) { setSel(a, b); } };
-    function setVal(v) { if (v !== val) { val = v; starts = subMarks = null; } s0 = Math.min(s0, v.length); s1 = Math.min(s1, v.length); }
+    function setVal(v) { if (v !== val) { val = v; starts = subMarks = null; dateEnds = []; } s0 = Math.min(s0, v.length); s1 = Math.min(s1, v.length); }
+    // Where the words of line k end: before its dates, if it has some. The caret stops there, so what you type goes in
+    // front of them; `bang` is a date being typed, which the caret is in.
+    function textEnd(k) {
+      if (dateEnds[k] != null) return dateEnds[k];
+      const a = lineStart(k), e = lineEnd(k), raw = val.slice(a, e); let at = e;
+      if (raw.includes('!') && !markAt(k) && !(/```|~~~/.test(val) && codeFences(val.split('\n'))[k])) {
+        const tail = cutDates(raw)[1];
+        if (tail && hlLine(raw, doc() ? doc().kind : 'plan').includes('class="hl-date')) at = e - tail.length + tail.match(/^\s+/)[0].length - 1;
+      }
+      return (dateEnds[k] = at);
+    }
+    const typingOn = (k) => !!bang && bang.k === k && bang.b <= val.length;
+    // A caret stays out of a line's dates; a selection takes in all of them or none.
+    const clampDates = (p) => { const k = lineOf(p), t = typingOn(k) ? Math.max(bang.b, lineStart(k)) : textEnd(k); return p > t ? t : p; };
+    const clampFrom = (p) => { const k = lineOf(p), t = textEnd(k); return p > t && p < lineEnd(k) ? t : p; };
+    const clampTo = (p) => { const k = lineOf(p), t = textEnd(k); return p > t ? lineEnd(k) : p; };
     // A caret can't sit inside indentation (there are no characters there to sit between): it goes to where the text starts.
     const clampLead = (p) => { const k = lineOf(p), t = lineStart(k) + leadAt(k); return p < t ? t : p; };
     function setSel(a, b = a, bk = false) {
       a = clampLead(Math.max(0, Math.min(val.length, a))); b = clampLead(Math.max(0, Math.min(val.length, b)));
       if (a > b) { [a, b] = [b, a]; bk = !bk; }
+      if (a === b) a = b = clampDates(a); else { a = clampFrom(a); b = clampTo(b); }
       s0 = a; s1 = b; back = bk && a !== b;
       if (domVal === val && focused() && !composing) writeSel();
       else { selDirty = true; if (domVal !== val) requestAnimationFrame(() => { if (domVal !== val && ed.view) paint(); }); }
@@ -3490,6 +3648,9 @@ Marketing and planning - 3
       r.setStart(el, 0); r.setEnd(node, off);
       return Math.min(lineEnd(k), lineStart(k) + leadAt(k) + r.toString().length);
     }
+    let pointerDown = false; // while the mouse is selecting, the browser's own selection is left alone
+    ce.addEventListener('mousedown', () => { pointerDown = true; });
+    addEventListener('mouseup', () => { if (!pointerDown) return; pointerDown = false; if (focused() && readSel()) writeSel(); });
     function writeSel() {
       selDirty = false; reveal(); // open the link first, so the caret isn't put inside text that isn't shown
       const [an, ao] = domPoint(back ? s1 : s0), [fn, fo] = domPoint(back ? s0 : s1), s = getSelection();
@@ -3501,6 +3662,11 @@ Marketing and planning - 3
       const s = getSelection(); if (!s.rangeCount || !ce.contains(s.anchorNode) || !ce.contains(s.focusNode)) return false;
       const a = modelPoint(s.anchorNode, s.anchorOffset), f = modelPoint(s.focusNode, s.focusOffset);
       s0 = Math.min(a, f); s1 = Math.max(a, f); back = f < a;
+      if (val.includes('!')) {
+        const was = s0, end = s1;
+        if (s0 === s1) s0 = s1 = clampDates(s0); else { s0 = clampFrom(s0); s1 = clampTo(s1); }
+        if ((s0 !== was || s1 !== end) && focused() && !pointerDown) writeSel();
+      }
       return true;
     }
     // A link shows as its label; its brackets (and a web link's address) come back while the caret is in it.
@@ -3624,7 +3790,7 @@ Marketing and planning - 3
 
     function paint() {
       const d = doc(); if (!d || !ed.view) return;
-      const v = ed.view, L = parseLines(d.text, d.kind), marks = lineMarks(d), est = budgetMarks(d, L), now = Date.now();
+      const held = bang && dateDraft && dateDraft.id === d.id ? dateDraft : d, v = ed.view, L = parseLines(held.text, held.kind), marks = lineMarks(held), est = budgetMarks(held, L), now = Date.now();
       // A branch that just finished glows once.
       const doneNow = new Set(L.filter((l) => l.type === 'group' && /ln-done/.test(marks[l.line] || '')).map((l) => l.key));
       if (prevDone) doneNow.forEach((k) => { if (!prevDone.has(k)) { glow.set(k, now + 1700); setTimeout(paint, 1750); } });
@@ -3643,13 +3809,13 @@ Marketing and planning - 3
         touched = patchMirror(ls.map((raw, k) => {
           const f = v.empty ? -1 : v.vis[k], n = raw.match(LEAD_RE)[0].length, hit = hitSet && hitSet.has(f);
           const lc = f >= 0 && L[f] && L[f].type === 'code' ? L[f] : null, mk = lc ? 0 : markAt(k), body = raw.slice(n + mk);
-          const html = lc ? codeHTML(body, lc) : mk ? body && `<span class="hl-sub">${mdInline(body)}</span>` : hlLine(body, d.kind, est[f]);
+          const html = lc ? codeHTML(body, lc) : mk ? body && `<span class="hl-sub">${mdInline(body)}</span>` : typingOn(k) ? bangHTML(raw, k, n, d.kind, est[f]) : hlLine(body, d.kind, est[f]);
           // A subline sits under its item's own words, not a level in.
           const own = mk && L[f] && L[f].type === 'sub' ? L[f].at : -1, col = own >= 0 ? (own === v.root ? 0 : Math.max(0, L[own].ind - v.base)) : n;
           return [`ln ${mk ? 'ln-sub ' : ''}${lc ? `ln-code ln-code-${lc.fence} ${lc.fence === 'open' && lc.code ? 'ln-code-text ' : ''}` : ''}${(f >= 0 && marks[f]) || ''}${lit && !lit.has(f) ? ' ln-dim' : ''}${hit ? ` ln-hit${f === find.cur ? ' ln-cur' : ''}` : v.only ? ' ln-ctx' : ''}`,
             (hit ? markHTML(html, hitRanges(body, terms)) : html) || '<br>', col];
         }));
-        domVal = val;
+        domVal = val; dressDates();
         if (focused() && (touched || selDirty)) writeSel(); else reveal();
       }
       renderFilter(d, L, tagLit);
@@ -3661,10 +3827,14 @@ Marketing and planning - 3
       host.classList.toggle('empty', !val);
       // An outlined page (anything nested) gets bullets on every line, and room on the left for them.
       host.classList.toggle('outlined', !v.empty && v.vis.some((f) => L[f] && L[f].kids && L[f].type !== 'code'));
-      layoutAnswers(d, L);
+      layoutAnswers(held, L);
       renderCrumbs(d, L);
       placeGrip();
       scheduleCaret();
+    }
+    function bangHTML(raw, k, n, kind, est) {
+      const a = bang.a - lineStart(k), b = bang.b - lineStart(k), rest = raw.slice(b), tail = cutDates('x' + rest), word = `<span class="hl-bang">${esc(raw.slice(a, b))}</span>`;
+      return tail[0].trim() === 'x' ? hlLine(raw.slice(n, a), kind, est) + word + datesHTML(tail[1] || rest) : hlLine(raw.slice(n), kind, est);
     }
     // Rewrites only the lines that changed ([class, html, indent] each), so a keystroke lays out one line, not the page.
     // Says whether any line's text was rewritten (which loses the DOM selection).
@@ -3816,7 +3986,7 @@ Marketing and planning - 3
     ce.addEventListener('mousedown', () => requestAnimationFrame(scheduleCaret));
     document.addEventListener('selectionchange', () => {
       if (!focused()) return;
-      if (readSel()) { reveal(); markCaret(); }
+      if (readSel()) { if (bang && domVal === val && (s0 !== s1 || s0 <= bang.a || s0 > bang.b)) endBang(); reveal(); markCaret(); }
       scheduleCaret();
     });
     window.addEventListener('focus', scheduleCaret); window.addEventListener('blur', scheduleCaret);
@@ -3839,18 +4009,21 @@ Marketing and planning - 3
     function commit(d) {
       const m = mapEdit(ed.view, val.split('\n'));
       ed.view = m.view; ed.lastFull = m.full;
+      holdDate(d, m.full);
       onDocText(d, m.full);
       ed.lastFull = d.text;
       if (domVal !== val) paint();
       afterEdit();
     }
-    function afterEdit() { wantScroll = true; markCaret(); scheduleCaret(); wake(); requestAnimationFrame(() => { updateAc(); updateChip(); }); }
+    function afterEdit() { showBang(); wantScroll = true; markCaret(); scheduleCaret(); wake(); requestAnimationFrame(() => { updateAc(); updateChip(); }); }
     // Replace view text [a, b) and put the caret after it.
     function replace(a, b, text, kind = 'edit') {
       const d = doc(); if (!d || composing || !ed.view) return;
       record(kind);
       setVal(val.slice(0, a) + text + val.slice(b));
-      s0 = s1 = lastEnd = clampLead(a + text.length); back = false; selDirty = true;
+      if (bang && kind !== 'type' && kind !== 'del') bang = null;
+      s0 = s1 = clampLead(a + text.length); back = false; selDirty = true;
+      findBang(kind); s0 = s1 = lastEnd = clampDates(s0);
       commit(d);
     }
     const insert = (text, kind) => replace(s0, s1, text, kind);
@@ -3870,10 +4043,89 @@ Marketing and planning - 3
       afterEdit();
     }
     function applyFull(d, full, sel) { record('struct'); setPage(d, full, sel); }
+    // ─── Dates on a line (docs/PRODUCT.md, "Dates"): typing `!` and a day opens the picker at the caret ───
+    // bang: { k, a, b, q }, from the `!` to the caret, in the view. It's dropped as soon as what's typed can't be a date, so
+    // a `!` in a sentence stays one. Only typing opens it: not undo, and not putting the caret back in old words.
+    let bangOff = '';
+    function findBang(kind) {
+      const was = bang; bang = null; if (s0 !== s1 || composing || (!was && kind !== 'type' && kind !== 'del')) return;
+      const k = lineOf(s0), a = lineStart(k), m = val.slice(a, s0).match(/(?:^|\s)!(?!\s)([^!]*|![^!]*)$/); if (!m) { bangOff = ''; return; } if (markAt(k) || !/^(\s|$)/.test(val.slice(s0, lineEnd(k)))) return;
+      const at = s0 - m[1].length - 1; if (bangOff === `${ed.docId}:${k}:${at - a}` || !DynaDates.readDate(m[1], DynaDates.day(todayISO()))) return;
+      bang = { k, a: at, b: s0, q: m[1] };
+    }
+    // While it's being typed the page counts without those words (dateDraft), so the line keeps its size, its time and its days.
+    function bareLine(raw) { const rest = lineEnd(bang.k) - bang.b, end = raw.length - rest; return raw.slice(0, end - bang.q.length - 1).trimEnd() + raw.slice(end); }
+    function holdDate(d, full) {
+      dateDraft = null; daysOld = true; if (!bang) return;
+      const f = ed.view.vis[bang.k], raws = full.split('\n'); if (f == null || raws[f] == null) { bang = null; return; }
+      raws[f] = bareLine(raws[f]); dateDraft = { ...d, text: raws.join('\n') }; daysOld = true; DE.index();
+      const x = DE.at(d.id, f); if (!x) { bang = null; dateDraft = null; return; }
+      bang.id = x.id; bang.f = f;
+      // What was logged under the line's own name still counts while the words are there.
+      const key = parseLines(full, d.kind)[f].key, n = (d.progress || {})[key] || (d.progress || {})[parseLines(d.text, d.kind)[f] ? parseLines(d.text, d.kind)[f].key : ''];
+      if (n && x.key !== key) dateDraft.progress = { ...d.progress, [x.key]: n };
+    }
+    const bangSide = {
+      rect() { const [n, o] = domPoint(bang ? bang.a : s0), r = document.createRange(); r.setStart(n, o); r.collapse(true); const b = r.getClientRects()[0] || (ce.children[lineOf(s0)] || ce).getBoundingClientRect(); return b; },
+      type(q) { if (bang) { const { a, b } = bang; replace(a + 1, b, q, 'type'); } },
+      set(dates) {
+        const d = doc(); if (!bang || !d) return; const f = bang.f, raws = d.text.split('\n'), [body, tail] = cutDates(bareLine(raws[f]));
+        const now = { ...readDates(tail), ...dates }; raws[f] = body.trimEnd() + writeDates(now); endBang(true);
+        applyFull(d, raws.join('\n'), { f0: f, c0: Infinity });
+      },
+    };
+    function showBang() { if (bang && bang.id && focused()) DUI.typing(bang.id, bang.q, bangSide); else if (DUI.inline()) DUI.close(); }
+    function endBang(quiet) { if (!bang) return; bang = null; dateDraft = null; daysOld = true; if (DUI.inline()) DUI.close(); if (!quiet) paint(); }
+    ed.bangKey = (e) => { // after the picker took a key: Esc leaves the words as they are, and they aren't asked about again
+      if (e.key !== 'Escape' || !bang || DUI.isOpen()) return; bangOff = `${ed.docId}:${bang.k}:${bang.a - lineStart(bang.k)}`; endBang(); setSel(s0);
+    };
+    // `!` with several lines selected is for all of them; a line under another selected one goes along with it.
+    function bangLines() {
+      const d = doc(), v = ed.view, [a, b] = selLines(); if (!d || v.empty || a === b) return false;
+      DE.index(); const xs = v.vis.slice(a, b + 1).map((f) => DE.at(d.id, f)).filter(Boolean), has = new Set(xs);
+      const ids = xs.filter((x) => { for (let q = x.parent; q; q = q.parent) if (has.has(q)) return false; return !DE.isDone(x); }).map((x) => x.id);
+      return !!ids.length && DUI.open(ids, { anchor: ce.children[b].getBoundingClientRect() });
+    }
+    // What the engine knows of each line goes on its chips.
+    function dressDates() {
+      const d = doc(), els = ce.getElementsByClassName('hl-date'); if (!els.length || !d) return; DE.index();
+      for (const el of els) {
+        const k = Array.prototype.indexOf.call(ce.children, el.closest('.ln')), x = DE.at(d.id, ed.view.vis[k]), kd = el.dataset.k; if (!x || x[kd] == null || el.classList.contains('turn')) continue;
+        const o = DE.look(x, kd), c = `hl-date${o.by ? ' by' : ''}${o.tone ? ' ' + o.tone : ''}`;
+        if (el.dataset.l !== o.label) el.dataset.l = o.label; if (el.className !== c) el.className = c;
+        const v = kd === 'by' ? `. ${DE.verdict(x).text}` : '', t = `${o.title}${v}. Click to change, drag up or down to move it`; if (el.title !== t) el.title = t;
+      }
+    }
+    // A click on a chip opens the picker; pressing and dragging turns it, a day (or a quarter of an hour) at a time.
+    let turning = null;
+    ce.addEventListener('mousedown', (e) => {
+      const el = e.target.closest('.hl-date'), d = doc(); if (!el || !d || e.button !== 0 || e.shiftKey || e.metaKey || e.ctrlKey || e.altKey || domVal !== val || composing) return;
+      e.preventDefault(); e.stopImmediatePropagation(); pointerDown = false; endBang();
+      const el2 = el.isConnected ? el : null; if (!el2) return; DE.index();
+      const x = DE.at(d.id, ed.view.vis[Array.prototype.indexOf.call(ce.children, el.closest('.ln'))]); if (!x || x[el.dataset.k] == null) return;
+      turning = { el, x, k: el.dataset.k, y: e.clientY, n: 0, text: d.text, was: el.dataset.l };
+      addEventListener('mousemove', turnMove); addEventListener('mouseup', turnUp); addEventListener('keydown', turnKey, true);
+    });
+    const turnTo = (t) => { if (t.k !== 'time') return Math.max(DE.T, t.x[t.k] + t.n); const m = Math.max(0, Math.min(1425, +t.x.time.slice(0, 2) * 60 + +t.x.time.slice(3) + t.n * 15)); return `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`; };
+    function turnMove(e) {
+      const t = turning; if (!t || t.k === 'every') return; e.preventDefault(); const n = Math.round((t.y - e.clientY) / -16);
+      if (!t.on && Math.abs(e.clientY - t.y) < 6) return; t.on = true; t.n = n; const v = turnTo(t);
+      if (!t.el.isConnected) return turnEnd();
+      t.el.classList.add('turn'); t.el.dataset.l = `${t.k === 'by' ? 'by ' : ''}${t.k === 'time' ? DynaDates.ampm(v) : DynaDates.dayFull(v)}`;
+    }
+    function turnEnd() { const t = turning; turning = null; removeEventListener('mousemove', turnMove); removeEventListener('mouseup', turnUp); removeEventListener('keydown', turnKey, true); if (t) { t.el.classList.remove('turn'); t.el.dataset.l = t.was; } return t; }
+    function turnKey(e) { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); turnEnd(); } }
+    function turnUp() {
+      const t = turnEnd(), d = doc(); if (!t || !d || d.text !== t.text) return;
+      if (!t.on) return void DUI.open([t.x.id], { anchor: t.el.getBoundingClientRect(), q: t.k === 'every' ? `every ${t.x.every}` : t.k === 'time' ? DynaDates.ampm(t.x.time) : (t.k === 'by' ? 'by ' : '') + DE.typed(t.x[t.k]) });
+      const v = turnTo(t); if (v === t.x[t.k]) return;
+      DE.index(); const out = DE.rewrite([{ id: t.x.id, set: { [t.k]: v } }])[0]; if (out) applyFull(d, out.text, selPage());
+    }
+    ce.addEventListener('blur', () => endBang());
     function undo(redo) {
       const d = doc(), from = redo ? redoS : undoS, to = redo ? undoS : redoS, s = from.pop(); if (!d || !s) return;
       to.push({ text: d.text, sel: selPage() }); lastKind = '';
-      closeAc(); setPage(d, s.text, s.sel);
+      closeAc(); bang = null; dateDraft = null; setPage(d, s.text, s.sel);
     }
     const prevPos = (p) => { if (p <= 0) return 0; const c = val.charCodeAt(p - 1); return c >= 0xdc00 && c <= 0xdfff && p > 1 ? p - 2 : p - 1; };
     const nextPos = (p) => { if (p >= val.length) return p; const c = val.charCodeAt(p); return c >= 0xd800 && c <= 0xdbff ? p + 2 : p + 1; };
@@ -3940,7 +4192,9 @@ Marketing and planning - 3
         const ps = t.replace(/\r\n?/g, '\n').split('\n').map((x) => x.trim().replace(SUB_RE, '')).filter(Boolean);
         return ps.length ? putInSub(ps) : undefined;
       }
-      const first = inLead(val, s0);
+      const first = inLead(val, s0), k = lineOf(s0), e = lineEnd(k);
+      // Several lines at the end of one with dates: its dates stay with it.
+      if (/[\r\n]/.test(t) && s0 === s1 && s0 === textEnd(k) && e > s0) { const i = t.search(/\r\n?|\n/); t = t.slice(0, i).trimEnd() + val.slice(s0, e) + t.slice(i); s1 = e; }
       insert(t.replace(/\r\n?/g, '\n').split('\n').map((line, i) => (i || first ? toView(line) : line)).join('\n'), 'paste');
     }
     ce.addEventListener('copy', (e) => { readSel(); if (s0 === s1 || !e.clipboardData) return; e.preventDefault(); clipFrom(e, selText(), doc()); });
@@ -4054,7 +4308,7 @@ Marketing and planning - 3
     function tabKey(alt) {
       if (subAt(lineOf(s0))) return indentOp(1);
       const v = val, st = s0, en = s1;
-      const ls = v.lastIndexOf('\n', st - 1) + 1; let le = v.indexOf('\n', st); if (le < 0) le = v.length;
+      const ls = v.lastIndexOf('\n', st - 1) + 1, le = Math.max(st, textEnd(lineOf(st)));
       const line = v.slice(ls, le), atEnd = st === en && !v.slice(st, le).trim();
       if (!alt && st === en && !line.trim()) return insert('\t\t', 'struct'); // one level: two columns, shown as tabs
       if (!alt && atEnd && /\S\s+[-–—:]\s*$/.test(line) && !taskMatch(line.replace(BULLET_RE, '').trim())) return indentOp(1, true);
@@ -4064,6 +4318,7 @@ Marketing and planning - 3
     }
     function enterKey() {
       const sb = subAt(lineOf(s0)); if (sb && lineOf(s0) === lineOf(s1)) return enterSub(sb);
+      if (s0 === s1 && s0 === textEnd(lineOf(s0))) s0 = s1 = lineEnd(lineOf(s0)); // the line keeps its dates
       const v = val, st = s0, en = s1;
       const ls = v.lastIndexOf('\n', st - 1) + 1; let le = v.indexOf('\n', st); if (le < 0) le = v.length;
       const line = v.slice(ls, le), lead = line.match(/^[ \t]*/)[0];
@@ -4130,12 +4385,18 @@ Marketing and planning - 3
       if (!bare && !here !== !up) { setSel(lineEnd(k - 1)); return true; }
       if (lineEnd(k) === body && k > 0) { replace(lineEnd(k - 1), lineEnd(k), '', 'struct'); return true; }
       // Like Dynalist (owner's call): a non-empty line joins the one above straight away, at any depth.
-      if (k > 0) replace(lineEnd(k - 1), body, '', 'struct');
+      // Its dates go to the end of what it joins.
+      if (k > 0) {
+        const a = textEnd(k - 1), e = lineEnd(k - 1), dates = val.slice(a, e);
+        if (!dates) replace(e, body, '', 'struct'); else { const mine = textEnd(k), own = readDates(val.slice(mine, lineEnd(k))); replace(a, lineEnd(k), val.slice(body, mine) + writeDates({ ...own, ...readDates(dates) }), 'struct'); setSel(a); }
+      }
       return true;
     }
     // Delete at the end of a line joins the next one (its indentation goes).
     function deleteKey() {
       const k = lineOf(s0);
+      // In front of the dates: the first of them goes.
+      if (s0 === textEnd(k) && s0 < lineEnd(k)) { const m = val.slice(s0, lineEnd(k)).match(new RegExp(`^\\s*${DATE_TOK}`, 'i')); if (m) { replace(s0, s0 + m[0].length, '', 'struct'); return true; } }
       if (s0 !== lineEnd(k) || k + 1 >= lineStarts().length) return false;
       const here = subAt(k), next = subAt(k + 1);
       if (!here !== !next && lineEnd(k + 1) > lineStart(k + 1) + leadAt(k + 1)) {
@@ -4207,12 +4468,17 @@ Marketing and planning - 3
       if (mod && e.code === 'Period') { e.preventDefault(); e.stopPropagation(); return e.shiftKey ? zoomOut() : zoomIn(); }
       // ⌘[ goes back up a level in the menu bar panel (⌘] is Finish Block in the Mac menu). In the main window it's Back.
       if (IS_POP && mod && !e.shiftKey && e.key === '[' && ed.view.root >= 0) { e.preventDefault(); e.stopPropagation(); return zoomOut(); }
+      if (e.key === '!' && !mod && s0 !== s1 && bangLines()) { e.preventDefault(); return; }
+      // Right from the end of the words goes past the dates, to the next line; ⇧← from the far side of them comes back.
+      if (e.key === 'ArrowRight' && !mod && !e.shiftKey && s0 === s1) { const k = lineOf(s0); if (s0 === textEnd(k) && s0 < lineEnd(k)) { e.preventDefault(); return k + 1 < lineStarts().length ? setSel(lineStart(k + 1)) : undefined; } }
+      if (e.key === 'ArrowLeft' && !mod && e.shiftKey) { const at = back ? s0 : s1, k = lineOf(at), t = textEnd(k); if (at === lineEnd(k) && t < at) { e.preventDefault(); return setSel(back ? s1 : s0, t); } }
       if (e.key === 'Enter' && plain) { e.preventDefault(); return enterKey(); }
       if (e.key === 'Enter' && e.shiftKey && !mod && !e.altKey) { e.preventDefault(); return subKey(); }
       if (e.key === 'Backspace' && plain && s0 === s1) { if (backspaceKey()) e.preventDefault(); return; }
       if (e.key === 'Delete' && plain && s0 === s1) { if (deleteKey()) e.preventDefault(); return; }
       if ((e.key === 'Home' && !mod && !e.altKey) || (e.key === 'ArrowLeft' && e.metaKey && !e.altKey && !e.ctrlKey)) { e.preventDefault(); return lineBoundary(-1, e.shiftKey); }
       if ((e.key === 'End' && !mod && !e.altKey) || (e.key === 'ArrowRight' && e.metaKey && !e.altKey && !e.ctrlKey)) { e.preventDefault(); return lineBoundary(1, e.shiftKey); }
+      if (e.key === 'ArrowDown' && plain && s0 === s1 && lineOf(s0) === lineStarts().length - 1 && Math.abs(rowY(lineOf(s0), s0) - rowY(lineOf(s0), textEnd(lineOf(s0)))) < 4 && DUI.focusArrivals()) { e.preventDefault(); return; }
       // ↑ on the first row of a zoomed page goes up into its heading.
       if (e.key === 'ArrowUp' && plain && ed.view.root >= 0 && s0 === s1 && lineOf(s0) === 0 && Math.abs(rowY(0, s0) - rowY(0, leadAt(0))) < 4) {
         e.preventDefault(); toHeading();
@@ -4264,6 +4530,7 @@ Marketing and planning - 3
       const key = parseLines(d.text, d.kind)[r].key;
       if (d.zoom !== key) { d.zoom = key; viewChanged(d); }
     });
+    zTitle.addEventListener('focus', () => zTitle.querySelectorAll('.hl-date').forEach((x) => x.removeAttribute('data-l')));
     zTitle.addEventListener('keydown', (e) => {
       if (e.isComposing) return;
       if (e.key === 'Enter' || e.key === 'ArrowDown' || e.key === 'Escape') {
@@ -4397,7 +4664,7 @@ Marketing and planning - 3
       if (kind === 'wiki') {
         const end = val.slice(st, st + 2) === ']]' ? st + 2 : st;
         // A project step picked into a plan brings its size, unless the line already says more.
-        const bare = x.size && /^[ \t]*(\n|$)/.test(val.slice(end));
+        const bare = x.size && !val.slice(end, Math.max(end, textEnd(lineOf(st)))).trim();
         replace(start, end, `[[${x.insert}]]${bare ? ` - ${x.size}` : ''}`);
       }
       else replace(start, st, x.insert + (/^\s/.test(val.slice(st)) || st === val.length ? '' : ' '));
@@ -4750,11 +5017,11 @@ Marketing and planning - 3
       if (/^(Shift|Meta|Alt|Control)$/.test(e.key)) return;
       if (e.key !== 'Escape') return endDial();
       e.preventDefault(); e.stopPropagation();
-      const moved = dial.moved; endDial(); if (moved) { undo(false); redoS = []; }
+      const moved = dial.moved; dial.moved = false; endDial(); if (moved) { undo(false); redoS = []; }
     }
     function endDial() {
       if (!dial) return;
-      cancelAnimationFrame(dial.raf); dial = null;
+      cancelAnimationFrame(dial.raf); if (dial.moved) tryTick('turn'); dial = null;
       removeEventListener('mousemove', dialMove); removeEventListener('mouseup', dialUp); removeEventListener('keydown', dialKey, true); removeEventListener('blur', endDial);
       dialEl.classList.remove('on'); host.classList.remove('dialing'); document.body.classList.remove('lg-dialing');
       scheduleCaret();
@@ -4819,7 +5086,7 @@ Marketing and planning - 3
   // Questions answer for the branch they sit in (scope = parent line's key); top-level ones for the page.
   // `P`: the plan's schedule, when the caller already has it (ledgerRows answers every ? line from one).
   function answerQ(q, doc, scope = null, P = null) {
-    const hint = doc.kind === 'plan' ? 'ask finish · left · focus · breaks · next · wins' : 'ask left · days · done · next · wins';
+    const hint = doc.kind === 'plan' ? 'ask finish · left · focus · week · next · wins' : 'ask left · fits · week · done · next · wins';
     if (!q) return { html: hint, cls: 'a-hint' };
     if (/win|saved|early/.test(q)) return { html: winsAnswer(doc, scope) };
     if (doc.kind === 'plan') {
@@ -4976,11 +5243,11 @@ Marketing and planning - 3
     return true;
   }
   // What each line "means" right now, as HTML for the answer column. Indexed by page line.
-  const ledgerRows = (doc) => { const L = parseLines(doc.text, doc.kind); return liveMarks(doc, L, planMarks(doc, L, baseRows(doc))); };
+  const ledgerRows = (doc) => { const L = parseLines(doc.text, doc.kind); return liveMarks(doc, L, dateMarks(doc, L, planMarks(doc, L, baseRows(doc)))); };
   function baseRows(doc) {
     const L = parseLines(doc.text, doc.kind), R = rollup(doc, L), out = [], r = S.run, big = 4 * S.settings.pomo;
     const P = doc.kind === 'plan' ? planSchedule(doc) : null;
-    const qRow = (l) => { const a = answerQ(l.q, doc, parentKey(L, l), P); out[l.line] = { html: `<span class="a-q"${a.title ? ` title="${esc(a.title)}"` : ''}>${a.html}</span>`, cls: a.cls }; };
+    const qRow = (l) => { DE.index(); const w = DE.answer(l.q, doc, l.line), a = w ? { html: esc(w) } : answerQ(l.q, doc, parentKey(L, l), P); out[l.line] = { html: `<span class="a-q"${a.title ? ` title="${esc(a.title)}"` : ''}>${a.html}</span>`, cls: a.cls }; };
     const stepHint = (l) => { out[l.line] = { html: '<span class="a-step">first step?</span>', cls: 'step-hint' }; };
     if (doc.kind === 'plan') {
       const pos = new Map(P.tasks.map((x, i) => [x.line, i]));
@@ -5099,7 +5366,7 @@ Marketing and planning - 3
 
   // tests/outline.html loads the app with ?test and checks the roll-up through these (no effect otherwise).
   if (/[?&]test\b/.test(location.search)) {
-    window.TempoTest = { state: () => S, onDocText, planFor, plannedSteps, parseLines, writeUnits, measure, pomoSegs, rollup, projectStats, planSnapshot, planSchedule, ledgerRows, answerQ, zoomSummary,
+    window.TempoTest = { state: () => S, onDocText, planFor, plannedSteps, parseLines, cutDates, readDates, writeDates, todayISO, hlLine, writeUnits, measure, pomoSegs, rollup, projectStats, planSnapshot, planSchedule, ledgerRows: (d) => { daysOld = true; return ledgerRows(d); }, answerQ, zoomSummary,
       dockHTML, budgetMarks, hlLine, hlSub, toggleChecks, moveBlock, carryKeys, doneBranches, lineMarks, renderAll: () => renderAll(),
       tokenAt, resolveLink, tagIndex, tagged, litLines, backlinks, linkTextFor, tagSuggestions, starterTags, tagsHTML: () => tagsHTML(),
       editors, curDoc: () => curDoc(), select: (id) => select(id),
@@ -5108,6 +5375,105 @@ Marketing and planning - 3
       arrive: (id, text) => syncHost.applyPage(id, { ...syncHost.page(id), text }) }; // as an edit from another device does
     Object.assign(window.TempoTest, { addFolder, movePages, moveFolder, deleteFolder, flush: () => writeNow(), dropBlock, dropDepths, stepNumber, packPage, unpackPage, shareText, branchPage });
   }
+
+  // ───────────────────────── Dates and Ahead ─────────────────────────
+  // docs/PRODUCT.md, "Dates". The thinking is in dates/core.js and the screens in dates/ui.js; both are shared with the web
+  // app. This is what they need from here. `dateDraft`: the page without a date that's still being typed in it.
+  var dateDraft = null;
+  const todayList = () => { const x = planLists()[0]; return x ? listDoc(x) : null; };
+  const DE = DynaDates.make({
+    today: () => DynaDates.day(todayISO()), pomo: () => S.settings.pomo, settings: () => S.settings, todayPlan: todayList, planned: plannedSteps,
+    pages: () => S.docs.map((d) => { const doc = dateDraft && dateDraft.id === d.id ? dateDraft : d; return { doc, lines: () => parseLines(doc.text, doc.kind) }; }),
+    linked: (plan, l) => linkedStep(plan, l.name), due: pageDue, aside: (d) => isAside(d.dir || ''), cutDates, readDates, writeDates, withDue, dayFirst,
+    fresh: () => !daysOld || (daysOld = false), // every change goes through save() or renderAll()
+  });
+  // 1/2 is the 1st of February or the 2nd of January, as your Mac has it.
+  function dayFirst() { try { const p = new Intl.DateTimeFormat().formatToParts(new Date(2000, 1, 1)).map((x) => x.type); return p.indexOf('day') < p.indexOf('month'); } catch (e) { return true; } }
+  const DUI = DynaDatesUI.make(DE, {
+    pomo: () => S.settings.pomo, settings: () => S.settings, set: (p) => { Object.assign(S.settings, p); commit(); renderPickers(); }, say: (t, label, fn) => sayNote(t, label, fn), docs: () => S.docs,
+    write(list) {
+      list.forEach(({ doc, text, meta }) => {
+        const d = docById(doc.id); if (!d) return;
+        if (JSON.stringify(d.meta || []) !== JSON.stringify(meta || [])) { d.meta = [...(meta || [])]; d.updated = Date.now(); }
+        if (text !== d.text) onDocText(d, text);
+      });
+      commit();
+    },
+    open(doc, line) { const d = docById(doc.id); if (!d) return; if (line == null) { openPage(d); focusEditor(d); } else jumpTo(d, line); },
+    plan(id, line) { const t = todayList(), was = t ? t.text : ''; planFor(id, line, 0); const now = todayList(); return !!now && now.text !== was; },
+    check(id, line) { const d = docById(id), m = d && toggleChecks(d.text, d.kind, [line]); if (m) { onDocText(d, m.text); commit(); } },
+    up: () => (IS_POP ? popEd : homeEd).focusEnd(), laid: () => editors.forEach((e) => e.layout()),
+  });
+  document.addEventListener('keydown', (e) => {
+    if (document.querySelector('dialog[open]') || forMenu) return;
+    if (DUI.key(e)) { e.preventDefault(); e.stopPropagation(); editors.forEach((x) => x.bangKey && x.bangKey(e)); }
+  }, true);
+  const aheadShown = () => !!aheadOn && !settingsOn && !(find && find.all) && !side.map;
+  function openAhead(on = true) {
+    if (IS_POP) return native({ type: 'openApp' });
+    leaveMap(); find = null; settingsOn = false; tagView = null; aheadOn = on || null;
+    if (on && document.activeElement) document.activeElement.blur();
+    renderAll(); if (on) scrollTo(0, 0); else focusEditor(curDoc());
+  }
+  function renderDates() {
+    const t = todayList(), d = curDoc(), onToday = !!t && d === t && !d.zoom && !(tagFilter && tagFilter.docId === d.id);
+    if (!IS_POP) { $('#doc').classList.toggle('aheadmode', aheadShown()); DUI.ahead(aheadShown() ? $('#ahead') : null); }
+    DUI.arrivals($(IS_POP ? '#popDue' : '#cameDue'), onToday && !(find && !find.all)); DUI.draw();
+  }
+  // What the answer column says about a deadline, and the days on offer while you lay something out.
+  function dateMarks(doc, L, out) {
+    if (!doc.text.includes('!') && !DE.plan) return out;
+    DE.index();
+    L.forEach((l) => {
+      const x = (l.dates && l.dates.by) || DE.plan ? DE.at(doc.id, l.line) : null; if (!x || DE.isDone(x)) return;
+      let h = '';
+      if (DE.plan && DE.plan.map.has(x.id)) out[l.line] = { ...(out[l.line] || {}), html: ((out[l.line] || {}).html || '').replace(/<button class="a-split\b.*?<\/button>/, '') }, h = `<span class="a-laid">${esc(DE.name(DE.plan.map.get(x.id)))}</span>`;
+      else if (x.by != null && l.type !== 'task' && !(out[l.line] && /\bnow\b/.test(out[l.line].cls || ''))) {
+        const v = DE.verdict(x); if (IS_POP && v.tone !== 'warn') return;
+        h = `<span class="a-due-say ${v.tone}">${esc(v.text)}</span>${v.lay && !IS_POP && !DE.plan ? `<button class="dd-pill" data-act="layOut" data-docid="${doc.id}" data-line="${l.line}" title="Put each step on a day with room, before the deadline">Lay it out</button>` : ''}`;
+      }
+      if (h) out[l.line] = { ...(out[l.line] || {}), html: h + (out[l.line] ? out[l.line].html : '') };
+    });
+    return out;
+  }
+  // A whole project's due date, by its title.
+  function dueHTML(d) {
+    if (d.kind !== 'project' || d.zoom) return '';
+    DE.index(); const x = DE.X(d.id); if (!x) return '';
+    if (x.by == null) return projectStats(d).any ? `<button class="dd-chip add" data-act="pageDue">${DUI.FLAG}Add a due date</button>` : '';
+    const v = DE.verdict(x);
+    return `<button class="dd-chip by${v.tone === 'warn' ? ' warn' : ''}" data-act="pageDue" title="Due ${DynaDates.dayFull(x.by)}. Click to change">${DUI.FLAG}by ${esc(DE.name(x.by))}</button><span class="dd-say ${v.tone}">${esc(v.text)}</span>${v.lay && !DE.plan ? `<button class="dd-pill" data-act="layOut" data-docid="${d.id}">Lay it out</button>` : ''}`;
+  }
+  // A Today left over from another day: clear away what's checked off, and steps whose own day brings them back. Asked, never
+  // done for you. Anything else you wrote stays.
+  let freshFor = null;
+  function freshLines(d) {
+    const L = parseLines(d.text, 'plan'), gone = new Set(), drop = (l) => { for (let i = l.line; i <= l.end; i++) gone.add(i); };
+    L.forEach((l) => {
+      if (gone.has(l.line) || !['task', 'group', 'note'].includes(l.type) || (l.dates && l.dates.every)) return;
+      if (l.own) return drop(l);
+      const t = l.type === 'task' && linkedStep(d, l.name), w = t && t.line.dates; if (w && w.when && !isLater(l)) drop(l);
+    });
+    for (let i = L.length - 1; i >= 0; i--) { const l = L[i], kids = L.filter((k) => k.parent === i && !['blank', 'sub', 'comment', 'q'].includes(k.type)); if (!gone.has(i) && kids.length && l.type !== 'blank' && kids.every((k) => gone.has(k.line))) drop(l); }
+    return gone;
+  }
+  function freshHTML(d) {
+    if (d !== todayList() || d.zoom || (S.run && S.run.docId === d.id && S.run.phase !== 'done')) return '';
+    if ((d.updated || 0) && new Date(d.updated).toLocaleDateString('en-CA') < todayISO()) freshFor = `${d.id}|${todayISO()}`;
+    return freshFor === `${d.id}|${todayISO()}` && freshLines(d).size ? '<button class="dd-pill" data-act="freshDay" title="Clears what’s checked off. Steps with a day of their own come due again.">Start a fresh day</button>' : '';
+  }
+  function freshDay(d) {
+    const gone = freshLines(d), was = d.text; freshFor = null; if (!gone.size) return;
+    const now = d.text.split('\n').filter((_, i) => !gone.has(i)).join('\n'); onDocText(d, now); commit();
+    sayNote('A fresh day', 'Undo', () => { if (d.text !== now) return sayNote('The page has changed since. ⌘Z on the page takes it back.'); onDocText(d, was); commit(); });
+  }
+  // Repeating lines come back when their day does: at the start, and when the date changes under an open app.
+  let dayIs = todayISO();
+  function comeRound() {
+    if (!PRIMARY) return; DE.index();
+    DE.comeRound().forEach(({ doc, text, keys }) => { const d = docById(doc.id); if (!d) return; keys.forEach((k) => { delete d.progress[k]; if (d.took) delete d.took[k]; }); onDocText(d, text); });
+  }
+  function newDay() { const t = todayISO(); if (t === dayIs) return; dayIs = t; comeRound(); renderAll(); }
 
   const homeEd = IS_POP ? null : makeLedger($('#ledger'), curDoc, { find: true });
   const popEd = IS_POP ? makeLedger($('#popEditor'), curDoc, { compact: true, overlayAns: true }) : null;
@@ -5159,6 +5525,7 @@ Marketing and planning - 3
           ${row(qs, 'a question, answered on the right')}
           ${row('Call Priya #work/clients', 'a tag. A slash nests it under #work. ⌘-click shows only those lines; the sidebar lists every page')}
           ${startRow}
+          ${row(`${kind === 'plan' ? 'Call the bank - 15' : 'Send the draft - 1'} !${DynaDates.iso(DynaDates.day(todayISO()) + 3)}`, 'a day to do it. Type <b>!</b> and a day, like !fri or !8 jan. <b>!by fri</b> is a deadline, <b>!every mon</b> comes back, <b>!</b> on its own finds the first day with room. <b>⇧⌘A</b> opens Ahead')}
           ${row('See [[Launch]]', 'a link to another page (or [[Launch › Pricing]] for a line in it). Type [[ to pick one')}
           ${row('# Next week', 'a heading (a space after the #). // starts a comment')}`;
     const outlineFoot = `<p class="g-foot g-outline">Go deeper: <b>Tab</b> / <b>⇧Tab</b> indents a line with everything under it, <b>⌥⇧↑↓</b> moves it, or drag it by the grip that shows in its bullet's place (left or right sets its depth; a selection moves together). Click a bullet (or <b>⌘.</b>) to open that line as its own page, so only that part exists (Start then runs just that part). <b>⌘[</b>, <b>Esc</b> or the path above it goes back. The arrow beside a bullet folds. A parent's own number is its estimate: it counts until its steps add up to more (the extra shows in gold), and the part not split into steps yet shows as <i>spare</i>. In a plan only the steps run.</p>
@@ -5175,7 +5542,7 @@ Marketing and planning - 3
           ${row('break (call mom) - 5', '5 min rest. Break, lunch, walk and coffee make rest blocks')}
           ${shared('? finish')}
         </div>
-        <p class="g-foot">A line that links a project step (type <b>[[</b> and pick one) logs its pomodoros there, and checking it off here checks it off there. <b>⇧⌘T</b> on a project step plans it for Today, Tomorrow or Someday; on a line here it moves the line.</p>
+        <p class="g-foot">A line that links a project step (type <b>[[</b> and pick one) logs its pomodoros there, and checking it off here checks it off there. <b>⇧⌘T</b> on a project step puts it on Today, Someday or another day; on a line here it moves the line.</p>
         <p class="g-foot">Questions you can ask: <b>finish</b>, <b>left</b>, <b>focus</b>, <b>breaks</b>, <b>next</b>, <b>wins</b>. Want to count pomodoros across days instead? Use a <button class="g-link" data-act="newProject">project</button>.</p>
         ${outlineFoot}`;
     }
@@ -5201,10 +5568,10 @@ Marketing and planning - 3
     syncNameInput($('#docName'), d);
     setText('#docKind', d.kind === 'plan' ? 'Day plan' : 'Project');
     const show = S.settings.guide || !d.text.trim();
-    const gk = show ? `${d.kind}:${S.settings.pomo}:${S.settings.short}:${starterTags().map((s) => s.name + s.color).join()}` : '';
+    const back = !!(tryState() && S.tryDay.away), gk = show ? `${back}:${d.kind}:${S.settings.pomo}:${S.settings.short}:${starterTags().map((s) => s.name + s.color).join()}` : '';
     if (lastGuide !== gk) {
       lastGuide = gk;
-      $('#guidePanel').innerHTML = show ? `<div class="guide"><div class="g-head"><span>${d.kind === 'plan' ? 'How day plans work' : 'How projects work'}</span>${S.settings.guide ? '<button class="icon-btn sm" data-act="guide" aria-label="Close">✕</button>' : ''}</div>${guideHTML(d.kind)}</div>` : '';
+      $('#guidePanel').innerHTML = show ? `<div class="guide"><div class="g-head"><span>${d.kind === 'plan' ? 'How day plans work' : 'How projects work'}</span>${back ? '<button class="try-back" data-act="tryBack">Things to try</button>' : ''}${S.settings.guide ? '<button class="icon-btn sm" data-act="guide" aria-label="Close">✕</button>' : ''}</div>${guideHTML(d.kind)}</div>` : '';
     }
     $('#guideBtn').setAttribute('aria-pressed', String(!!S.settings.guide));
     homeEd.refresh();
@@ -5231,7 +5598,7 @@ Marketing and planning - 3
       const sel = document.activeElement === homeEd.ta ? String(getSelection()) : '';
       if (sel && !sel.includes('\n') && sel.length <= 60) q = sel.trim();
       else if (tagFilter && tagFilter.docId === d.id) q = `#${tagFilter.tag} `;
-      tagFilter = null; tagView = null;
+      tagFilter = null; tagView = aheadOn = null;
       find = { q, all: !!all, cur: -1, sel: 0, from: document.activeElement === homeEd.ta ? { docId: d.id, sel: homeEd.selection() } : null };
       if (q && !all) find.cur = firstHit(d);
     } else if (all != null && all !== find.all) { find.all = all; find.sel = 0; if (!all) find.cur = firstHit(d); }
@@ -5433,7 +5800,7 @@ Marketing and planning - 3
   // - the run, when its line is out of sight (another page, scrolled away, a tag view, Settings): a chip in the top bar;
   // - a passing note with one action (roll on): a toast.
   function renderRunChrome(d) {
-    setHTML('#docSum', pageSumHTML(d));
+    setHTML('#docSum', pageSumHTML(d) + dueHTML(d) + freshHTML(d));
     const r = S.run, here = !!r && r.docId === d.id;
     const endCard = here && (r.phase === 'done' || (r.phase === 'ready' && !projHost(d))) ? betweenHTML(r, d, 'dock', true) : '';
     const pe = $('#pageEnd'), html = notesHTML('dock', 'ask') + endCard;
@@ -5470,7 +5837,7 @@ Marketing and planning - 3
     if (IS_POP) return;
     const el = $('#runChip'), r = S.run, act = isActive(r);
     const doc = r && docById(r.docId);
-    const onPage = doc && !settingsOn && !tagView && !(find && find.all) && S.current === doc.id;
+    const onPage = doc && !settingsOn && !tagView && !aheadOn && !(find && find.all) && S.current === doc.id;
     const live = onPage && $('#ledger .ans-row.now');
     let seen = false;
     if (live) { const b = live.getBoundingClientRect(); seen = b.bottom > 70 && b.top < innerHeight - 10; }
@@ -5650,7 +6017,7 @@ Marketing and planning - 3
   function setMap(on) {
     if (IS_POP || on === side.map) return;
     if (on && narrowMQ.matches) return sayNote('The map needs a wider window.');
-    if (on) { endJump(true); endEdit(); find = null; tagView = null; settingsOn = false; side.y = scrollY; side.back = document.activeElement === homeEd.ta; side.show = 'all'; side.mapAt = placeKey(); if (side.only) pickRow(F + side.only); }
+    if (on) { endJump(true); endEdit(); find = null; tagView = aheadOn = null; settingsOn = false; side.y = scrollY; side.back = document.activeElement === homeEd.ta; side.show = 'all'; side.mapAt = placeKey(); if (side.only) pickRow(F + side.only); }
     side.map = on; closeSideMenu(); renderAll();
     if (on) { $('#sideScroll').scrollTop = 0; showRow(); focusTree(); return; }
     scrollTo(0, side.y || 0); if (side.back) homeEd.ta.focus({ preventScroll: true }); else if (sideShown()) focusTree();
@@ -5687,10 +6054,10 @@ Marketing and planning - 3
     const items = planItems(picked()), el = $('#sideTree .sr.at'); if (!items.length || !el) return sayNote('Choose a project first.');
     const b = el.getBoundingClientRect(); sideMenu(items, b.left + 40, b.bottom + 2);
   }
-  // What the map knows of each project: the first list it's on, and the minutes on the first two (Today and Tomorrow, to start).
+  // What the map knows of each project: the first list it's on, and the minutes on the first one (Today, to start).
   function plannedBy() {
     const on = plannedSteps(), by = new Map();
-    on.forEach((p, k) => { const id = k.split('\u0000')[0], o = by.get(id) || { i: 99, mins: 0 }; o.i = Math.min(o.i, p.i); if (p.i < 2) o.mins += p.line.focus || p.line.mins || 0; by.set(id, o); });
+    on.forEach((p, k) => { const id = k.split('\u0000')[0], o = by.get(id) || { i: 99, mins: 0 }; o.i = Math.min(o.i, p.i); if (p.i < 1) o.mins += p.line.focus || p.line.mins || 0; by.set(id, o); });
     return { on, by };
   }
   // The lists, each with its open lines. A line that is a project's step says which project.
@@ -5752,6 +6119,7 @@ Marketing and planning - 3
   const SI = {
     chev: '<svg class="chev" viewBox="0 0 10 10"><path d="M3 1.2 7 5 3 8.8"/></svg>',
     plan: '<svg class="pplan" viewBox="0 0 14 14"><rect x="1.5" y="2" width="11" height="10.5" rx="2.6"/><path d="M1.5 5.4h11"/></svg>',
+    ahead: '<svg class="pahead" viewBox="0 0 16 16"><path d="M1.5 11h9M11 3v10M11 3.4h4l-1.3 1.9L15 7.2h-4"/></svg>',
     plus: '<svg viewBox="0 0 16 16"><path d="M8 3.5v9M3.5 8h9"/></svg>', more: '<svg viewBox="0 0 16 16"><path d="M3.6 8h.01M8 8h.01M12.4 8h.01" stroke-width="2.2"/></svg>',
     fold: '<svg viewBox="0 0 16 16"><path d="M5 2.5 8 5.5l3-3M5 13.5l3-3 3 3"/></svg>', map: '<svg viewBox="0 0 16 16"><path d="M9.5 3H13v3.5M13 3 9 7M6.5 13H3V9.5M3 13l4-4"/></svg>',
     close: '<svg viewBox="0 0 16 16"><path d="m4.5 4.5 7 7M11.5 4.5l-7 7"/></svg>',
@@ -5780,7 +6148,7 @@ Marketing and planning - 3
       return { num: live ? clock : s.size && !p ? '<span class="num ok">✓</span>' : `<span class="num">${p || ''}</span>`, tip: `${n.path && s.n ? `${plural(s.n, 'project')}, ` : ''}${p ? `${plural(p, 'pomodoro')} left` : s.size ? 'all done' : 'nothing estimated yet'}` };
     };
     const glyph = (n) => (n.path ? SI.chev : n.doc.kind === 'plan' ? SI.plan : rowRing(stat(n.doc).f ? stat(n.doc).fc / stat(n.doc).f : 0));
-    const here = !tagView && !settingsOn, pins = pinIds();
+    const here = !tagView && !aheadOn && !settingsOn, pins = pinIds();
     const row = (n, d, o = {}) => {
       const open = n.path && !isShut(n.path), cur = here && n.id === S.current, f = facts(n), ed = side.ed && side.ed.id === n.id && !o.pin;
       const off = isAside(n.path || nodeDir(n)), live = liveId && (n.id === liveId || (n.path && !open && under(liveDoc ? liveDoc.dir || '' : '', n.path))), holds = n.path && !open && here && under(curDoc().dir || '', n.path);
@@ -5809,7 +6177,7 @@ Marketing and planning - 3
           html += `<div class="sr step" data-step="${n.doc.id}:${l.line}" style="--d:${d + 1}"><span class="c1"><span class="g"></span><span class="nm">${esc(stepName(l))}</span></span>${cells(esc((l.path || []).map(plainText).join(' › ')), w ? esc(listName(planLists()[w.i])) : '', '', `<span class="num">${l.count != null ? Math.ceil(left) : fmtDur(left)}</span>`)}</div>`; });
       }); })(root, 0);
       if (!side.rows.length) html = `<div class="side-say">${side.show === 'free' ? 'Every project has something planned.' : side.show === 'quiet' ? 'Nothing has gone quiet. Every project was touched in the last two weeks.' : 'Nothing here yet'}</div>`;
-      const pm = mine.reduce((a, d) => a + ((by.get(d.id) || {}).mins || 0), 0), two = planLists().slice(0, 2).map(listName).join(' and '), p = pomosOf(t.left);
+      const pm = mine.reduce((a, d) => a + ((by.get(d.id) || {}).mins || 0), 0), two = planLists().slice(0, 1).map(listName).join(''), p = pomosOf(t.left);
       const crumbs = root ? `<div class="where"><button data-only="">Pages</button>${parentsOf(dirOf(root)).map((x) => ` / <button data-only="${esc(x)}">${esc(leafOf(x))}</button>`).join('')} / <b>${esc(leafOf(root))}</b></div>` : '';
       setHTML('#mapTop', `<div class="mt">${crumbs}<h1>${p ? `${plural(p, 'pomodoro')} left in ${plural(open.length, 'project')}` : 'Nothing left to do'}</h1><p>${p ? `${fmtDur(t.left)} of focus. ` : ''}${pm ? `${plural(pomosOf(pm), 'pomodoro')} planned for ${esc(two)}.` : two ? `Nothing is planned for ${esc(two)} yet.` : ''}</p></div><div class="seg" role="group" aria-label="Show">${[['all', 'Everything'], ['free', 'Nothing planned'], ['quiet', 'Gone quiet']].map(([v, l]) => `<button data-show="${v}" aria-pressed="${side.show === v}">${l}</button>`).join('')}</div><button class="secondary small" data-side="map" title="Back to the page  Esc">Done</button>`);
       setHTML('#mapDays', daysHTML(on));
@@ -5836,11 +6204,12 @@ Marketing and planning - 3
     if (side.jumping && (side.q || recent.length)) $$('#sideTree .sr').forEach((el, i) => { el.classList.toggle('sel', i === side.hi); el.classList.toggle('at', i === side.hi); el.classList.remove('cur'); });
     const up = side.only ? [...parentsOf(dirOf(side.only)).map((p) => `<button data-only="${esc(p)}">${esc(leafOf(p))}</button>`), `<b>${esc(leafOf(side.only))}</b>`].map((x) => ` / ${x}`).join('') : '';
     setHTML('#sideHead', `<span class="where">${side.only ? `<button data-only="">Pages</button>${up}` : 'Pages'}</span>${(S.folders || []).length ? `<button data-side="foldAll" title="Fold or unfold every folder" aria-label="Fold or unfold every folder">${SI.fold}</button>` : ''}<button data-side="map" title="The map: every project at once  ⇧⌘\\" aria-label="Open the map">${SI.map}</button><button data-side="new" title="New page or folder" aria-label="New page or folder" aria-haspopup="true">${SI.plus}</button>`);
+    { DE.index(); const n = DE.arrivals().length, on = !!aheadOn && !settingsOn, b = $('#sideAhead'); b.classList.toggle('cur', on); b.setAttribute('aria-current', String(on)); setHTML('#sideAheadN', n ? String(n) : ''); b.title = `Ahead: which days your work fits  ⇧⌘A${n ? `. ${n} came due` : ''}`; b.hidden = side.jumping && !!(side.q || recent.length); }
     setHTML('#sidePins', pins.map((id) => row(node(id), 0, { pin: true })).join('') || '<div class="side-say">Drag pages here to keep them at hand.</div>');
     $('#sidePins').hidden = side.jumping && !!(side.q || recent.length);
     setHTML('#sideTags', side.q || recent.length ? '' : tagsHTML());
     setHTML('#sideUpd', UPD && (UPD.status === 'available' || UPD.status === 'downloading') ? `<button class="side-update" data-act="settings"><span>Dynadoro ${esc(UPD.latest)} is ready</span><b>Update</b></button>` : '');
-    setHTML('#sideRail', [...new Set([...pins, S.current, liveId])].map(node).filter((n) => n && n.doc).map((n) => { const k = pins.indexOf(n.id) + 1; return `<button data-n="${n.id}" class="${here && n.id === S.current ? 'cur' : ''}${n.id === liveId ? ' live' : ''}" title="${esc(nodeName(n))} · ${esc(facts(n).tip)}${k && k < 10 ? `  ⌘${k}` : ''}" aria-label="${esc(nodeName(n))}"><span class="g">${glyph(n)}${k && k < 10 && n.id !== liveId ? `<i class="${n.doc.kind}">${k}</i>` : ''}</span></button>`; }).join(''));
+    setHTML('#sideRail', `<button data-act="ahead" class="${aheadOn && !settingsOn ? 'cur' : ''}" title="Ahead  ⇧⌘A" aria-label="Ahead"><span class="g">${SI.ahead}</span></button>` + [...new Set([...pins, S.current, liveId])].map(node).filter((n) => n && n.doc).map((n) => { const k = pins.indexOf(n.id) + 1; return `<button data-n="${n.id}" class="${here && n.id === S.current ? 'cur' : ''}${n.id === liveId ? ' live' : ''}" title="${esc(nodeName(n))} · ${esc(facts(n).tip)}${k && k < 10 ? `  ⌘${k}` : ''}" aria-label="${esc(nodeName(n))}"><span class="g">${glyph(n)}${k && k < 10 && n.id !== liveId ? `<i class="${n.doc.kind}">${k}</i>` : ''}</span></button>`; }).join(''));
     if (side.scroll) { side.scroll = false; showRow(); }
   }
   const showRow = () => { const el = $('#sideTree .sr.at'); if (el && !el.closest('[inert]')) { const b = $('#sideScroll'), r = el.getBoundingClientRect(), s = b.getBoundingClientRect(); if (r.top < s.top) b.scrollTop -= s.top - r.top + 8; else if (r.bottom > s.bottom) b.scrollTop += r.bottom - s.bottom + 8; } };
@@ -6098,7 +6467,7 @@ Marketing and planning - 3
   function showLine(doc, f) {
     leaveMap();
     settingsOn = false;
-    if (tagView || S.current !== doc.id) { tagView = null; if (tagFilter && tagFilter.docId !== doc.id) tagFilter = null; S.current = doc.id; save(); }
+    if (tagView || aheadOn || S.current !== doc.id) { tagView = aheadOn = null; if (tagFilter && tagFilter.docId !== doc.id) tagFilter = null; S.current = doc.id; save(); }
     if (f < 0) return;
     keepDone(doc, f);
     const L = parseLines(doc.text, doc.kind), rg = doc.zoom ? scopeRange(L, doc.zoom) : null;
@@ -6132,7 +6501,7 @@ Marketing and planning - 3
     if (!sig || first || IS_POP) return;
     settle();
     const typing = document.activeElement === homeEd.ta && Date.now() - (typedAt.get(r.docId) || 0) < 4000;
-    if (!typing && !tagView && S.current === r.docId) requestAnimationFrame(() => scrollToRun());
+    if (!typing && !tagView && !aheadOn && S.current === r.docId) requestAnimationFrame(() => scrollToRun());
   }
   function settle() {
     if (IS_POP) return;
@@ -6262,7 +6631,7 @@ Marketing and planning - 3
   const startLine = () => startKey();
 
   // Run controls, one place for the dock, the menu bar panel, the Mac menus and the keys.
-  const TIMER_CMDS = new Set(['start', 'startLine', 'toggle', 'skip', 'add5', 'restart', 'end', 'focusMode', 'show', 'sidebar', 'done', 'hideDone']);
+  const TIMER_CMDS = new Set(['start', 'startLine', 'toggle', 'skip', 'add5', 'restart', 'end', 'focusMode', 'show', 'sidebar', 'done', 'hideDone', 'ahead']);
   function timerCommand(c) {
     if (c === 'done') return doneRun();
     if (c === 'planFor') return side.map ? planMenu() : forKey();
@@ -6275,6 +6644,7 @@ Marketing and planning - 3
     if (c === 'show') return IS_POP ? native({ type: 'openApp', focus: true }) : revealAsk() || revealRun(true);
     if (c === 'sidebar') return toggleSide();
     if (c === 'map') return setMap(!side.map);
+    if (c === 'ahead') return openAhead(!aheadOn || settingsOn || side.map);
     if (c === 'hideDone') return setHideDone();
     cmd(c);
   }
@@ -6294,6 +6664,7 @@ Marketing and planning - 3
     if (!a && s && k === 'KeyH') return 'hideDone';
     if (!a && !s && k === 'KeyT') return 'show';
     if (!a && s && k === 'KeyT') return 'planFor';
+    if (!a && s && k === 'KeyA') return 'ahead';
     if (!a && k === 'Backslash') return s ? 'map' : 'sidebar';
     // ⌘D checks off the running step from anywhere (⌘⇧↵ does it with the caret on its line).
     if (!a && !s && k === 'KeyD') return 'done';
@@ -6373,7 +6744,7 @@ Marketing and planning - 3
       </div>`;
   }
 
-  const askInline = (a) => !IS_POP && !tagView && S.current === a.doc.id && homeEd.view && !homeEd.view.empty && homeEd.view.vis.includes(a.line.line);
+  const askInline = (a) => !IS_POP && !tagView && !aheadOn && S.current === a.doc.id && homeEd.view && !homeEd.view.empty && homeEd.view.vis.includes(a.line.line);
   // Notes that ride on top of the card: the time's-up question, and (roll on) what just happened with a way back.
   // `only`: 'ask' or 'toast' for one of the two (the main window shows them in different places).
   function notesHTML(where, only) {
@@ -6514,7 +6885,7 @@ Marketing and planning - 3
   }
   if (IS_POP && window.ResizeObserver) {
     const ro = new ResizeObserver(popSize);
-    [...$('#pop').children, $('#popEditor')].forEach((el) => ro.observe(el));
+    [...$('#pop').children, $('#popEditor'), $('#popDue')].forEach((el) => ro.observe(el));
     $('#pop .p-edit').addEventListener('scroll', popFade, { passive: true });
   }
   function popNowHTML() {
@@ -6604,6 +6975,9 @@ Marketing and planning - 3
     const ambs = (sm) => AMBS.map((a) => `<button class="amb ${sm ? 'sm' : ''}" data-amb="${a.id}" aria-pressed="${s.ambience === a.id}" type="button">${a.name}</button>`).join('');
     if (IS_POP) { setHTML('#pBar', bar); setHTML('#pAmb', ambs(true)); setHTML('#pStyle', popStyles(true)); $('#pBarTitle').checked = !!s.barTitle; }
     if (!settingsOn) return;
+    { const r = $('#sRoom'); if (document.activeElement !== r) r.value = s.dayRoom; const off = Array.isArray(s.daysOff) ? s.daysOff : [];
+      setHTML('#setDays', [1, 2, 3, 4, 5, 6, 0].map((n) => `<button class="amb" data-workday="${n}" aria-pressed="${!off.includes(n)}" type="button" aria-label="Work on ${DynaDates.DOWL[n]}">${DynaDates.DOW[n]}</button>`).join(''));
+      setHTML('#setAhead', [['days', 'Days'], ['week', 'Week'], ['runway', 'Runway']].map(([id, n]) => `<button class="amb" data-ahead-view="${id}" aria-pressed="${(s.aheadView || 'runway') === id}" type="button">${n}</button>`).join('')); }
     // Type: each font shows itself, at the chosen weight and roundness.
     setHTML('#setFont', FONTS.map((f) => `<button class="tf" data-font="${f.id}" aria-pressed="${fontOf(s.font).id === f.id}" type="button"><b style="font-family:${esc(f.stack)}">Write the copy - 45</b><span><em>${f.name}</em> · ${f.sub}</span></button>`).join(''));
     { const sn = s.startNext || 'ask';
@@ -6644,9 +7018,9 @@ Marketing and planning - 3
   }
   function setSetting(k, v) {
     S.settings[k] = v; save(); syncNative();
-    if (k === 'pomo' || k === 'short' || k === 'long' || k === 'longEvery') renderAll(); else { applyType(); renderPickers(); }
+    if (k === 'pomo' || k === 'short' || k === 'long' || k === 'longEvery' || k === 'dayRoom') renderAll(); else { applyType(); renderPickers(); }
   }
-  const NUM_FIELDS = { sPomo: 'pomo', sShort: 'short', sLong: 'long', sEvery: 'longEvery' };
+  const NUM_FIELDS = { sPomo: 'pomo', sShort: 'short', sLong: 'long', sEvery: 'longEvery', sRoom: 'dayRoom' };
   function renderSettingsMode() {
     $('#doc').classList.toggle('setmode', settingsOn);
     const b = $('#sideSet'); if (b) b.setAttribute('aria-current', String(settingsOn));
@@ -6705,8 +7079,8 @@ Marketing and planning - 3
     ]],
     ['When a line asks "done?"', [['⌘T', 'Go to the question'], ['Y', 'Done'], ['+', 'Not yet: one more'], ['Esc', 'Later'], ['← →', 'Between the answers'], ['⇧⌘↵', 'Done, on its line']]],
     ['Writing', [
-      ['Tab', 'Indent, or " - " after a name'], ['⇧Tab', 'Outdent'], ['⇧↵', 'A subline under the line, and back'], ['⌥⇧↑ ↓', 'Move the line and what is under it'], ['⇧⌘↵', 'Check or uncheck the line'], ['⇧⌘T', 'Plan the line for Today, Tomorrow…'],
-      ['⌘B', 'Bold'], ['⌘I', 'Italic'], ['⌘E', 'Inline code'], ['⌘K', 'Link'], ['⌘Z  ⇧⌘Z', 'Undo, redo'],
+      ['Tab', 'Indent, or " - " after a name'], ['⇧Tab', 'Outdent'], ['⇧↵', 'A subline under the line, and back'], ['⌥⇧↑ ↓', 'Move the line and what is under it'], ['⇧⌘↵', 'Check or uncheck the line'], ['⇧⌘T', 'Put the line on Today, Someday or another day'],
+      ['!', 'A date: !fri, !by 20 jan, !every mon. With lines selected, for all of them'], ['⌘B', 'Bold'], ['⌘I', 'Italic'], ['⌘E', 'Inline code'], ['⌘K', 'Link'], ['⌘Z  ⇧⌘Z', 'Undo, redo'],
     ]],
     ['Outline', [['⌘.', 'Open the line as its own page'], ['⇧⌘.', 'Up a level'], ['⌥-click a bullet', 'Fold or unfold']]],
     ['Pages and moving around', [
@@ -6714,11 +7088,12 @@ Marketing and planning - 3
       ['⌘F', 'Find on this page'], ['⌥⌘F', 'Search every page'], ['⌘G  ⇧⌘G', 'Next or previous match'],
     ]],
     ['View', [
-      ['⌘\\  ⌃⌘S', 'Show or hide the sidebar'], ['⇧⌘\\', 'The map: every project at once'], ['⇧⌘F', 'Focus mode'], ['⇧⌘H', 'Hide done lines'], ['⌘+  ⌘-  ⌘0', 'Zoom in, out, actual size'],
+      ['⌘\\  ⌃⌘S', 'Show or hide the sidebar'], ['⇧⌘\\', 'The map: every project at once'], ['⇧⌘A', 'Ahead: which days your work fits'], ['⇧⌘F', 'Focus mode'], ['⇧⌘H', 'Hide done lines'], ['⌘+  ⌘-  ⌘0', 'Zoom in, out, actual size'],
       ['⌘,', 'Settings'], ['⌘/', 'This list'],
     ]],
     ['In the sidebar', [['↑ ↓', 'Up and down'], ['← →', 'Fold, unfold'], ['↵', 'Open'], ['F2', 'Rename'], ['Tab  ⇧Tab', 'Into the folder above, out of it'], ['⌥⇧↑ ↓', 'Move up or down'], ['⌫', 'Delete'], ['⌘Z', 'Undo'], ['⌘.  ⇧⌘.', 'Show only this folder, go up']]],
-    ['In the map', [['→ ←', 'Show or hide a project’s steps'], ['↵', 'Open the page'], ['1  2  3', 'Plan its next step for Today, Tomorrow, Someday'], ['⇧⌘T', 'Choose the list'], ['⌘Z', 'Undo'], ['Esc', 'Back to the page']]],
+    ['In the map', [['→ ←', 'Show or hide a project’s steps'], ['↵', 'Open the page'], ['1  2', 'Put its next step on Today, Someday'], ['⇧⌘T', 'Choose the list'], ['⌘Z', 'Undo'], ['Esc', 'Back to the page']]],
+    ['In Ahead', [['1  2  3', 'Days, Week, Runway'], ['← →', 'Move a step or a deadline by a day'], ['↑ ↓', 'The next step'], ['!', 'Pick a date'], ['S', 'First day with room'], ['⌫', 'No date'], ['↵', 'Open its line'], ['T', 'Back to today'], ['⌘Z', 'Undo']]],
     ['Not typing', [['Space', 'Pause or resume'], ['F', 'Focus mode'], ['E or ↵', 'Back to writing'], ['Esc', 'Close search, a filter or focus mode, or go up a level']]],
   ];
   // What a search finds: words of what it does or of its section, the keys as drawn (⇧⌘F), or as said (cmd shift f).
@@ -6783,7 +7158,7 @@ Marketing and planning - 3
   function closeSettings() {
     if (!settingsOn) return;
     settingsOn = false; renderAll();
-    const d = curDoc(); if (d && !tagView) focusEditor(d);
+    const d = curDoc(); if (d && !tagView && !aheadOn) focusEditor(d);
   }
   // Settings' section nav: a click glides to the section; scrolling lights the one you're reading.
   const setSecs = () => [...document.querySelectorAll('#settings .set-sec')].filter((x) => x.offsetParent);
@@ -6919,6 +7294,7 @@ Marketing and planning - 3
     if (settingsOn) return { k: 'settings' };
     if (find && find.all) return { k: 'find', q: find.q };
     if (tagView) return { k: 'tag', tag: tagView };
+    if (aheadOn) return { k: 'ahead' };
     const d = curDoc();
     return { k: 'page', id: d.id, zoom: d.zoom || null, filter: tagFilter && tagFilter.docId === d.id ? tagFilter.tag : null };
   }
@@ -6970,6 +7346,7 @@ Marketing and planning - 3
     if (p.k === 'settings') return 'Settings';
     if (p.k === 'find') return p.q && p.q.trim() ? `search for “${p.q.trim()}”` : 'search every page';
     if (p.k === 'tag') return '#' + p.tag;
+    if (p.k === 'ahead') return 'Ahead';
     const d = docById(p.id); if (!d) return '';
     const l = p.zoom ? parseLines(d.text, d.kind).find((x) => x.type !== 'blank' && x.key === p.zoom) : null;
     const clean = (t) => plainText(t).replace(TAG_RE, '$1').trim();
@@ -7001,17 +7378,18 @@ Marketing and planning - 3
     nav.at += dir; nav.busy = true;
     const y = p.y || 0;
     closeViewMenu(); closeShareMenu();
-    if (p.k === 'settings') { if (find) find = null; tagView = null; openSettings(); }
+    if (p.k === 'settings') { if (find) find = null; tagView = aheadOn = null; openSettings(); }
     else if (p.k === 'find') {
-      settingsOn = false; tagView = null; tagFilter = null;
+      settingsOn = false; tagView = aheadOn = null; tagFilter = null;
       find = { q: p.q || '', all: true, cur: -1, sel: 0, from: null };
       renderAll(); findInput.focus(); findInput.select();
     } else if (p.k === 'tag') openTag(p.tag);
+    else if (p.k === 'ahead') openAhead();
     else {
       const d = docById(p.id);
-      if (S.current !== d.id || settingsOn || tagView || (find && find.all)) {
+      if (S.current !== d.id || settingsOn || tagView || aheadOn || (find && find.all)) {
         if (settingsOn) settingsOn = false;
-        if (S.current !== d.id) select(d.id); else { tagView = null; if (find && find.all) find = null; renderAll(); }
+        if (S.current !== d.id) select(d.id); else { tagView = aheadOn = null; if (find && find.all) find = null; renderAll(); }
       }
       const z = p.zoom && parseLines(d.text, d.kind).some((l) => l.type !== 'blank' && l.key === p.zoom) ? p.zoom : null;
       if ((d.zoom || null) !== z) setZoom(d, z);
@@ -7054,6 +7432,9 @@ Marketing and planning - 3
     settings: () => (settingsOn && !IS_POP ? closeSettings() : openSettings()),
     closeSettings: () => closeSettings(),
     viewMenu: () => (viewOpen() ? closeViewMenu() : openViewMenu()),
+    tryBack: () => { const t = tryState(); if (!t) return; if (!tryLeft(t)) t.did = []; t.away = false; save(); renderAll(); },
+    tryAway: () => { const t = tryState(); if (!t) return; t.away = true; save(); renderAll(); sayNote('It’s under ? if you want it back.'); },
+    tryGo: (b) => tryGo(b.dataset.k),
     // The guide sits under the page; bring it into view, or it opens below the fold on a long page.
     guide: () => {
       S.settings.guide = !S.settings.guide; save(); renderAll();
@@ -7069,7 +7450,11 @@ Marketing and planning - 3
     side: () => toggleSide(),
     back: () => navGo(-1),
     forward: () => navGo(1),
-    closeTag: () => { tagView = null; renderAll(); },
+    ahead: () => { if (narrowMQ.matches) toggleSide(false); openAhead(); },
+    freshDay: () => freshDay(curDoc()),
+    pageDue: (b) => { DE.index(); const x = DE.X(curDoc().id); if (x) DUI.open([x.id], { anchor: b.getBoundingClientRect(), q: DUI.dueQ(x) }); },
+    layOut: (b) => { DE.index(); const x = b.dataset.line != null ? DE.at(b.dataset.docid, +b.dataset.line) : DE.X(b.dataset.docid); if (x) DUI.startLay(x.id); },
+    closeTag: () => { tagView = aheadOn = null; renderAll(); },
     find: () => openFind(false),
     hideStarterTags: () => { S.settings.tagStarters = false; save(); renderAll(); },
     pip: () => native({ type: 'pip' }),
@@ -7141,6 +7526,8 @@ Marketing and planning - 3
     if ((el = t.closest('[data-focus-start]'))) { setSetting('focusStart', el.dataset.focusStart); return; }
     if ((el = t.closest('[data-pop-style]'))) { setSetting('popStyle', el.dataset.popStyle); return; }
     if ((el = t.closest('[data-theme-pick]'))) { setSetting('theme', el.dataset.themePick); return; }
+    if ((el = t.closest('[data-workday]'))) { const n = +el.dataset.workday, off = new Set(S.settings.daysOff || []); if (!off.delete(n)) off.add(n); setSetting('daysOff', [...off].sort()); renderAll(); return; }
+    if ((el = t.closest('[data-ahead-view]'))) { setSetting('aheadView', el.dataset.aheadView); return; }
     if ((el = t.closest('[data-spacing]'))) { setSetting('edSpacing', el.dataset.spacing); return; }
     if ((el = t.closest('[data-early]'))) { setSetting('earlyFinish', el.dataset.early); return; }
     // Search results: a line (its page, searched, caret on it), "N more on this page", or a page to switch to.
@@ -7190,7 +7577,7 @@ Marketing and planning - 3
     if (!IS_POP && mod && !e.altKey && (navBk || navFw)) { e.preventDefault(); navGo(navBk ? -1 : 1); return; }
     if (IS_POP && mod && !e.shiftKey && e.key === '[' && curDoc().zoom) { e.preventDefault(); zoomOutOf(curDoc()); return; }
     const tk = timerKey(e);
-    if (tk && !(IS_POP && (tk === 'sidebar' || tk === 'map'))) { e.preventDefault(); timerCommand(tk); return; }
+    if (tk && !(IS_POP && (tk === 'sidebar' || tk === 'map' || tk === 'ahead'))) { e.preventDefault(); timerCommand(tk); return; }
     if (IS_POP) {
       if (e.key === 'Escape' && !typing && tagFilter) { e.preventDefault(); filterPage(curDoc(), null); }
       else if (e.key === 'Escape' && !typing && curDoc().zoom) { e.preventDefault(); zoomOutOf(curDoc()); }
@@ -7218,7 +7605,9 @@ Marketing and planning - 3
     // Esc while writing on a searched page ends the search and leaves the caret where it is.
     if (typing) { if (e.key === 'Escape' && !e.defaultPrevented) { if (find && t === homeEd.ta) { e.preventDefault(); closeFind(false); } else t.blur(); } return; }
     if (e.key === 'Escape' && find) { e.preventDefault(); closeFind(true); }
-    else if (e.key === 'Escape' && tagView) { e.preventDefault(); tagView = null; renderAll(); }
+    else if (e.key === 'Escape' && aheadOn) { e.preventDefault(); openAhead(false); }
+    else if (aheadOn && (e.key === 'Enter' || e.key === 'e')) return;
+    else if (e.key === 'Escape' && tagView) { e.preventDefault(); tagView = aheadOn = null; renderAll(); }
     else if (e.key === 'Escape' && tagFilter && tagFilter.docId === curDoc().id) { e.preventDefault(); filterPage(curDoc(), null); }
     else if (e.key === 'Escape' && focusOn(curDoc())) { e.preventDefault(); toggleFocusMode(false); }
     else if (e.key === 'Escape' && curDoc().zoom) { e.preventDefault(); zoomOutOf(curDoc()); }
@@ -7230,9 +7619,10 @@ Marketing and planning - 3
 
   // ───────────────────────── Render loop ─────────────────────────
   function renderAll() {
-    applyType();
+    daysOld = true; applyType();
     if (IS_POP) renderPop();
-    else { applySide(); renderSide(); renderHome(); renderMini(); renderTitle(); watchRun(); renderSettingsMode(); renderViewMenu(); renderShareBtn(); navNote(); }
+    else { applySide(); renderSide(); renderTry(); renderHome(); renderMini(); renderTitle(); watchRun(); renderSettingsMode(); renderViewMenu(); renderShareBtn(); navNote(); }
+    renderDates();
     markFocus();
     renderTick();
   }
@@ -7339,6 +7729,7 @@ Marketing and planning - 3
     untouched: (id) => { const d = docById(id); return !!d && !Object.keys(d.progress || {}).length && ((d.name === 'Today' && d.text === SAMPLE_PLAN) || (d.name === 'Launch' && d.text === SAMPLE_PROJECT)); },
     // Mid-composition or mid-drag, or with the pages folder unreadable, nothing is changed underneath you.
     busy: () => composing || pointerHeld || !!(isNative && DISK && !DISK.ok),
+    joined: () => tryNever(), // the account had pages already
     backup: () => { try { localStorage.setItem('dynadoro.backup-before-sync', JSON.stringify(S)); } catch (e) {} },
     changed: () => { renderSync(); syncNative(); },
     note: (t) => sayNote(t, null, null, 7000),
@@ -7490,7 +7881,7 @@ Marketing and planning - 3
       if (act === 'close') close();
       if (act !== 'keep' || !p) return;
       close(); const d = blankDoc(p.kind, p.name || 'Shared', p.text);
-      S.docs.push(d); S.current = d.id; settingsOn = false; tagView = null; find = null; commit(); scrollTo(0, 0);
+      S.docs.push(d); S.current = d.id; settingsOn = false; tagView = aheadOn = null; find = null; commit(); scrollTo(0, 0);
       sayNote('It’s in your pages now. It’s your own copy.');
     });
     addEventListener('keydown', keys, true); document.addEventListener('visibilitychange', look); addEventListener('online', look);
@@ -7526,7 +7917,7 @@ Marketing and planning - 3
   async function joinLive(code) {
     let id;
     try { id = await Sync.join(code); } catch (e) { return sayNote(e.status === 404 ? 'That live link has ended.' : 'That live link doesn’t open.', null, null, 7000); }
-    S.current = id; settingsOn = false; tagView = null; find = null; commit(); scrollTo(0, 0);
+    S.current = id; settingsOn = false; tagView = aheadOn = null; find = null; commit(); scrollTo(0, 0);
     const mac = !isNative && /Mac/.test(navigator.platform || '') && !navigator.maxTouchPoints;
     sayNote('This page is shared. Changes go both ways.', mac ? 'Open in the Mac app' : null, () => { location.href = `dynadoro://open?p=${code}`; }, 12000);
   }
@@ -7627,11 +8018,16 @@ Marketing and planning - 3
   }
 
   // ───────────────────────── Boot ─────────────────────────
+  if (!isNative && WAS_FRESH) tryStart();
   bootDisk(); // the Mac app: pages come from their Markdown files
+  dropTomorrow();
+  tryBoot();
   if (!IS_POP) bindDrop();
+  if (!IS_POP) $('#sideTry').addEventListener('mousedown', (e) => e.preventDefault()); // the caret stays where it was
   if (!IS_POP) $('#docSum').addEventListener('mousedown', (e) => { if (e.target.closest('button')) e.preventDefault(); });
   S.docs.forEach(tidyKeys);
   if (S.run && S.run.kind === 'plan') syncRunFromDoc();
+  comeRound();
   applyTagTints();
   renderAll();
   if (PRIMARY) { if (S.run && S.run.phase === 'running') advance(); syncNative(); }
@@ -7660,6 +8056,7 @@ Marketing and planning - 3
     const m = `${lastMinute()}|${!!(r && r.toast && r.toast.until > Date.now())}`;
     if (m !== moment) { const first = !moment; moment = m; if (!first) renderAll(); }
   }, 250);
+  setInterval(newDay, 20000); addEventListener('focus', newDay);
   // Keep "done by" times fresh while planning.
   setInterval(() => {
     if (document.querySelector('[data-armed]') || editors.some((e) => document.activeElement === e.ta)) return;

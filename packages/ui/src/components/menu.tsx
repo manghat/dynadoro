@@ -2,13 +2,13 @@ import { Menu as Base } from "@base-ui/react/menu";
 import { cn } from "@dynadoro/ui/lib/utils";
 import type { ReactElement, ReactNode } from "react";
 
-export function Menu({ trigger, children, label, open, onOpenChange }: { trigger: ReactElement; label: string; children: ReactNode; open?: boolean; onOpenChange?(open: boolean): void }) {
+export function Menu({ trigger, anchor, align = "end", focusAfter, children, label, open, onOpenChange }: { trigger?: ReactElement; /** where it hangs when nothing opens it by itself */ anchor?: DOMRect; align?: "start" | "end"; /** what has the keyboard once it's closed; by default, what had it */ focusAfter?(): HTMLElement | null; label: string; children: ReactNode; open?: boolean; onOpenChange?(open: boolean): void }) {
   return (
     <Base.Root open={open} onOpenChange={onOpenChange} modal={false}>
-      <Base.Trigger render={trigger} />
+      {trigger && <Base.Trigger render={trigger} />}
       <Base.Portal>
-        <Base.Positioner align="end" sideOffset={6} collisionPadding={10} className="z-60 outline-none">
-          <Base.Popup aria-label={label} className="w-75 max-w-[calc(100vw-20px)] origin-(--transform-origin) rounded-lg bg-surface p-1.5 shadow-pop ring-1 ring-line-hi outline-none transition-[transform,opacity] duration-150 data-ending-style:scale-97 data-ending-style:opacity-0 data-starting-style:scale-97 data-starting-style:opacity-0">{children}</Base.Popup>
+        <Base.Positioner align={align} anchor={anchor && { getBoundingClientRect: () => anchor }} sideOffset={6} collisionPadding={10} className="z-60 outline-none">
+          <Base.Popup aria-label={label} finalFocus={focusAfter} className="max-h-(--available-height) w-75 max-w-[calc(100vw-20px)] origin-(--transform-origin) overflow-y-auto overscroll-contain rounded-lg bg-surface p-1.5 shadow-pop ring-1 ring-line-hi outline-none transition-[transform,opacity] duration-150 data-ending-style:scale-97 data-ending-style:opacity-0 data-starting-style:scale-97 data-starting-style:opacity-0">{children}</Base.Popup>
         </Base.Positioner>
       </Base.Portal>
     </Base.Root>

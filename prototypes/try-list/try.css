@@ -1,0 +1,35 @@
+/* Throwaway. The list (.try), and the prototype's own bar (.tb). */
+/* The app has the first-day list itself since 1f86699: its own stays out, or there are two. */
+.trial, #sideTry { display: none !important; }
+/* Colour names from before "One look" (4e8289f), which this prototype and the dates copy still use. */
+:root { --focus-a: var(--accent); --focus-b: var(--accent); --focus-ink: var(--accent-ink); --break-a: var(--rest); --break-ink: var(--rest-ink);
+  --panel: var(--fill-1); --panel-hi: var(--fill-2); --line-hi: var(--line-2); --select: var(--accent-2);
+  --ink: 255 246 232; --rule: 255 240 220; --shade: 0 0 0; --shade-k: 1; --shadow: 0 0 0; --shadow-k: 1; }
+:root[data-theme="light"] { --ink: 92 64 34; --rule: 92 64 34; --shade: 120 86 46; --shade-k: .2; --shadow: 80 52 24; --shadow-k: .4; }
+.try { flex: none; padding: 12px 4px 10px 10px; border-top: 1px solid var(--line); }
+.try[hidden] { display: none; }
+.try-h { display: flex; align-items: center; justify-content: space-between; min-height: 22px; margin-bottom: 4px; font-size: 12px; font-weight: 600; color: var(--muted); }
+.try-x { flex: none; align-self: flex-start; width: 22px; height: 22px; border-radius: 6px; color: var(--faint); opacity: 0; }
+.try:hover .try-x, .try-x:focus-visible { opacity: 1; } .try-x:hover { color: var(--text); background: var(--panel-hi); }
+.try-i { display: grid; grid-template-columns: 14px 1fr; gap: 9px; width: 100%; padding: 5px 4px 5px 0; text-align: left; font-size: 12.5px; line-height: 1.4; color: var(--text-2); border-radius: 7px; }
+.try-i:hover { color: var(--text); }
+.try-i i { width: 12px; height: 12px; margin-top: 3px; border-radius: 50%; border: 1.4px solid var(--faint); box-sizing: border-box; }
+.try code { font: 500 11.5px/1 'JetBrains Mono', ui-monospace, monospace; color: var(--focus-ink); white-space: nowrap; }
+.try kbd { all: unset; font: 600 12.5px/1 var(--sans); color: var(--focus-ink); white-space: nowrap; }
+.try-i.did { color: var(--faint); } .try-i.did code, .try-i.did kbd { color: inherit; }
+.try-i.did i { background: var(--break-a); border-color: var(--break-a); animation: try-pop .3s ease-out; }
+.try-say { font-weight: 400; font-size: 12.5px; line-height: 1.45; color: var(--muted); } .try-say button { color: var(--focus-ink); font-weight: 600; }
+.try.offer .try-x { opacity: .8; }
+body.side-hidden .try, body:has(#ledger.focusing) .try { display: none; }
+.try-back { margin-left: auto; margin-right: 8px; font: 600 12.5px var(--sans); color: var(--focus-ink); }
+.try-glow { animation: try-glow 1.4s ease-out; border-radius: 7px; }
+@keyframes try-glow { 0%, 45% { box-shadow: 0 0 0 4px color-mix(in srgb, var(--focus-b) 30%, transparent); background-color: color-mix(in srgb, var(--focus-b) 16%, transparent); } }
+@keyframes try-pop { from { scale: .4; } }
+@media (prefers-reduced-motion: reduce) { .try-i.did i { animation: none; } }
+.tb { position: fixed; z-index: 90; right: 14px; bottom: 14px; max-width: calc(100vw - 28px); padding: 5px; border-radius: 13px; background: #f4eee6; color: #2a241e; box-shadow: 0 10px 30px -10px #000a; font: 12.5px/1.45 -apple-system, sans-serif; }
+.tb p { max-width: 620px; margin: 0; padding: 6px 10px 8px; } .tb.small p { display: none; }
+.tb nav { display: flex; flex-wrap: wrap; gap: 2px; } .tb a, .tb button { padding: 6px 10px; border-radius: 8px; color: inherit; font: 550 12px/1.2 -apple-system, sans-serif; text-decoration: none; background: none; border: 0; cursor: pointer; }
+.tb a:hover, .tb button:hover, .tb [aria-current] { background: #2a241e1c; }
+
+/* On a real phone the bar folds to one button at the top, clear of the page. */
+@media (max-width: 499px) { .tb { inset: 10px 10px auto auto; } .tb.small a, .tb.small [data-again] { display: none; } .tb [data-hint] { min-width: 36px; min-height: 32px; font-size: 16px; } }

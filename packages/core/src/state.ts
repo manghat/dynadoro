@@ -1,5 +1,5 @@
 // The saved state: a first visit's, and older shapes brought up to today's, exactly as the shipped app does it.
-import type { AppState, Doc, Kind, PlanItem, Run, Settings } from "./types";
+import type { AppState, Doc, Kind, PlanItem, PlanList, Run, Settings } from "./types";
 import { tidyFolders } from "./folders";
 import { KEY_SEP } from "./text";
 
@@ -12,7 +12,7 @@ export const DEFAULT_SETTINGS: Settings = {
   theme: "dark", edSpacing: "regular", edTrack: 0,
   popStyle: "glass", pal: true,
   sideHidden: false, focusMode: false, hideDone: false, focusStart: "last", startNext: "ask",
-  planFor: [{ name: "Today" }, { name: "Tomorrow" }, { name: "Someday" }],
+  planFor: [{ name: "Today" }, { name: "Someday" }], dayRoom: 5, daysOff: [0, 6], roomOn: {}, aheadView: "runway",
   tags: [
     { name: "essential", hint: "Must happen, even if the day goes sideways", color: "rose" },
     { name: "quick", hint: "Under a pomodoro. Good for low-energy moments", color: "lime" },
@@ -52,7 +52,7 @@ export const blankDoc = (src: Source, kind: Kind, name = "", text = ""): Doc =>
 
 function fresh(src: Source): AppState {
   const a = blankDoc(src, "plan", "Today", SAMPLE_PLAN), b = blankDoc(src, "project", "Launch", SAMPLE_PROJECT);
-  return { v: 4, current: a.id, docs: [a, b], settings: defaults(), pomoStreak: 0, run: null, onDisk: false, folder: null, folders: null, unmade: [], unsynced: [], wins: { day: "", n: 0 } };
+  return { v: 4, current: a.id, docs: [a, b], settings: { ...defaults(), planForDates: true }, pomoStreak: 0, run: null, onDisk: false, folder: null, folders: null, unmade: [], unsynced: [], wins: { day: "", n: 0 } };
 }
 
 const isObj = (x: unknown): x is Record<string, any> => !!x && typeof x === "object";
@@ -68,6 +68,12 @@ export function migrateFrom(saved: unknown, src: Source): AppState {
   s.settings = { ...defaults(), ...s.settings };
   // A confirmed start is the default (owner, Dec 2026). Builds before 2.x defaulted to 'away'; move those over once.
   if (!s.settings.startNextSet) { if (s.settings.startNext === "away") s.settings.startNext = "ask"; s.settings.startNextSet = true; }
+  // Dates took the Tomorrow list's place (owner, Jan 2027). One with something written on it stays until you take it off.
+  if (!s.settings.planForDates) {
+    const page = (x: PlanList) => s.docs.find((d) => d && d.kind === "plan" && (x.id ? d.id === x.id : String(d.name || "").trim().toLowerCase() === "tomorrow"));
+    if (Array.isArray(s.settings.planFor)) s.settings.planFor = s.settings.planFor.filter((x) => !(x && x.name === "Tomorrow") || !!String(page(x)?.text || "").trim());
+    s.settings.planForDates = true;
+  }
   s.onDisk = !!s.onDisk; if (typeof s.folder !== "string" || !s.folder) s.folder = null;
   s.unsynced = Array.isArray(s.unsynced) ? s.unsynced.filter((x) => typeof x === "string") : [];
   s.docs = s.docs.filter(isObj) as Doc[];
@@ -100,7 +106,7 @@ function fromV1(s: Record<string, any>, src: Source): AppState {
   const plan = blankDoc(src, "plan", "Today", t.plan != null ? t.plan : SAMPLE_PLAN);
   const proj = blankDoc(src, "project", "My project", t.project != null ? t.project : SAMPLE_PROJECT);
   proj.progress = { ...s.progress };
-  const settings = defaults();
+  const settings: Settings = { ...defaults(), planForDates: true };
   for (const k of ["pomo", "short", "long", "longEvery", "autoBreak"]) if (old[k] != null) (settings as Record<string, unknown>)[k] = old[k];
   settings.sound = old.sound === false ? "off" : "bowl";
   const out: AppState = { v: 4, current: s.mode === "project" ? proj.id : plan.id, docs: [plan, proj], settings, pomoStreak: s.pomoStreak || 0, run: null, onDisk: false, folder: null, folders: null, unmade: [], unsynced: [], wins: { day: "", n: 0 } };
