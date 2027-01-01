@@ -61,7 +61,7 @@
 
 /* ─── Today: what came due ─── */
 .dd-arr { margin-top: 26px; padding-top: 16px; border-top: 1px dashed var(--d-line2); } .dd-arr header { display: flex; align-items: center; gap: 10px; margin: 0 0 8px; color: var(--muted); } .dd-arr header b { color: var(--text); font-weight: 600; } .dd-arr header > span { flex: 1; }
-.dd-g { display: grid; grid-template-columns: 20px minmax(0, 1fr) auto auto auto; align-items: center; column-gap: 9px; min-height: 37px; margin-left: -6px; padding: 0 8px 0 6px; border-radius: 8px; cursor: pointer; color: var(--muted); } .dd-g > i { width: 7px; height: 7px; border-radius: 50%; border: 1px dashed var(--muted); justify-self: center; }
+.dd-g { display: grid; grid-template-columns: 20px minmax(0, 1fr) auto auto auto; align-items: center; column-gap: 9px; min-height: 37px; margin-left: -6px; padding: 0 8px 0 6px; border-radius: 8px; cursor: pointer; color: var(--muted); } .dd-g > i { width: 7px; height: 7px; border-radius: 50%; border: 1px solid var(--muted); justify-self: center; }
 .dd-g .nm { font: 400 14px/1.4 var(--ed-font); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .dd-g small { font: 400 12px var(--sans); margin-left: 9px; } .dd-g .why { font-size: 12px; } .dd-g .sz { min-width: 30px; text-align: right; font-weight: 500; color: var(--text-2); font-variant-numeric: tabular-nums; }
 .dd-g:hover, .dd-g:focus, .dd-g:focus-within { background: var(--d1); color: var(--text); } .dd-g .acts { display: none; gap: 5px; } .dd-g:hover .acts, .dd-g:focus .acts, .dd-g:focus-within .acts { display: flex; } .dd-g:hover .why, .dd-g:focus .why, .dd-g:focus-within .why { display: none; }
 
