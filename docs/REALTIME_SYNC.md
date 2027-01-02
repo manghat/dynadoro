@@ -100,8 +100,7 @@ Update `packages/sync` and `apps/web/src/platform/sync.ts` (keeping `web/sync/me
 1. **Test Worker & local checks:** Deployed `dynadoro-edge-test` (`--env test` in `apps/edge/wrangler.jsonc`); `apps/edge/test/edge.test.ts` passes against local Wrangler (`miniflare`). The full `tests/sync.test.mjs` and `tests/billing.test.mjs` suites pass against local Wrangler too (`STORE=edge`).
 2. **Data migration (done 2 Jan 2027, `a7bccb5`):** Ran `scripts/migrate-upstash-to-cf.ts` (via `scripts/copy-live.sh` and `scripts/practice-copy.sh`) to copy `accounts`, `identities`, `sessions`, `plans`, `trials`, `vaults`, `rooms`, and `views` from Upstash Redis into D1 and DOs, verifying every record's version and content hash via `/api/internal/migrate/verify`.
 3. **Live routing cutover (done 2 Jan 2027, `a7bccb5`, `3bfcb7f`):** `www.dynadoro.app` serves the site, `/app/`, `/api/*`, and `/ws` directly from the Cloudflare Worker (`dynadoro-edge`), with `dynadoro.app` redirected to `www` in Cloudflare. `vercel.json` forwards `/api/*` on the old Vercel address to Cloudflare so any client still hitting Vercel cannot split data.
-4. **Still pending:**
-   - Keep Upstash read-only and Vercel intact until around **16 Jan 2027** (14-day rollback window), then decommission Upstash and Vercel Queues and remove the temporary Upstash/Vercel note in `site/privacy.html`.
+4. **Old hosting (3 Jan 2027):** the owner ended the 14-day wait early. Upstash is deleted, the Vercel project is disconnected from GitHub, and the note about them is gone from `site/privacy.html`.
 
 ### 1.7 Phase 1 Cost Guardrail
 | Scale | Normal Usage (~400 WS notify msgs/user/day, 0 WS SQLite writes) |
