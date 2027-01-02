@@ -117,11 +117,15 @@ Use this branch for that. The app you have now, and `main`, don't have the sync 
 - Sync runs on the new server. The app also keeps its sign-in in a file of its own.
 - The failed renewal fix, and the sync fix for going between editors.
 
-**Draft notes**
+**Notes for 2.17**
 
-> Pages now live in a Dynadoro folder in your home folder. If yours were in iCloud Drive or Documents without you choosing it, they're copied over and the old folder is left as it was. To keep another folder, choose it in Settings, Pages.
+> Dynadoro has a new editor, the same one as on the web. It uses the whole window. The map, every project at once, now opens from View, Map or ⇧⌘\, not by dragging the sidebar's edge.
+>
+> Pages now live in a Dynadoro folder in your home folder. If yours were in iCloud Drive or Documents without you choosing it, they're copied over and the old folder is left as it was. Edits made in the old folder after that aren't picked up. To keep another folder, choose it in Settings, Pages.
 >
 > If a sync payment fails, Dynadoro notices as soon as your card is fixed.
+
+Not tested: real iCloud Drive, a real Intel Mac (the Intel half ran under Rosetta), and two Macs on one account with one still on 2.16.
 
 **Check before releasing**
 - [ ] Update a real 2.16 install with no chosen folder, once with pages in iCloud Drive and once in Documents. I tested Documents with made-up pages.

@@ -36,7 +36,6 @@ struct Segment {
     var holdAway = false   // its end starts a focus block, which waits if you're away (Intentional starts)
 }
 
-// Serves the bundled Vite app (Resources/app/) over dynadoro-app://local/ so ES modules load offline without file:// CORS blocks.
 // The old editor (the whole app until 2.16) kept sync in its web storage, under file://, where the new one can't look:
 // the sign-in, edits not sent yet, and which live links are ours. Read once, in the first launch of the new editor.
 final class OldSync: NSObject, WKNavigationDelegate {
@@ -65,6 +64,7 @@ final class OldSync: NSObject, WKNavigationDelegate {
     func webViewWebContentProcessDidTerminate(_ w: WKWebView) { finish(false, nil) }
 }
 
+// Serves the bundled Vite app (Resources/app/) over dynadoro-app://local/ so ES modules load offline without file:// CORS blocks.
 final class AppSchemeHandler: NSObject, WKURLSchemeHandler {
     static let scheme = "dynadoro-app"
     static let mimeTypes: [String: String] = [
