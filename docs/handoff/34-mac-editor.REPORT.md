@@ -119,7 +119,7 @@ Use this branch for that. The app you have now, and `main`, don't have the sync 
 
 **Notes for 2.17**
 
-> Dynadoro has a new editor, the same one as on the web. It uses the whole window. The map, every project at once, now opens from View, Map or ⇧⌘\, not by dragging the sidebar's edge.
+> Dynadoro has a new editor, the same one as on the web. It uses the whole window. The sidebar's width is fixed now, so the map, every project at once, opens from View, Map or ⇧⌘\ and not by dragging the sidebar's edge.
 >
 > Pages now live in a Dynadoro folder in your home folder. If yours were in iCloud Drive or Documents without you choosing it, they're copied over and the old folder is left as it was. Edits made in the old folder after that aren't picked up. To keep another folder, choose it in Settings, Pages.
 >

@@ -277,9 +277,44 @@ The 45s rule lets a pause made on another device arrive before this one rings. W
 - Site copy that says "No account, no network" changes to say both are optional.
 
 ## State of the build (Dec 2026)
-Built: merge (`web/sync/merge.js`), client and encryption (`web/sync/client.js`), server (`server/`), offline web app (`web/sw.js`), live links, view-only links, Google sign-in, sync of pages, settings, timer and wins, quiet on devices you aren't using, a privacy page. Tests: `node --test tests/sync.test.mjs` (files), and with `STORE=redis` in front (the Vercel function on Redis).
+Built: merge (`web/sync/merge.js`), client and encryption (`web/sync/client.js`), server (`server/`), offline web app (`web/sw.js`), live links, view-only links, Google sign-in, sync of pages, settings, timer and wins, quiet on devices you aren't using, a privacy page. Tests: `node --test tests/sync.test.mjs` (files), with `STORE=redis` in front (the Vercel function on Redis), and with `STORE=edge` (the Cloudflare Worker; about five minutes).
 
-Hosting is on Cloudflare since 2 Jan 2027 (owner): `apps/edge`, a Worker with D1 and Durable Objects, at `https://www.dynadoro.app`, with the site and web app. To publish: `apps/edge/build-site.sh`, then `bunx wrangler deploy --env=""` in `apps/edge`. Pushing to `main` doesn't publish there. `dynadoro.app` is sent to `www` by a redirect rule in Cloudflare's dashboard. The accounts were copied with `scripts/copy-live.sh`. Vercel (`api/index.mjs`) and Upstash (`server/redis.mjs`) are kept until about 16 Jan 2027 as a way back. Meanwhile Vercel passes `/api/*` on to the Worker (`vercel.json`), since some networks still hold the old address: going back means undoing that rule first (`"/api?route=:path*"`). A change to the server's rules goes in both `server/` (self-hosting) and `apps/edge`.
+Hosting is on Cloudflare since 2 Jan 2027 (owner): `apps/edge`, a Worker with D1 and Durable Objects, at `https://www.dynadoro.app`, with the site and web app. To publish: `apps/edge/build-site.sh`, then `bunx wrangler deploy --env=""` in `apps/edge`. Pushing to `main` doesn't publish there. `dynadoro.app` is sent to `www` by a redirect rule in Cloudflare's dashboard. The accounts were copied with `scripts/copy-live.sh`. Vercel (`api/index.mjs`) and Upstash (`server/redis.mjs`) are kept until about 16 Jan 2027 as a way back. Meanwhile Vercel passes `/api/*` on to the Worker (`vercel.json`), since some networks still hold the old address: going back means undoing that rule first (`"/api?route=:path*"`). A change to the server's rules goes in both `server/` (self-hosting) and `apps/edge`. Errors show in Cloudflare under Issues and Logs (`observability` in `wrangler.jsonc`). Request logs stay off: they'd keep the sync socket's session token.
+
+### Turning PushDO on and off (Cloudflare)
+Ringing a closed web app uses `PushDO` Alarms (`apps/edge/src/do/push.ts`) and stays off while `PUSH_KEY` is unset.
+
+**To turn it on:**
+1. Put the privacy section in `docs/handoff/34-mac-editor.REPORT.md` (section 6) into `site/privacy.html`, after “Signing in and sync”: it isn't on the site while ringing is off. Then build the site and web app from the repo root:
+   ```sh
+   apps/edge/build-site.sh
+   ```
+2. Deploy the live Worker (in `apps/edge`) so the privacy page is live before push can send anything:
+   ```sh
+   bunx wrangler deploy --env=""
+   ```
+3. Check `https://www.dynadoro.app/privacy` in a browser and confirm the **Ringing when the app is closed** section is live.
+4. Generate a VAPID private key once from the repo root (**run this and the next command in your own terminal, never in a chat**):
+   ```sh
+   node server/push.mjs
+   ```
+   Copy only the base64url value after `PUSH_KEY=` and keep a backup — replacing the key later stops ringing phones until each phone opens the app again.
+5. Set the secret on the live Worker (in `apps/edge`, in your own terminal — this takes effect immediately):
+   ```sh
+   bunx wrangler secret put PUSH_KEY --env=""
+   ```
+   Paste the key value. (`PUSH_CONTACT` is optional; if unset, `PushDO` defaults to `PUBLIC_URL`, `https://www.dynadoro.app`.)
+6. Verify on a real phone with the app closed:
+   - Confirm `GET https://www.dynadoro.app/api/push` returns `{"key":"..."}` (non-null).
+   - Open `https://www.dynadoro.app/app/` on a real phone (installed on the Home Screen on iPhone), allow notifications under `Settings → This device`, confirm **Ring when it’s closed** is on, start a short block, close the app completely, and confirm the phone rings when the block ends.
+
+**To turn it off again:**
+1. Delete the secret on the live Worker (in `apps/edge`, in your own terminal):
+   ```sh
+   bunx wrangler secret delete PUSH_KEY --env=""
+   ```
+   `GET /api/push` immediately returns `{"key": null}` and `POST /api/push` returns `501`, so apps stop scheduling new rings. Any `PushDO` alarm already waiting gets `"refused"` without sending and drops its stored plan once the last scheduled block end passes (within 20 hours).
+2. If turning it off permanently, remove the "Ringing when the app is closed" section from `site/privacy.html`, rebuild with `apps/edge/build-site.sh`, and redeploy with `bunx wrangler deploy --env=""`.
 
 Tried by the owner: live links on a preview deployment (real Upstash); real Google sign-in and sync against a local server, between two browser windows and the Mac app, including the return through `dynadoro://`.
 

@@ -8,7 +8,6 @@ import { execFileSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createRequire } from 'node:module';
-import { createApp } from '../server/server.mjs';
 import { redisStore } from '../server/redis.mjs';
 
 const require = createRequire(import.meta.url);
@@ -135,7 +134,9 @@ test('recovery key round trips, forgiving the usual slips', () => {
 
 // ─── Against a real server ───
 let base, dir, http, google, redis, sub = 'person-1';
-const onRedis = process.env.STORE === 'redis';
+const onRedis = process.env.STORE === 'redis', onEdge = process.env.STORE === 'edge';
+let createApp, app;
+test.before(async () => { ({ createApp } = await import(onEdge ? './edge-server.mjs' : '../server/server.mjs')); });
 
 // Just enough of Upstash's REST API, in memory.
 function fakeRedis() {
@@ -190,7 +191,7 @@ test.before(async () => {
   await new Promise((ok) => http.listen(0, ok));
   base = `http://localhost:${http.address().port}`;
   const env = { DATA_DIR: dir, PUBLIC_URL: base, TRUST_PROXY: '1', GOOGLE_CLIENT_ID: 'client', GOOGLE_CLIENT_SECRET: 'secret', GOOGLE_TOKEN_URL: `http://localhost:${google.address().port}/token` };
-  if (!onRedis) return http.on('request', (await createApp(env)).handler);
+  if (!onRedis) { app = await createApp(env); return http.on('request', app.handler); }
   // As deployed: the Vercel function, reached the way vercel.json's rewrite reaches it.
   redis = fakeRedis();
   await new Promise((ok) => redis.server.listen(0, ok));
@@ -205,7 +206,7 @@ test.before(async () => {
     return fn(req, res);
   });
 });
-test.after(async () => { http.close(); google.close(); redis?.server.close(); await rm(dir, { recursive: true, force: true }); });
+test.after(async () => { http.close(); google.close(); redis?.server.close(); await app?.close?.(); await rm(dir, { recursive: true, force: true }); });
 
 // What the apps' branchPage does (tested against each other in packages/core), enough for these pages.
 function cutOut(p, line) {
@@ -302,6 +303,7 @@ test('account: a second device needs the recovery key, then everything follows, 
 
   const stored = [];
   if (onRedis) stored.push(...[...redis.data.values()].map((x) => x.v));
+  else if (onEdge) stored.push(...(await app.stored()).filter(([k]) => /^:(vaults|rooms):/.test(k)).map(([, x]) => x));
   else for (const kind of ['vaults', 'rooms']) for (const f of await readdir(join(dir, kind))) stored.push(await readFile(join(dir, kind, f), 'utf8'));
   assert.ok(stored.length);
   for (const s of stored) assert.doesNotMatch(s, /secret plan/);
@@ -842,6 +844,7 @@ const send = (method, path, body, token) => fetch(base + path, { method, headers
 /** Everything the server has stored, as text. */
 async function stored() {
   if (onRedis) return [...redis.data].map(([k, x]) => [k, x.v]);
+  if (onEdge) return app.stored();
   const out = []; for (const kind of await readdir(dir)) for (const f of (await readdir(join(dir, kind))).filter((n) => n.endsWith('.json'))) out.push([`:${kind}:${f.replace(/\.json$/, '')}`, await readFile(join(dir, kind, f), 'utf8')]);
   return out;
 }
@@ -1025,7 +1028,7 @@ test('the line you have open stays on your device', async () => {
 
 // ─── Editing one line together (docs/SYNC.md) ───
 /** The client as Macs on that version have it, or null where the tag isn't (a shallow clone). */
-const oldOnes = new Map(), OLD = process.env.OLD?.split(',') ?? ['v2.9.4', 'v2.10', 'v2.12'], AT = { 'v2.12': '07a4f2a' };
+const oldOnes = new Map(), OLD = process.env.OLD?.split(',') ?? ['v2.9.4', 'v2.10', 'v2.12', 'v2.16'], AT = { 'v2.12': '07a4f2a' };
 test.after(async () => { for (const x of oldOnes.values()) if (x) await rm(x.at, { recursive: true, force: true }); });
 async function oldClient(tag) {
   if (!oldOnes.has(tag)) {
@@ -1081,7 +1084,7 @@ async function randomEdits(seed, { old = [], account = true, whole = false, read
     docOf(d).text = [...all, l[at], ...own, ...back, ...below].join('\n'); d.sync.follow();
     const now = docOf(d).text.split('\n').findIndex((x) => x.includes(root)), r = d.sync.lineOf('p', now); trace('looked'); if (!r) return false; try { await d.sync.resumeLine(r); resumed++; } catch {} trace('resumed'); return true;
   };
-  const room = C.readLink(code), spied = async () => { const x = onRedis ? redis.data.get([...redis.data.keys()].find((k) => k.endsWith(`:rooms:${room.r}`))).v : await readFile(join(dir, 'rooms', `${room.r}.json`), 'utf8'); const t = JSON.stringify(await C.open(room.k, JSON.parse(x).data)); for (const w of [...outside, 'private']) assert.ok(!t.includes(w), `${say}: “${w}” is in the room: ${t}`); };
+  const room = C.readLink(code), spied = async () => { const x = onRedis ? redis.data.get([...redis.data.keys()].find((k) => k.endsWith(`:rooms:${room.r}`))).v : onEdge ? (await app.stored()).find(([k]) => k === `:rooms:${room.r}`)[1] : await readFile(join(dir, 'rooms', `${room.r}.json`), 'utf8'); const t = JSON.stringify(await C.open(room.k, JSON.parse(x).data)); for (const w of [...outside, 'private']) assert.ok(!t.includes(w), `${say}: “${w}” is in the room: ${t}`); };
   // Whose the dates on a line are: someone who sees it, often not whoever wrote it.
   const dated = new Map(), dater = (w) => { const who = outside.has(w) ? pagers : all; return who[[...w].reduce((n, c) => n + c.charCodeAt(0), 0) % who.length]; };
   let wild = true; for (const d of all) d.flaky = () => wild && !rnd(9);
@@ -1275,7 +1278,7 @@ test('closed just as the account’s words reach the page: they aren’t taken f
 // ─── An app that doesn't know where the line ends ───
 const inRoom = async (url) => { const l = C.readLink(codeOf(url)); return JSON.stringify(await C.open(l.k, (await (await send('GET', `/api/rooms/${l.r}?v=0`)).json()).data)); };
 const resume = (d, n) => d.sync.resumeLine(d.sync.lineOf('p', n));
-for (const v of OLD) test(`an older app (${v}) on the account writes in the page: paused both ways until the owner has looked`, async (t) => {
+for (const v of OLD.filter((x) => x !== 'v2.16')) test(`an older app (${v}) on the account writes in the page: paused both ways until the owner has looked`, async (t) => {
   if (!(await oldClient(v))) return t.skip('no such tag here');
   const { a, b, g, id, url } = await together(`pause-${v}`), o = device({}, await oldClient(v)); await signIn(o); await o.sync.enterKey(a.sync.recoveryKey()); await settle(a, b, o, g);
   // Its timer, its settings and its other pages are no reason to.

@@ -9,14 +9,14 @@ apps/web        React 19 + Tailwind 4 + CodeMirror 6, a PWA, served at /app/
 packages/core   the parser, roll-up, answers and timer. TypeScript, no DOM, no clock of its own
 packages/sync   a typed door to web/sync/*.js (the shipped merge and client, loaded as they are)
 packages/ui     tokens and a few primitives (Base UI underneath)
-web/, mac/      the Mac app. Unchanged, still dependency-free
+web/, mac/      the Mac shell (mac/, Swift, bundling apps/web since 2.17) and the old dependency-free editor (web/, --classic)
 server/, api/   the sync server. Same protocol; additions only
 ```
 
 Bun workspaces and Turborepo. `bun install`, `bun run dev`, `bun run test`, `bun run check-types`, `bun run build`.
 
 ## Decisions
-1. **The Mac app doesn't change.** `web/` stays vanilla. "No frameworks, no bundler" in CLAUDE.md is about `web/` and `mac/`; `apps/` and `packages/` are the exception the owner asked for.
+1. **`web/` stays vanilla** (kept behind `./build.sh --classic`; since 2.17 the Mac app bundles `apps/web` — see "In the Mac app" below). "No frameworks, no bundler" in CLAUDE.md is about `web/` and `mac/`; `apps/` and `packages/` are the exception the owner asked for.
 2. **No backend from the scaffold.** `server/server.mjs` is live, tested, self-hostable, end-to-end encrypted, and shipped Macs talk to it. better-auth, an ORM or tRPC would mean a second account system that can read what people write. So the scaffold is front end only.
 3. **The state shape is the contract.** A page, the settings and a running timer sync between this and the Mac app. Never rename, retype or drop a field.
 4. **The old app is the oracle.** `packages/core/test/oracle.ts` runs the shipped `web/app.js` headless. The port is right when it gives the same answers, on fixed cases and thousands of random pages and runs. Where they differ, the old app is right unless PRODUCT.md says otherwise.
@@ -79,4 +79,4 @@ Someone new gets a short list: above Settings at a desk, a card under the page o
 As on the Mac (docs/PRODUCT.md "Dates"), from the same files (`web/dates/`). `shell/dates.ts` is the small part that's always here; the picker, Lay it out and Ahead come after the page. `editor/dates.ts` has the chips, the caret's rules and `!`. Another tab's or device's change redraws them through the core's `subscribe`. On a phone the key row has a `!`. Tests: `e2e/dates.spec.ts` (`SHOTS=dir` also takes pictures).
 
 ## Not in this version
-Payments (hosting is what's sold, docs/SYNC.md; pricing is the owner's), Sign in with Apple, faces, menu bar styles, the pages folder.
+Sign in with Apple; on-screen faces (removed). Menu bar styles and the pages folder are Mac-only (`platform/ui/mac-settings.tsx`), and billing UI is in Settings → Sync (`platform/ui/sync-settings.tsx`).

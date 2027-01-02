@@ -7,7 +7,8 @@ import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createRequire } from 'node:module';
-import { createApp } from '../server/server.mjs';
+const onEdge = process.env.STORE === 'edge'; let createApp;
+test.before(async () => { ({ createApp } = await import(onEdge ? './edge-server.mjs' : '../server/server.mjs')); });
 const C = createRequire(import.meta.url)('../web/sync/client.js');
 const DAY = 864e5, listen = (s) => new Promise((ok) => s.listen(0, () => ok(`http://localhost:${s.address().port}`)));
 
@@ -30,12 +31,12 @@ async function world(t, extra = {}) {
   const dir = await mkdtemp(join(tmpdir(), 'dyna-pay-')), http = createServer();
   const token = await listen(google), pay = await listen(polar); w.base = await listen(http);
   const env = { DATA_DIR: dir, PUBLIC_URL: w.base, GOOGLE_CLIENT_ID: 'client', GOOGLE_CLIENT_SECRET: 's', GOOGLE_TOKEN_URL: token, POLAR_TOKEN: 'tok', POLAR_YEAR: 'py', POLAR_MONTH: 'pm', POLAR_URL: pay, ...extra };
-  let handler; w.restart = async () => { handler = (await createApp(env)).handler; }; await w.restart();
+  let handler, app; w.restart = async () => { app = await createApp(env); handler = app.handler; }; await w.restart();
   http.on('request', (q, r) => handler(q, r));
-  t.after(async () => { for (const s of [google, polar, http]) { s.closeAllConnections(); s.close(); } await rm(dir, { recursive: true, force: true }); });
+  t.after(async () => { for (const s of [google, polar, http]) { s.closeAllConnections(); s.close(); } await app.close?.(); await rm(dir, { recursive: true, force: true }); });
   // Changes what's on the server's disk, and starts it again so nothing is remembered.
-  w.edit = async (kind, fn) => { for (const n of await readdir(join(dir, kind))) { const f = join(dir, kind, n); await writeFile(f, JSON.stringify(fn(JSON.parse(await readFile(f, 'utf8'))))); } await w.restart(); };
-  w.list = (kind) => readdir(join(dir, kind)).catch(() => []);
+  w.edit = async (kind, fn) => { if (onEdge) await app.edit(kind, fn); else for (const n of await readdir(join(dir, kind))) { const f = join(dir, kind, n); await writeFile(f, JSON.stringify(fn(JSON.parse(await readFile(f, 'utf8'))))); } await w.restart(); };
+  w.list = (kind) => onEdge ? app.list(kind) : readdir(join(dir, kind)).catch(() => []);
   w.sub = (d, more = {}) => { w.subs[d.sync.account().id] = [{ product_id: 'py', status: 'active', current_period_end: new Date(Date.now() + 365 * DAY).toISOString(), cancel_at_period_end: false, ...more }]; };
   w.hook = (id) => fetch(`${w.base}/api/billing/hook`, { method: 'POST', body: JSON.stringify({ type: 'customer.state_changed', data: { external_id: id, active_subscriptions: [{ product_id: 'py' }] } }) });
   w.device = (text) => {
@@ -61,7 +62,8 @@ test('a server without the keys never charges', async (t) => {
   assert.equal((await (await fetch(`${w.base}/api/config`)).json()).billing, undefined);
   assert.deepEqual(await w.list('plans'), []); assert.equal(w.asked.length, 0);
 });
-test('half the keys is a mistake, said at the start', async () => {
+// (The Worker has no start: it refuses every request instead.)
+test('half the keys is a mistake, said at the start', { skip: onEdge }, async () => {
   await assert.rejects(createApp({ DATA_DIR: join(tmpdir(), 'dyna-none'), POLAR_TOKEN: 'x', POLAR_YEAR: '', POLAR_MONTH: '' }), /billing needs/);
 });
 test('the trial: 14 days, syncing, and Polar hears nothing of it', async (t) => {

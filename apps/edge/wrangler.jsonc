@@ -8,6 +8,10 @@
   "routes": [{ "pattern": "www.dynadoro.app", "custom_domain": true }],
   "triggers": { "crons": ["17 21 * * *"] }, // clears out what has expired, daily
   "vars": { "PUBLIC_URL": "https://www.dynadoro.app" },
+  // Errors, our own log lines and Cloudflare's Issues. A publish replaces what the dashboard has, so change it here.
+  // Not invocation_logs: they keep request headers, and the sync socket's (Sec-WebSocket-Protocol) has the session token in it.
+  "observability": { "enabled": true, "redact_query_string": true, "issues": { "enabled": true }, "logs": { "enabled": true, "invocation_logs": false } },
+  "upload_source_maps": true, // errors point at our own lines
   // The site, with the web app at /app/: ./build-site.sh
   "assets": { "directory": ".assets-live" },
   "d1_databases": [
