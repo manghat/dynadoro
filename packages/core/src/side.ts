@@ -26,7 +26,8 @@ type After = string | null | undefined; // the row it lands under; null: first; 
 
 export function makeSide(c: Base & Parse & Rollup & Plan & Pages & Clock & { docById(id: string): Doc | undefined }) {
   const { docById } = c;
-  const undos: { before: Snap; after: Snap; moved: [string, string][] }[] = [];
+  /** `back` is for what has its own way back (planning from the map): null when it went, or why it didn't. */
+  const undos: ({ before: Snap; after: Snap; moved: [string, string][] } | { back(): string | null })[] = [];
   const folders = () => c.S.folders ?? [];
   const folderAt = (path: string) => folders().find((x) => x.toLowerCase() === path.toLowerCase());
   const foldersIn = (dir: string) => folders().filter((p) => dirOf(p) === dir);
@@ -109,15 +110,17 @@ export function makeSide(c: Base & Parse & Rollup & Plan & Pages & Clock & { doc
     tidyPlaces();
   }
   const snap = (): Snap => ({ ids: c.S.docs.map((d) => d.id), docs: c.S.docs.slice(), dirs: new Map(c.S.docs.map((d) => [d.id, d.dir || ""])), folders: folders().slice(), current: c.S.current, run: c.S.run, lists: c.planLists() });
+  const keepUndo = (u: (typeof undos)[number]) => { undos.push(u); if (undos.length > 40) undos.shift(); };
+  const undoable = (back: () => string | null) => keepUndo({ back });
   /** `fn` returns the folder moves it made, or false when nothing happened. */
   function op(fn: () => [string, string][] | false | void): boolean {
     const before = snap(), moved = fn(); if (moved === false) return false;
-    undos.push({ before, after: snap(), moved: moved || [] }); if (undos.length > 40) undos.shift();
+    keepUndo({ before, after: snap(), moved: moved || [] });
     return true;
   }
-  /** Puts back only what that step changed: what came since, here or from another device, stays. */
-  function undo(): boolean {
-    const u = undos.pop(); if (!u) return false; const { before: b, after: a } = u;
+  /** Puts back only what that step changed: what came since, here or from another device, stays. A string says why it couldn't. */
+  function undo(): boolean | string {
+    const u = undos.pop(); if (!u) return false; if ("back" in u) return u.back() ?? true; const { before: b, after: a } = u;
     u.moved.slice().reverse().forEach(([from, to]) => { if (folderAt(to)) moveFolder(to, from); });
     const kept = new Set(a.ids), back = b.docs.filter((d) => !kept.has(d.id) && !docById(d.id));
     back.forEach((d) => { d.file = null; c.S.docs.push(d); });
@@ -198,6 +201,6 @@ export function makeSide(c: Base & Parse & Rollup & Plan & Pages & Clock & { doc
       return { mins: 0, left, projects: n.path ? ds.length : 0, done: !!t.size && !left, frac: t.size ? t.done / t.size : 0, live: isLive, aside };
     };
   }
-  return { node, childrenOf, isShut, setShut, revealDir, pins, setPins, plans, keepPlan, unlist, relist, listPlan, asides, isAside, setAside, addFolder, makeDirs, place, renameFolder, removeItems: remove, sideUndo: undo, facts, folderAt };
+  return { node, childrenOf, isShut, setShut, revealDir, pins, setPins, plans, keepPlan, unlist, relist, listPlan, asides, isAside, setAside, addFolder, makeDirs, place, renameFolder, removeItems: remove, sideUndo: undo, undoable, facts, folderAt };
 }
 export type Side = ReturnType<typeof makeSide>;

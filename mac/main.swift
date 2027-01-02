@@ -452,7 +452,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
         hideDoneMenuItem = hideDone
         sub("View", [
             side,
-        ] + (useUnifiedApp ? [] : [mi("Map", #selector(menuMap), "\\", [.command, .shift])]) + [ // the map isn't in apps/web
+            mi("Map", #selector(menuMap), "\\", [.command, .shift]),
             mi("Ahead", #selector(menuAhead), "a", [.command, .shift]),
             hideDone,
             .separator(),

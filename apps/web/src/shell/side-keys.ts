@@ -50,6 +50,10 @@ export function treeKey({ side, core }: Shell, e: React.KeyboardEvent) {
   if (mod && !e.shiftKey && !e.altKey && e.code === "KeyZ") { stop(); return side.undo(); }
   if (mod && e.code === "Period") { if (e.shiftKey && u.only) { stop(); showOnly(dirOf(u.only)); } else if (!e.shiftKey && n?.path) { stop(); showOnly(n.path); } return; }
   if (e.metaKey || e.ctrlKey || e.altKey) return;
+  if (side.mapOn()) {
+    if (/^[1-9]$/.test(e.key)) { stop(); return side.planNext(side.picked().map((x) => x.id), +e.key - 1); }
+    if (n?.doc && (e.key === "ArrowLeft" || e.key === "ArrowRight") && u.steps.includes(n.id) === (e.key === "ArrowLeft") && core.side.map().projects.get(n.id)?.steps.length) { stop(); return side.showSteps(n.id); }
+  }
   switch (e.key) {
     case "ArrowDown": return to(i + 1); case "ArrowUp": return to(i < 0 ? 0 : i - 1); case "Home": return to(0); case "End": return to(list.length - 1);
     case "ArrowRight": stop(); if (n?.path) { if (core.side.isShut(n.path)) fold(n.path); else if (treeOf(core, n.path).length) to(i + 1); } return;
@@ -58,6 +62,6 @@ export function treeKey({ side, core }: Shell, e: React.KeyboardEvent) {
     case "F2": stop(); if (n) side.edit(n.id); return;
     case "Backspace": case "Delete": stop(); return side.remove(side.picked().map((x) => x.id));
     case "ContextMenu": { stop(); const el = side.tree.current?.querySelector("[data-at]"); if (n && el) side.menu(n.id, el.getBoundingClientRect()); return; }
-    case "Escape": stop(); if (u.sel.length > 1) pick(u.at); else if (u.only) showOnly(null); else side.write(); return;
+    case "Escape": stop(); if (u.sel.length > 1) pick(u.at); else if (u.only) showOnly(null); else if (side.mapOn()) side.closeMap(); else side.write(); return;
   }
 }

@@ -1,7 +1,7 @@
 import { IconButton } from "@dynadoro/ui/components/button";
 import { cn } from "@dynadoro/ui/lib/utils";
 import { ChevronLeft, ChevronRight, Search, SlidersHorizontal } from "lucide-react";
-import { useEffect, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { AskChip, useAskAway } from "./ask";
 import { Clock } from "./clock";
 import { keyFor } from "./keys";
@@ -11,17 +11,17 @@ import { Notes } from "./notes";
 import { ThumbBar } from "./phone";
 import { counting } from "./run-card";
 import { useCore, useShell, useStatus } from "./shell";
-import { Sidebar, useCurrent } from "./sidebar";
-import { useKeyboard, useKeyRow, useSize } from "./size";
+import { Brand, Sidebar, useCurrent } from "./sidebar";
+import { mapRoom, useKeyboard, useKeyRow, useSize } from "./size";
 import { PALETTE_FIELD, useKeys } from "./use-keys";
 import { Wins } from "./wins";
 
-const Palette = later(() => import("./palette").then((m) => m.Palette)), KeysDialog = later(() => import("./keys-dialog").then((m) => m.KeysDialog)), PlanFor = later(() => import("./plan-for").then((m) => m.PlanFor)), Sheets = later(() => import("./sheets").then((m) => m.Sheets)), SideOver = later(() => import("./side-menu").then((m) => m.SideOver)), ViewMenu = later(() => import("./menus").then((m) => m.ViewMenu));
+const Palette = later(() => import("./palette").then((m) => m.Palette)), KeysDialog = later(() => import("./keys-dialog").then((m) => m.KeysDialog)), PlanFor = later(() => import("./plan-for").then((m) => m.PlanFor)), Sheets = later(() => import("./sheets").then((m) => m.Sheets)), SideOver = later(() => import("./side-menu").then((m) => m.SideOver)), ViewMenu = later(() => import("./menus").then((m) => m.ViewMenu)), MapView = later(() => import("./map").then((m) => m.MapView));
 export function Frame({ children }: { children: ReactNode }) {
   const s = useShell(), core = useCore(), size = useSize(), phone = size === "phone", rail = size === "tablet" || core.state.settings.sideHidden, keys = useKeyRow(), up = useKeyboard(), away = up || keys > 0, u = s.ui.use((x) => x);
   useKeys();
   // Fetched once things are quiet, so they open at once and work offline.
-  useEffect(() => { const t = setTimeout(() => { for (const x of [Sheets, SideOver, Palette, KeysDialog, PlanFor]) void x.fetch(); }, 600); return () => clearTimeout(t); }, []);
+  useEffect(() => { const t = setTimeout(() => { for (const x of [Sheets, SideOver, Palette, KeysDialog, PlanFor, MapView]) void x.fetch(); }, 600); return () => clearTimeout(t); }, []);
   // Text files dropped anywhere become pages. Everything else the page's own drag and drop deals with.
   useEffect(() => {
     const files = (e: DragEvent) => !!e.dataTransfer?.types.includes("Files");
@@ -42,10 +42,10 @@ export function Frame({ children }: { children: ReactNode }) {
     return () => { visualViewport?.removeEventListener("resize", lift); visualViewport?.removeEventListener("scroll", lift); };
   }, [phone, away, keys]);
   return <>
-    {!phone && <Sidebar rail={rail} />}
-    <div className={cn("relative min-h-dvh", !phone && (rail ? "pl-15" : "pl-66"))}>
-      {phone ? <div aria-hidden="true" className="sticky top-0 z-20 h-(--safe-t) bg-page" /> : <TopBar />}
-      <Trouble /><main>{children}</main>
+    {!phone && !u.map && <Sidebar rail={rail} />}
+    <div className={cn("relative min-h-dvh", !phone && !u.map && (rail ? "pl-15" : "pl-66"))}>
+      {phone ? <div aria-hidden="true" className="sticky top-0 z-20 h-(--safe-t) bg-page" /> : <TopBar brand={u.map} />}
+      <Trouble /><main>{u.map ? <TheMap /> : children}</main>
     </div>
     {phone && <ThumbBar away={away} />}
     <Notes /><Wins /><Mini />
@@ -54,11 +54,21 @@ export function Frame({ children }: { children: ReactNode }) {
     <Once when={!u.sheet && (!!u.side || !!u.folders || u.newPlan)} of={SideOver} close={() => s.ui.set({ side: null, folders: null, newPlan: false })} />
   </>;
 }
-function TopBar() {
+/** In place of where you were, until you go somewhere or close it. */
+function TheMap() {
+  const s = useShell(), [, came] = useState(0), C = MapView.get();
+  useEffect(() => {
+    let here = true; if (!MapView.get()) void MapView.fetch().then((ok) => { if (!here) return; if (ok) came(1); else { s.setMap(false); s.say("That didn’t open. Check your connection and try again", undefined, 5000); } });
+    const narrow = () => { if (!mapRoom.matches) s.setMap(false); }; mapRoom.addEventListener("change", narrow); return () => { here = false; mapRoom.removeEventListener("change", narrow); };
+  }, [s]);
+  return C ? <C /> : <div className="h-[50dvh]" />;
+}
+function TopBar({ brand }: { brand?: boolean }) {
   const s = useShell(), core = useCore(), here = useCurrent(), set = core.state.settings, back = s.can(-1), fwd = s.can(1), hidden = here.k === "page";
   return (
     <header className="sticky top-0 z-20 bg-page pt-[var(--safe-t)] after:pointer-events-none after:absolute after:inset-x-0 after:top-full after:h-3 after:bg-linear-to-b after:from-page after:to-transparent">
       <div className="flex h-14 items-center gap-1 px-3">
+        {brand && <span className="mr-4 ml-2"><Brand /></span>}
         <IconButton label={back ? `Back to ${back}` : "Back"} keys={keyFor("back")} disabled={!back} onClick={s.back}><ChevronLeft size={19} /></IconButton>
         <IconButton label={fwd ? `Forward to ${fwd}` : "Forward"} keys={keyFor("forward")} disabled={!fwd} onClick={s.forward}><ChevronRight size={19} /></IconButton>
         <div className="flex min-w-0 flex-1 justify-center gap-2 px-2"><Chip /><AskChip /></div>

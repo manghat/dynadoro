@@ -12,6 +12,7 @@ import { makeClock } from "./clock";
 import { makeCommands } from "./commands";
 import { makeFresh } from "./fresh";
 import { makeLinks } from "./links";
+import { makeMap } from "./map";
 import { fromMarkdown, toMarkdown } from "./markdown";
 import { makeOutline } from "./outline";
 import { makePages } from "./pages";
@@ -66,7 +67,8 @@ export function assemble(saved: unknown, host: CoreHost) {
   const timer = Object.assign(tokens, makeTimer(tokens));
   const run = Object.assign(timer, makeRunView(timer));
   const side = Object.assign(run, makeSide(run));
-  const c = Object.assign(side, makeCommands(side));
+  const map = Object.assign(side, makeMap(side));
+  const c = Object.assign(map, makeCommands(map));
   // A date still being typed: its page without those words, so the line keeps its size and its days meanwhile.
   let draft: Doc | null = null, seen: unknown[] = [];
   const todayPlan = () => { const x = c.planLists()[0]; return x ? c.listDoc(x) : null; };
@@ -116,7 +118,7 @@ export function coreOf(c: Assembled): Core {
       return L;
     },
     listDoc: c.listDoc, planned: c.plannedSteps, tokens: c.tokens, rows: c.rows, view: c.view, marks: c.lineMarks, lists: c.lists, branchPage: c.branchPage, zoomAfter: c.zoomAfter, zoomTitle: c.zoomTitle, summary: c.summary,
-    side: { node: c.node, children: c.childrenOf, isShut: c.isShut, pins: c.pins, plans: c.plans, rests: c.rests, asides: c.asides, facts: c.facts },
+    side: { node: c.node, children: c.childrenOf, isShut: c.isShut, pins: c.pins, plans: c.plans, rests: c.rests, asides: c.asides, facts: c.facts, map: c.map },
     run: c.runView, ask: c.ask,
     clock: () => (c.isActive(c.run) ? { text: fmtClock(c.remainingMs()), remainingMs: c.remainingMs(), frac: c.fracDone() } : null),
     timeline: c.timeline,

@@ -116,7 +116,9 @@ export type Command =
   | { do: "place"; rows: string[]; dir: string; /** the row it lands under; null: first; left out: last */ after?: string | null } // result: where they are now in `rows`
   | { do: "renameFolder"; path: string; name: string }
   | { do: "removeRows"; rows: string[]; /** the page to go to if yours goes too */ next?: string }
-  | { do: "sideUndo" }
+  | { do: "sideUndo" } // `note` when it couldn't
+  | { do: "planNext"; docs: string[]; list: number } // each project's first open step that isn't on a list; `sideUndo` takes it back
+  | { do: "planStep"; docId: string; line: number; list: number } // as `planFor`, and `sideUndo` takes it back
   | { do: "listPlan"; docId: string; at?: number; kept?: number } // on the lists without touching it: a new plan, or one put back where it was
   | { do: "keepPlan"; docId: string; on: boolean } // a plan at the top of the sidebar, or among the others
   | { do: "pins"; docs: string[] } | { do: "aside"; path: string; on: boolean }
@@ -157,7 +159,15 @@ export interface SideView {
   asides(): string[];
   /** For one drawing: what each page adds up to is worked out once. */
   facts(): (n: SideNode) => SideFacts;
+  /** Everything the map shows, for one drawing. `root`: a folder on its own. */
+  map(root?: string): MapView;
 }
+/** A project on the map. `list`: the first list it's on. `bar`: how much is left, beside the most there is; `planned`: how much of that is on the first list (both out of 100). */
+export interface MapProject { list: string; touched: string; /** gone quiet */ old: boolean; /** something in it has a size */ sized: boolean; bar: number; planned: number; steps: { line: number; title: string; path: string; list: string; left: string }[] }
+/** One of the lists. `step`: the project step a line is there for. */
+export interface MapDay { name: string; docId?: string; mins: number; /** when the first list would be done */ doneBy: string; rows: { line: number; title: string; from: string; mins: number; isBreak: boolean; live: boolean; step?: { docId: string; line: number } }[] }
+/** `left` and `planned` are pomodoros, `focus` minutes, without what's set aside; `only`: the projects with nothing planned, or gone quiet. */
+export interface MapView { left: number; focus: number; open: number; planned: number; projects: Map<string, MapProject>; days: MapDay[]; only(show: "free" | "quiet"): Set<string> }
 export interface Hit { docId: string; line: number; ranges: [number, number][] }
 
 /** What the outside world gives the core. No DOM, no storage, no timers inside core. */

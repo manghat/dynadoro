@@ -6,7 +6,7 @@ export const isMac = /Mac|iP(hone|ad|od)/.test(navigator.platform || navigator.u
 const inApp = !!(globalThis as { webkit?: { messageHandlers?: { tempo?: unknown } } }).webkit?.messageHandlers?.tempo;
 const inTab = !inApp && (!matchMedia("(display-mode: standalone)").matches || !("chrome" in globalThis));
 
-export type KeyId = "start" | "toggle" | "done" | "skip" | "add5" | "end" | "show" | "mini" | "planFor" | "newPlan" | "newProject" | "palette" | "jump" | "find" | "findAll" | "next" | "prev" | "back" | "forward" | "side" | "ahead" | "focusMode" | "hideDone" | "settings" | "keys";
+export type KeyId = "start" | "toggle" | "done" | "skip" | "add5" | "end" | "show" | "mini" | "planFor" | "newPlan" | "newProject" | "palette" | "jump" | "find" | "findAll" | "next" | "prev" | "back" | "forward" | "side" | "map" | "ahead" | "focusMode" | "hideDone" | "settings" | "keys";
 /** "mod+shift+KeyF": mod is ⌘ on a Mac and Ctrl elsewhere; the last part is a KeyboardEvent.code. */
 const BIND: Record<KeyId, { keys: string[]; tab?: string }> = {
   start: { keys: ["mod+Enter", "mod+alt+Enter"] }, toggle: { keys: ["mod+KeyP"] }, done: { keys: ["mod+KeyD"] }, skip: { keys: ["mod+BracketRight"] },
@@ -17,7 +17,7 @@ const BIND: Record<KeyId, { keys: string[]; tab?: string }> = {
   newProject: { keys: ["mod+shift+KeyN", "mod+alt+shift+KeyN"], tab: "mod+alt+shift+KeyN" },
   palette: { keys: ["mod+KeyK"] }, jump: { keys: ["mod+shift+KeyK"] }, find: { keys: ["mod+KeyF"] }, findAll: { keys: ["mod+alt+KeyF"] }, next: { keys: ["mod+KeyG"] }, prev: { keys: ["mod+shift+KeyG"] },
   back: { keys: ["mod+BracketLeft", "mod+shift+BracketLeft"] }, forward: { keys: ["mod+shift+BracketRight"] },
-  side: { keys: ["mod+Backslash"] }, ahead: { keys: ["mod+shift+KeyA"] }, focusMode: { keys: ["mod+shift+KeyF"] }, hideDone: { keys: ["mod+shift+KeyH"] },
+  side: { keys: ["mod+Backslash"] }, map: { keys: ["mod+shift+Backslash"] }, ahead: { keys: ["mod+shift+KeyA"] }, focusMode: { keys: ["mod+shift+KeyF"] }, hideDone: { keys: ["mod+shift+KeyH"] },
   settings: { keys: ["mod+Comma"] }, keys: { keys: ["mod+Slash"] },
 };
 if (inApp) { BIND.show.keys = ["mod+KeyT"]; BIND.jump.keys = ["mod+KeyJ", "mod+shift+KeyK"]; }

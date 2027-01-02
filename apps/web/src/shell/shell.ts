@@ -8,6 +8,7 @@ import { createDates } from "./dates";
 import { createSide, type SideMenuAt } from "./side";
 import { placeName, placeOf, pageName, searchFor, searchOf, type Place } from "./places";
 import type { CaretMark, LedgerHandle, LedgerProps, Platform, SettingsSection } from "./ports";
+import { mapRoom, size } from "./size";
 import { createStore } from "./store";
 
 export interface Note { id: number; text: string; action?: { label: string; run(): void }; until: number; /** the page it's about, and goes with */ page?: string }
@@ -27,6 +28,8 @@ interface Around {
   folders: (() => void) | null;
   /** Asking what a new plan is for. */
   newPlan: boolean;
+  /** The map is over the place you're in (map.tsx). */
+  map: boolean;
   notes: Note[]; win: Win | null;
   /** The running line isn't on screen: the chip stands in for it. */
   runSeen: boolean;
@@ -55,7 +58,7 @@ export function createShell(platform: Platform, Ledger: ComponentType<LedgerProp
     createHref: (href) => `${location.pathname}${location.search}#${href}`,
   });
   window.history.scrollRestoration = "manual"; // settle() does it, once the page is drawn
-  const ui = createStore<Around>({ sheet: null, palette: false, keys: false, menu: null, early: "", find: null, planFor: null, side: null, folders: null, newPlan: false, notes: [], win: null, runSeen: true, askSeen: false, mini: null, places: 0 });
+  const ui = createStore<Around>({ sheet: null, palette: false, keys: false, menu: null, early: "", find: null, planFor: null, side: null, folders: null, newPlan: false, map: false, notes: [], win: null, runSeen: true, askSeen: false, mini: null, places: 0 });
   const ledger: { current: LedgerHandle | null } = { current: null };
   let seq = 0;
   closeOnBack(ui, history);
@@ -70,10 +73,12 @@ export function createShell(platform: Platform, Ledger: ComponentType<LedgerProp
   const stateOf = (s: unknown) => s as { key?: string; __TSR_index?: number };
   let keepScroll = false, landing: { docId: string; line: number; col?: number; glow?: boolean; caret?: boolean; ask?: boolean } | null = null;
   try { for (const [k, y] of JSON.parse(sessionStorage.getItem("shell.scroll") ?? "[]")) left.set(k, { y }); } catch { /* a fresh start is fine */ }
-  addEventListener("pagehide", () => { left.set(now.key, { ...left.get(now.key), y: scrollY }); try { sessionStorage.setItem("shell.scroll", JSON.stringify([...left].slice(-50).map(([k, v]) => [k, v.y]))); } catch { /* full */ } });
+  addEventListener("pagehide", () => { if (!ui.get().map) left.set(now.key, { ...left.get(now.key), y: scrollY }); try { sessionStorage.setItem("shell.scroll", JSON.stringify([...left].slice(-50).map(([k, v]) => [k, v.y]))); } catch { /* full */ } });
   let due: { page: string; until: number; say(): void } | null = null; // a note whose page is still opening
   const onPage = (id: string) => { const p = place(); return p.k === "page" && p.id === id; };
-  function leave() { letGo(); if (now.key) left.set(now.key, { y: scrollY, mark: ledger.current?.mark(), focused: ledger.current?.hasFocus() }); }
+  // Going anywhere puts the map away. What's under it was noted when it opened; the scroll now is the map's own.
+  let behind = false; // the page under the map changes by itself (it was deleted there): that isn't going anywhere
+  function leave() { letGo(); if (ui.get().map) { if (!behind) ui.set({ map: false }); return; } if (now.key) left.set(now.key, { y: scrollY, mark: ledger.current?.mark(), focused: ledger.current?.hasFocus() }); }
   function arrive() {
     const s = stateOf(history.location.state), index = s.__TSR_index ?? 0;
     if (s.key !== now.key && index > now.index) for (const i of names.keys()) if (i > index) names.delete(i);
@@ -109,7 +114,7 @@ export function createShell(platform: Platform, Ledger: ComponentType<LedgerProp
   const go = (path: string, o: { search?: Record<string, string | undefined>; replace?: boolean; keep?: boolean } = {}) => {
     const href = path + searchFor(o.search ?? {}), here = href === history.location.href;
     if (o.keep) keepScroll = !here; else ui.set({ menu: null });
-    if (!here) history[o.replace ? "replace" : "push"](href);
+    if (!here) history[o.replace ? "replace" : "push"](href); else if (ui.get().map && !behind) ui.set({ map: false });
   };
   function openPage(docId: string, o: { at?: LineKey | null; tag?: string; line?: number; col?: number; glow?: boolean; caret?: boolean; ask?: boolean; replace?: boolean; keep?: boolean } = {}) {
     const d = core.doc(docId); if (!d) return;
@@ -125,7 +130,7 @@ export function createShell(platform: Platform, Ledger: ComponentType<LedgerProp
       }
     }
     const p = place(), same = p.k === "page" && p.id === docId && (p.at ?? null) === (at ?? null) && p.tag === o.tag;
-    if (same) { settle(); return; }
+    if (same) { if (!ui.get().map) settle(); else if (!behind) ui.set({ map: false }); /* it settles as it's drawn */ return; }
     go(`/p/${encodeURIComponent(docId)}`, { search: { at: at ?? undefined, tag: o.tag }, replace: o.replace, keep: o.keep });
   }
   /** Settings, a tag, a search: closing one is a step back, so Forward opens it again. */
@@ -136,6 +141,18 @@ export function createShell(platform: Platform, Ledger: ComponentType<LedgerProp
   /** The nearest place that way. A deleted page drops out: it's stepped over. */
   function near(dir: -1 | 1) { for (let n = dir; names.has(now.index + n); n += dir) { const name = placeName(core, names.get(now.index + n)!); if (name) return { name, n }; } return null; }
   const can = (dir: -1 | 1) => near(dir)?.name ?? null, step = (dir: -1 | 1) => { const to = near(dir); if (to) window.history.go(to.n); };
+
+  // ─── The map ───
+  /** A look at everything, not a place: Back doesn't stop at it, and the page comes back as you left it. `write` false: something else is about to have the keyboard. */
+  function setMap(on: boolean, write = true) {
+    if (on === ui.get().map) return;
+    if (on) {
+      if (size() === "phone" || !mapRoom.matches) return say("The map needs a wider window");
+      side.endJump(); leave(); side.ui.set({ show: "all" }); ui.set({ map: true, find: null, menu: null, sheet: null, palette: false }); scrollTo(0, 0); return;
+    }
+    const l = left.get(now.key); if (l && !write) left.set(now.key, { ...l, focused: false });
+    ui.set({ map: false }); if (write && !l?.focused) requestAnimationFrame(() => { if (!document.activeElement || document.activeElement === document.body) side.tree.current?.focus({ preventScroll: true }); });
+  }
 
   // ─── Saying things ───
   function say(text: string, action?: Note["action"], ms = action ? 8000 : 3200, page?: string, away?: string) {
@@ -192,7 +209,7 @@ export function createShell(platform: Platform, Ledger: ComponentType<LedgerProp
   /** The core asks before it cuts a block short; asking again within a moment goes through. */
   function end() { const r = run({ do: "end" }); if (r.ok) ui.set({ sheet: null }); return r; }
   function openFind() {
-    const d = page(), p = place(); if (!d) return;
+    setMap(false, false); const d = page(), p = place(); if (!d) return;
     if (p.k !== "page") return void go("/search");
     const f = ui.get().find; if (f) return void openSearch(f.q);
     ui.set({ find: { q: ledger.current?.selectedText() || (p.tag ? `#${p.tag} ` : ""), i: 0 } });
@@ -219,7 +236,8 @@ export function createShell(platform: Platform, Ledger: ComponentType<LedgerProp
       else if (name === "newPlan") ui.set({ newPlan: true });
       else if (name === "newProject") newPage("project");
       else if (name === "newFolder") { const r = core.dispatch({ do: "newFolder", dir: page()?.dir }); if (r.folder) side.edit(`f/${r.folder}`); }
-      else if (name === "ahead") { if (place().k === "ahead") closePlace(); else openAhead(); }
+      else if (name === "ahead") { if (place().k === "ahead" && !ui.get().map) closePlace(); else openAhead(); }
+      else if (name === "map") setMap(!ui.get().map);
       else if (name === "jump") ui.set({ palette: true });
       else if (name === "keys") ui.set({ keys: true });
       else if (name === "find") openFind();
@@ -233,7 +251,8 @@ export function createShell(platform: Platform, Ledger: ComponentType<LedgerProp
     },
   });
   const side = createSide({
-    core, signedIn: () => platform.status().sync.state !== "off", write: () => requestAnimationFrame(() => ledger.current?.focus("end")), openPage, onPage: () => { const p = place(); return p.k === "page" ? p.id : null; },
+    core, mapOn: () => ui.get().map, signedIn: () => platform.status().sync.state !== "off", write: () => requestAnimationFrame(() => ledger.current?.focus("end")), onPage: () => { const p = place(); return p.k === "page" ? p.id : null; },
+    openPage: (id, { behind: under, ...to } = {}) => { behind = !!under && ui.get().map; if (behind) setTimeout(() => { behind = false; }); openPage(id, to); }, closeMap: () => setMap(false),
     newPage: (kind, { name, ...at }) => newPage(kind, name, undefined, false, at), say: (text, action, ms) => say(text, action, ms), hush: (text) => ui.set({ notes: ui.get().notes.filter((n) => n.text !== text) }),
     menu: (m) => ui.set({ side: m }), askFolders: (go) => ui.set({ folders: go }), gone: deleted,
   });
@@ -250,7 +269,7 @@ export function createShell(platform: Platform, Ledger: ComponentType<LedgerProp
     arrive, place, settle, openPage, closePlace, can, back: () => step(-1), forward: () => step(1),
     openTag: (tag: string) => { ui.set({ sheet: null, palette: false, find: null }); go(`/tag/${encodeURIComponent(tag)}`); },
     openView: (code: string, replace?: boolean) => { ui.set({ sheet: null, palette: false, find: null }); go(`/view/${encodeURIComponent(code)}`, { replace }); },
-    openSearch, openSettings, openAhead, go,
+    openSearch, openSettings, openAhead, go, setMap,
     say, hush, run, told, page, start, goToRun, goToAsk, newPage, deletePage, importFiles, lost, zoomCame, end, openFind, closeFind,
     set: (settings: Parameters<typeof core.dispatch>[0] extends infer C ? (C extends { do: "set"; settings: infer S } ? S : never) : never) => core.dispatch({ do: "set", settings }),
   };

@@ -3,7 +3,7 @@
 import { dirOf, leafOf, type SideNode } from "@dynadoro/core";
 import { IconButton } from "@dynadoro/ui/components/button";
 import { cn } from "@dynadoro/ui/lib/utils";
-import { Ellipsis, FoldVertical, Plus, Search } from "lucide-react";
+import { Ellipsis, FoldVertical, Maximize2, Plus, Search } from "lucide-react";
 import { Fragment, useEffect, useRef, type ReactNode } from "react";
 import { AheadRow } from "./ahead-row";
 import { isMac, keyFor, pageKey } from "./keys";
@@ -59,6 +59,7 @@ export function SideList({ here, ahead, children }: { /** the page on screen */ 
     {!listing && <div className="flex h-7 shrink-0 items-center gap-0.5 pr-3 pl-4.5 text-[12px] font-medium text-muted">
       <h2 className="min-w-0 flex-1 truncate">{u.only ? <><button type="button" onClick={() => side.showOnly(null)} className={cn(crumb, "-ml-1")}>Pages</button>{up.map((p) => <Fragment key={p}>/<button type="button" onClick={() => side.showOnly(p)} className={crumb}>{leafOf(p)}</button></Fragment>)}/ <span className="font-semibold text-ink">{leafOf(u.only)}</span></> : "Pages"}</h2>
       {!!folders.length && <IconButton small label="Fold or unfold every folder" onClick={side.foldAll}><FoldVertical size={14} /></IconButton>}
+      <IconButton small label="The map: every project at once" keys={keyFor("map")} onClick={() => s.setMap(true)}><Maximize2 size={13} /></IconButton>
       <IconButton small label="New page or folder" aria-haspopup="menu" onClick={(e) => side.newMenu(e.currentTarget.getBoundingClientRect())}><Plus size={15} /></IconButton>
     </div>}
     <div ref={scroll} className="no-bar min-h-0 flex-1 overflow-y-auto overscroll-contain px-2.5 pb-4">

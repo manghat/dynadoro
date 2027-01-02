@@ -3,6 +3,7 @@ import type { AppState, Command, CommandResult, Doc } from "./types";
 import type { Base } from "./ctx";
 import type { Clock } from "./clock";
 import type { Links } from "./links";
+import type { makeMap } from "./map";
 import { itemOf, subEnd, type Outline } from "./outline";
 import type { Pages } from "./pages";
 import type { Parse } from "./parse";
@@ -16,7 +17,7 @@ import { plainText } from "./text";
 
 const NO: CommandResult = { ok: false };
 
-export function makeCommands(c: Base & Parse & Rollup & Outline & Clock & Plan & Links & Pages & Timer & Side & ReturnType<typeof makeView>) {
+export function makeCommands(c: Base & Parse & Rollup & Outline & Clock & Plan & Links & Pages & Timer & Side & ReturnType<typeof makeMap> & ReturnType<typeof makeView>) {
   const { parseLines, docById, toggleChecks, moveBlock, dropBlock, onDocText, view, unhide } = c;
   let gone: { doc: Doc; at: number; run: AppRun; current: string; lists: AppState["settings"]["planFor"] } | null = null;
   type AppRun = Base["run"];
@@ -182,7 +183,9 @@ export function makeCommands(c: Base & Parse & Rollup & Outline & Clock & Plan &
       case "place": { const r = c.place(cmd.rows, cmd.dir, cmd.after); return r ? done({ rows: r.ids, note: r.note }) : NO; }
       case "renameFolder": { const folder = c.renameFolder(cmd.path, cmd.name); return folder ? done({ folder }) : NO; }
       case "removeRows": { const note = c.removeItems(cmd.rows, cmd.next); return note ? done({ note, docId: S.current }) : NO; }
-      case "sideUndo": return c.sideUndo() ? done({ docId: S.current }) : NO;
+      case "sideUndo": { const r = c.sideUndo(); return typeof r === "string" ? { ok: false, note: r } : r ? done({ docId: S.current }) : NO; }
+      case "planNext": { const r = c.planNext(cmd.docs, cmd.list); if (r.ok) c.commit(); return r; }
+      case "planStep": { const r = c.planStep(cmd.docId, cmd.line, cmd.list); if (r.ok) c.commit(); return r; }
       case "pins": c.setPins(cmd.docs); return done();
       case "listPlan": return c.listPlan(cmd.docId, cmd.at, cmd.kept) ? done({ docId: cmd.docId }) : NO;
       case "keepPlan": return c.keepPlan(cmd.docId, cmd.on) ? done({ docId: cmd.docId }) : NO;

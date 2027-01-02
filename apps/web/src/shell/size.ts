@@ -4,6 +4,8 @@ export type Size = "phone" | "tablet" | "desktop";
 const phone = matchMedia("(max-width: 699px), (pointer: coarse) and (max-height: 480px)");
 const desktop = matchMedia("(min-width: 1080px)"), coarse = matchMedia("(pointer: coarse)");
 export const size = (): Size => (phone.matches ? "phone" : desktop.matches ? "desktop" : "tablet");
+/** Room for the map: its columns and the lists beside them. */
+export const mapRoom = matchMedia("(min-width: 781px)");
 export const touch = () => coarse.matches;
 const all = [phone, desktop, coarse];
 const on = (f: () => void) => { all.forEach((m) => m.addEventListener("change", f)); return () => all.forEach((m) => m.removeEventListener("change", f)); };

@@ -46,7 +46,8 @@ The Mac app's (docs/PRODUCT.md, "Folders and the map"): folders first, pins on t
 - **Move to… is in every row's menu**, so nothing needs a drag. On touch the menu also has Move up and Move down, and rows don't drag.
 - **Phones and tablets** have the list in the Pages sheet: pins, then folders that fold in place, each row with its menu.
 - **The question about older Macs** (`foldersOk`) is asked here too: an old Mac on the account loses pages put in folders from a browser just the same.
-- Not here: the map, and a width you can drag.
+- **The map** (`shell/map.tsx`) is the Mac app's too. What it says and planning from it are `packages/core/src/map.ts`, held to `web/app.js` by `packages/core/test/map.test.ts`. It's in the shell's `ui.map`, not the address: the page is taken down under it and comes back with its scroll and caret (`setMap` in `shell.ts`). It needs a window wider than 780px.
+- Not here: a width you can drag, so the map can't be opened by dragging the edge.
 
 ## Phone
 A phone has no hover, no ⌘ and no menu bar, so three things are its own:

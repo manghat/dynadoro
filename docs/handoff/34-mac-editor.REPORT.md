@@ -23,7 +23,7 @@
 - **Changes from the menu bar panel, or from another app, could wait before syncing.** They now go out like anything you type.
 - **A running plan didn't notice edits made while it ran,** and a block that ended while the app was closed wasn't moved on at launch.
 - **A page that couldn't be written last time waited for your next change.** It's now written at launch.
-- **⌘G, ⇧⌘G and ⌘J did nothing or something else.** Map is gone from the View menu in this build, as the new editor has no map.
+- **⌘G, ⇧⌘G and ⌘J did nothing or something else.** Map was gone from the View menu, as the new editor had no map then. It has one now (see question 2).
 - **Someone new didn't get the first-day list.**
 
 **In both editors**
@@ -159,5 +159,5 @@ Both Mac editors against a pretend Polar: 9 of 9 each.
 ## 9. Questions for you
 
 1. **Can I merge this into `main` once you've tried it?** I'd say yes either way, as the two sync fixes are for the ordinary build too.
-2. **Do you use the map in the Mac app?** The new editor has none. If you do, it has to come before the switch.
+2. **Do you use the map in the Mac app?** Answered 2 Jan: build it. The new editor has the map now, with the old one's numbers, filters and planning. Not carried over: opening it by dragging the sidebar's edge.
 3. **Should the next release wait for the new editor?** I'd release the ordinary build first, so a problem can only come from one of the two.

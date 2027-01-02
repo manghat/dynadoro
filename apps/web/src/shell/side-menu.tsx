@@ -29,10 +29,15 @@ function NewItems({ dir }: { dir: string }) {
   const s = useShell(), keys = dir === s.side.homeDir();
   return <><MenuItem name="New project" keys={keys ? keyFor("newProject") : undefined} onPick={() => s.newPage("project", undefined, undefined, false, { dir })} /><MenuItem name="New folder" onPick={() => { showSide(s); s.side.newFolder(dir); }} /><MenuItem name="New plan…" keys={keys ? keyFor("newPlan") : undefined} onPick={() => setTimeout(() => s.ui.set({ newPlan: true }), 60)} /></>;
 }
+/** The next step of each project that isn't planned yet, to one of the lists. */
+function PlanItems({ ns }: { ns: SideNode[] }) {
+  const { side } = useShell(), core = useCore(), ids = ns.filter((n) => n.doc?.kind === "project").map((n) => n.id), lists = core.state.settings.planFor.slice(0, 9); if (!ids.length || !lists.length) return null;
+  return <>{lists.map((x, i) => <MenuItem key={i} name={`Next step to ${core.listDoc(x)?.name || x.name}`} keys={side.mapOn() ? String(i + 1) : undefined} onPick={() => side.planNext(ids, i)} />)}<MenuLine /></>;
+}
 function RowItems({ m }: { m: SideMenuAt }) {
   const s = useShell(), { side } = s, core = useCore(), touch = useTouch(), desktop = useSize() === "desktop", ns = m.rows.map(side.node).filter((n): n is SideNode => !!n), n = ns[0]; if (!n) return null;
   const move = <MenuItem stay name="Move to…" onPick={() => s.ui.set({ side: { ...m, moving: true } })} />, del = isMac ? "⌫" : "Del";
-  if (ns.length > 1) return <>{move}<MenuItem name="Move into a new folder" onPick={() => side.newFolder(n.dir, m.rows)} /><MenuLine /><MenuItem danger name={`Delete ${ns.length} items`} keys={del} onPick={() => side.remove(m.rows)} /></>;
+  if (ns.length > 1) return <><PlanItems ns={ns} />{move}<MenuItem name="Move into a new folder" onPick={() => side.newFolder(n.dir, m.rows)} /><MenuLine /><MenuItem danger name={`Delete ${ns.length} items`} keys={del} onPick={() => side.remove(m.rows)} /></>;
   // A plan isn't moved or pinned: it's at the top while it's in use, or among the others.
   if (isPlan(n)) {
     const top = core.side.plans().top, on = top.some((d) => d.id === n.id), lists = core.state.settings.planFor, fixed = (!!lists[0] && core.listDoc(lists[0])?.id === n.id) || n.name.trim().toLowerCase() === "someday";
@@ -40,7 +45,8 @@ function RowItems({ m }: { m: SideMenuAt }) {
   }
   const pinned = core.side.pins().includes(n.id), aside = !!n.path && core.side.asides().includes(n.path), like = treeOf(core, n.dir).filter((x) => !x.path === !n.path), i = like.findIndex((x) => x.id === n.id);
   return <>
-    {n.path ? <><NewItems dir={n.path} /><MenuLine />{desktop && <MenuItem name="Show only this" keys={isMac ? "⌘." : "Ctrl+."} onPick={() => side.showOnly(n.path!)} />}<MenuItem name={aside ? "Bring back" : "Set aside"} sub={aside ? undefined : "Dimmed, and left out of the totals"} onPick={() => core.dispatch({ do: "aside", path: n.path!, on: !aside })} /></>
+    {side.mapOn() && n.doc && <><MenuItem name="Open the page" keys="↵" onPick={() => side.open(n.id)} /><MenuLine /></>}<PlanItems ns={ns} />
+    {n.path ? <><NewItems dir={n.path} /><MenuLine />{(desktop || side.mapOn()) && <MenuItem name="Show only this" keys={isMac ? "⌘." : "Ctrl+."} onPick={() => side.showOnly(n.path!)} />}<MenuItem name={aside ? "Bring back" : "Set aside"} sub={aside ? undefined : "Dimmed, and left out of the totals"} onPick={() => core.dispatch({ do: "aside", path: n.path!, on: !aside })} /></>
       : <MenuItem name={pinned ? "Unpin" : "Pin to the top"} onPick={() => side.pin(n.id, !pinned)} />}
     {move}{touch && i > 0 && <MenuItem name="Move up" onPick={() => side.nudge(n.id, -1)} />}{touch && i < like.length - 1 && <MenuItem name="Move down" onPick={() => side.nudge(n.id, 1)} />}
     <MenuLine /><MenuItem name="Rename" keys="F2" onPick={() => side.edit(n.id)} /><MenuItem danger name="Delete" keys={del} onPick={() => side.remove([n.id])} />

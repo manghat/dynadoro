@@ -9,6 +9,7 @@ import { pageName } from "./places";
 import { ago, results } from "./search";
 import { useCore, useShell } from "./shell";
 import { spaced } from "./side";
+import { mapRoom } from "./size";
 import { command, PALETTE_FIELD, showSide } from "./use-keys";
 
 interface Entry { id: string; group: string; name: ReactNode; sub?: string; lead?: ReactNode; keys?: string; run(): void }
@@ -31,7 +32,7 @@ function List({ close }: { close(): void }) {
     const live = !!run && run.phase !== "done";
     const doing = [
       ...(live ? [cmd("toggle", run.paused || run.held ? "Resume" : "Pause"), cmd("done", "Done: check off the running step"), cmd("skip", "Finish the block"), cmd("add5", "Add 5 minutes"), cmd("show", "Go to the running line"), cmd("end", "End the timer")] : [cmd("start", "Start")]),
-      cmd("ahead", "Ahead: which days your work fits"), cmd("newPlan", "New plan"), cmd("newProject", "New project"), { id: "newFolder", group: "Do", name: "New folder", run: () => { showSide(s); s.side.newFolder(s.side.homeDir()); } } satisfies Entry, cmd("findAll", "Search every page"), cmd("planFor", "Plan this line for…"), cmd("focusMode", set.focusMode ? "Turn off focus mode" : "Focus mode"), cmd("hideDone", set.hideDone ? "Show done lines" : "Hide done lines"),
+      cmd("ahead", "Ahead: which days your work fits"), ...(mapRoom.matches ? [cmd("map", "The map: every project at once")] : []), cmd("newPlan", "New plan"), cmd("newProject", "New project"), { id: "newFolder", group: "Do", name: "New folder", run: () => { showSide(s); s.side.newFolder(s.side.homeDir()); } } satisfies Entry, cmd("findAll", "Search every page"), cmd("planFor", "Plan this line for…"), cmd("focusMode", set.focusMode ? "Turn off focus mode" : "Focus mode"), cmd("hideDone", set.hideDone ? "Show done lines" : "Hide done lines"),
       ...(hasMini(s) ? [cmd("mini", "Mini timer")] : []), cmd("side", "Show or hide the sidebar"),
       { id: "theme", group: "Do", name: set.theme === "light" ? "Dark theme" : "Light theme", run: () => s.set({ theme: set.theme === "light" ? "dark" : "light" }) } satisfies Entry, cmd("settings", "Settings"), cmd("keys", "Keyboard shortcuts"),
     ];

@@ -14,9 +14,11 @@ interface SideState {
   q: string; jumping: boolean; hi: number;
   /** Pages you were on, latest first. */
   lately: string[];
+  /** On the map: which projects, and the ones with their steps open. Until you quit. */
+  show: "all" | "free" | "quiet"; steps: string[];
 }
 interface Needs {
-  core: Core; signedIn(): boolean; write(): void; openPage(id: string, o?: { replace?: boolean }): void; onPage(): string | null;
+  core: Core; signedIn(): boolean; write(): void; openPage(id: string, o?: { replace?: boolean; /** the map stays over it */ behind?: boolean }): void; mapOn(): boolean; closeMap(): void; onPage(): string | null;
   newPage(kind: Kind, o: { name?: string; dir?: string; make?: string[] }): void;
   say(text: string, action?: { label: string; run(): void }, ms?: number): void; hush(text: string): void;
   menu(m: SideMenuAt | null): void; askFolders(go: () => void): void;
@@ -40,13 +42,20 @@ export function treeRows(core: Core, only: string | null, all = false): Row[] {
   (function go(dir: string, d: number) { for (const n of all ? core.side.children(dir) : treeOf(core, dir)) { out.push({ n, d }); if (n.path && (all || !core.side.isShut(n.path))) go(n.path, d + 1); } })(only ?? "", 0);
   return out;
 }
+/** The map's rows: the same tree, or only the folders and projects being looked for, unfolded. */
+export function mapRows(core: Core, only: string | null, show: SideState["show"]): Row[] {
+  if (show === "all") return treeRows(core, only);
+  const keep = core.side.map(only ?? "").only(show), has = (n: SideNode) => (n.path ? core.state.docs.some((d) => keep.has(d.id) && inside({ ...n, path: undefined, dir: d.dir }, n.path!)) : keep.has(n.id)), out: Row[] = [];
+  (function go(dir: string, d: number) { for (const n of treeOf(core, dir)) if (has(n)) { out.push({ n, d }); if (n.path) go(n.path, d + 1); } })(only ?? "", 0);
+  return out;
+}
 export type Side = ReturnType<typeof createSide>;
 export function createSide(o: Needs) {
-  const { core } = o, ui = createStore<SideState>({ sel: [], at: null, anchor: null, only: null, edit: null, q: "", jumping: false, hi: 0, lately: [] });
+  const { core } = o, ui = createStore<SideState>({ sel: [], at: null, anchor: null, only: null, edit: null, q: "", jumping: false, hi: 0, lately: [], show: "all", steps: [] });
   const tree: { current: HTMLElement | null } = { current: null }, jump: { current: HTMLInputElement | null } = { current: null };
   const focus = () => { if (tree.current) tree.current.focus({ preventScroll: true }); else requestAnimationFrame(() => tree.current?.focus({ preventScroll: true })); }; // the jump list may have its place
   const node = (id: string | null | undefined) => (id ? core.side.node(id) : null), folders = () => core.state.folders ?? [];
-  const rows = () => treeRows(core, ui.get().only);
+  const rows = () => (o.mapOn() ? mapRows(core, ui.get().only, ui.get().show) : treeRows(core, ui.get().only));
   const pick = (id: string | null) => ui.set({ sel: id ? [id] : [], at: id, anchor: id });
 
   // Going to a page opens the folders it's in and chooses its row.
@@ -83,12 +92,13 @@ export function createSide(o: Needs) {
 
   // ─── Changing it. Every move, rename and delete can be undone ───
   let last = "";
-  const said = (note: string) => { last = note; o.say(note, { label: "Undo", run: undo }, 7000); };
+  // One Undo at a time: it takes back the latest, so an older note can't offer it too.
+  const said = (note: string) => { if (last) o.hush(last); last = note; o.say(note, { label: "Undo", run: undo }, 7000); };
   function undo() {
     const was = core.state.current; if (last) o.hush(last); last = "";
-    if (!core.dispatch({ do: "sideUndo" }).ok) return;
+    const r = core.dispatch({ do: "sideUndo" }); if (!r.ok) { if (r.note) o.say(r.note, undefined, 5000); return; }
     for (const d of core.state.docs) o.gone.delete(d.id);
-    if (core.state.current !== was) o.openPage(core.state.current);
+    if (core.state.current !== was) o.openPage(core.state.current, { behind: true });
   }
   /** A Mac on 2.10 or older takes a page that went into a folder for a deleted one. So the first time someone signed in
    *  puts pages in folders, they're asked to update their other Macs. Once: the answer syncs. */
@@ -103,7 +113,7 @@ export function createSide(o: Needs) {
     const r = rows().map((x) => x.n), i = Math.max(0, r.findIndex((n) => ids.includes(n.id))), next = [...r.slice(i), ...r.slice(0, i).reverse()].find((n) => n.doc && !gone.has(n.id))?.id, here = o.onPage();
     gone.forEach((id) => o.gone.add(id));
     const done = core.dispatch({ do: "removeRows", rows: ids, next }); if (!done.ok) return;
-    pick(core.state.current); if (here && gone.has(here)) o.openPage(core.state.current, { replace: true }); if (done.note) said(done.note);
+    pick(core.state.current); if (here && gone.has(here)) o.openPage(core.state.current, { replace: true, behind: true }); if (done.note) said(done.note);
   }
   const edit = (id: string, fresh = false) => { pick(id); ui.set({ edit: { id, fresh } }); };
   /** `name` null: never mind. A folder just made and left without a name goes again. */
@@ -141,10 +151,19 @@ export function createSide(o: Needs) {
     if (to) move([id], to.path!, undefined, true);
   }
 
+  // ─── The map ───
+  const showSteps = (id: string) => { const { steps } = ui.get(); ui.set({ steps: steps.includes(id) ? steps.filter((x) => x !== id) : [...steps, id] }); };
+  /** Every project's steps at once, folders opened on the way; or put away. */
+  function allSteps(ids: string[], on: boolean) { ui.set({ steps: on ? ids : [] }); if (on && folders().some(core.side.isShut)) core.dispatch({ do: "shut", paths: folders(), on: false }); focus(); }
+  const planned = (r: { ok: boolean; note?: string }) => { if (r.note) { if (r.ok) said(r.note); else o.say(r.note); } };
+  /** The next step of each that isn't planned yet, to a list. */
+  const planNext = (ids: string[], list: number) => planned(core.dispatch({ do: "planNext", docs: ids, list }));
+  const planStep = (docId: string, line: number, list: number) => planned(core.dispatch({ do: "planStep", docId, line, list }));
+
   // ─── The jump box (the rest of it is in side-keys.ts) ───
   function endJump() { ui.set({ q: "", jumping: false, hi: 0 }); jump.current?.blur(); }
   function menu(id: string, at: DOMRect) { if (!ui.get().sel.includes(id)) pick(id); const many = picked().map((n) => n.id); o.menu({ at, rows: many.length ? many : [id] }); }
   const newMenu = (at: DOMRect, dir = homeDir()) => o.menu({ at, rows: [], newIn: dir });
 
-  return { ui, tree, jump, focus, node, rows, pick, add, range, picked, fold, foldAll, showOnly, open, undo, move, remove, edit, endEdit, newFolder, homeDir, pin, pinAt, nudge, leave, enter, endJump, menu, newMenu, safe, write: o.write, newPage: o.newPage };
+  return { ui, tree, jump, focus, node, rows, pick, add, range, picked, fold, foldAll, showOnly, open, undo, move, remove, edit, endEdit, newFolder, homeDir, pin, pinAt, nudge, leave, enter, endJump, menu, newMenu, showSteps, allSteps, planNext, planStep, mapOn: o.mapOn, closeMap: o.closeMap, safe, write: o.write, newPage: o.newPage };
 }

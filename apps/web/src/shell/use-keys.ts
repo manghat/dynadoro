@@ -15,22 +15,23 @@ export function command(s: Shell, id: KeyId): void {
     case "end": if (run) s.end(); return;
     case "show": if (!s.goToAsk()) s.goToRun(); return;
     case "mini": return void toggleMini(s);
-    case "planFor": { const d = s.page(), line = s.ledger.current?.caretLine(); if (!d || line == null) return s.say("Put the caret on a step to plan it"); if (!core.lists(d.id, line).length) return s.say("Only a step that isn’t done can be planned"); ui.set({ planFor: { docId: d.id, line, text: d.text, at: new DOMRect(innerWidth / 2, innerHeight / 3, 0, 0) } }); return; }
+    case "planFor": { if (u.map) { const { at } = s.side.ui.get(), el = s.side.tree.current?.querySelector("[data-at]"); return at && el ? s.side.menu(at, el.getBoundingClientRect()) : s.say("Choose a project first"); } const d = s.page(), line = s.ledger.current?.caretLine(); if (!d || line == null) return s.say("Put the caret on a step to plan it"); if (!core.lists(d.id, line).length) return s.say("Only a step that isn’t done can be planned"); ui.set({ planFor: { docId: d.id, line, text: d.text, at: new DOMRect(innerWidth / 2, innerHeight / 3, 0, 0) } }); return; }
     case "newPlan": return ui.set({ newPlan: true });
     case "newProject": return s.newPage("project");
     case "palette": return ui.set({ palette: !u.palette, sheet: null });
     case "jump":
-      showSide(s); if (size() === "desktop") requestAnimationFrame(() => { s.side.jump.current?.focus(); s.side.jump.current?.select(); }); return;
+      s.setMap(false, false); showSide(s); if (size() === "desktop") requestAnimationFrame(() => { s.side.jump.current?.focus(); s.side.jump.current?.select(); }); return;
     case "find": { const q = document.getElementById("set-find") as HTMLInputElement | null; if (!q) return s.openFind(); q.focus(); return q.select(); } // Settings has its own
     case "findAll": return s.openSearch(u.find?.q);
     case "next": case "prev": { const d = s.page(); if (!u.find || !d) return s.openFind(); const n = core.find(u.find.q, d.id).length; if (n) ui.set({ find: { ...u.find, i: (u.find.i + (id === "next" ? 1 : -1) + n) % n } }); return; }
     case "back": s.back(); return;
     case "forward": s.forward(); return;
-    case "side": return toggleSide(s);
-    case "ahead": return s.place().k === "ahead" ? s.closePlace() : s.openAhead();
+    case "side": return u.map ? s.setMap(false) : toggleSide(s);
+    case "map": return s.setMap(!u.map);
+    case "ahead": return s.place().k === "ahead" && !u.map ? s.closePlace() : s.openAhead();
     case "focusMode": { s.run({ do: "focusMode" }); const on = core.state.settings.focusMode; if (on && run && run.phase !== "done") s.goToRun(false); return; }
     case "hideDone": s.run({ do: "hideDone" }); return;
-    case "settings": return s.place().k === "settings" ? s.closePlace() : s.openSettings();
+    case "settings": return s.place().k === "settings" && !u.map ? s.closePlace() : s.openSettings();
     case "keys": return ui.set({ keys: !u.keys });
   }
 }
@@ -40,7 +41,7 @@ export function toggleSide(s: Shell) {
 }
 
 /** The sidebar, if it isn't there: what's about to happen is in it. */
-export function showSide(s: Shell) { if (size() !== "desktop") s.ui.set({ sheet: "pages" }); else if (s.core.state.settings.sideHidden) toggleSide(s); }
+export function showSide(s: Shell) { if (s.ui.get().map) return; if (size() !== "desktop") s.ui.set({ sheet: "pages" }); else if (s.core.state.settings.sideHidden) toggleSide(s); }
 
 export function useKeys() {
   const s = useShell();
@@ -57,7 +58,8 @@ export function useKeys() {
       const t = e.target as HTMLElement, typing = t.matches("input, textarea, select, [contenteditable=true], [contenteditable=true] *");
       if (e.key === "Escape") {
         const p = s.place();
-        if (u.find) { e.preventDefault(); s.closeFind(!typing || t.closest("[data-find]") != null); }
+        if (u.map && !typing) { e.preventDefault(); s.setMap(false); }
+        else if (u.find) { e.preventDefault(); s.closeFind(!typing || t.closest("[data-find]") != null); }
         else if (typing) t.blur();
         else if (p.k === "settings" || p.k === "tag" || p.k === "search" || p.k === "ahead") { e.preventDefault(); s.closePlace(); }
         else if (p.k === "page" && p.tag) s.openPage(p.id, { at: p.at ?? null, keep: true });
@@ -68,7 +70,7 @@ export function useKeys() {
       if (typing || e.metaKey || e.ctrlKey || e.altKey || t.closest("button, a, [role=menu], [role=radiogroup]")) return;
       if (e.key === " " && s.core.run()) { e.preventDefault(); s.run({ do: "toggle" }); }
       else if (e.key.toLowerCase() === "f" && s.core.run()) command(s, "focusMode");
-      else if ((e.key === "Enter" || e.key.toLowerCase() === "e") && s.place().k === "page") { e.preventDefault(); s.ledger.current?.focus("end"); }
+      else if ((e.key === "Enter" || e.key.toLowerCase() === "e") && s.place().k === "page" && !u.map) { e.preventDefault(); s.ledger.current?.focus("end"); }
     };
     // Safari writes where the selection is, even when the focus has left it: with the shortcuts or a sheet open, letters
     // still went into the page. So the selection goes with the focus. The editor keeps its own, and puts it back.
