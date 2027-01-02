@@ -395,7 +395,7 @@
     function leave(id) {
       const l = st.links[id], room = st.rooms[id], v = room && (room.version || room.at);
       if (l && v && room.base && st.account) st.left[id] = { r: l.r, v, text: room.base.text, name: room.base.name };
-      if (l) { forget(l.r); delete st.past[l.r]; }
+      if (l) { forget(l.r); delete st.past[l.r]; pushed.delete(l.r); }
       delete st.links[id]; delete st.rooms[id];
     }
     const words = (x) => ({ text: x.text, name: x.name });
@@ -526,10 +526,11 @@
         const room = st.rooms[id] || { base: null, version: 0 };
         const p = pushed.get(link.r);
         const wantPeople = localRoster(link.r, room.people);
-        const direct = !tries && !!room.base && room.version > 0 && !st.sent[link.r] && !host.busy() && (!M.same({ ...shared(host.page(id)), kind: '' }, { ...room.base, kind: '' }) || !M.same(wantPeople, room.people || {}));
+        const hasUnsent = !room.base || !M.same({ ...shared(host.page(id)), kind: '' }, { ...room.base, kind: '' }) || !M.same(wantPeople, room.people || {});
+        const direct = !tries && !!room.base && room.version > 0 && !st.sent[link.r] && !host.busy() && hasUnsent;
         let got, fromPush = false;
         if (p && p.version > room.version) { got = { version: p.version, data: p.data }; fromPush = true; }
-        else if (p && p.version <= room.version && !direct && !st.sent[link.r]) { pushed.delete(link.r); return; }
+        else if (p && p.version <= room.version && !hasUnsent && !st.sent[link.r]) { pushed.delete(link.r); return; }
         else {
           if (p) pushed.delete(link.r);
           try { got = direct ? { version: room.version } : await call(link.s, 'GET', `/api/rooms/${link.r}?v=${room.version}`); }
@@ -539,8 +540,26 @@
             leave(id); keep(); host.note('That live link has ended. Your copy of the page stays.'); host.changed(); return;
           }
         }
-        const read = got.data ? await open(link.k, got.data) : null;
-        const theirs = read ? cleanPage(read, room.base && room.base.kind) : room.base, past = read ? after(pastOf(read), got.data) : st.past[link.r] || [];
+        let read = null, theirs = room.base;
+        if (got.data) {
+          try {
+            read = await open(link.k, got.data);
+            theirs = cleanPage(read, room.base && room.base.kind);
+          } catch (e) {
+            if (!fromPush) throw e;
+            if (pushed.get(link.r) === p) pushed.delete(link.r);
+            fromPush = false;
+            try { got = await call(link.s, 'GET', `/api/rooms/${link.r}?v=${room.version}`); }
+            catch (ge) {
+              if (ended()) return;
+              if (ge.status !== 404) throw ge;
+              leave(id); keep(); host.note('That live link has ended. Your copy of the page stays.'); host.changed(); return;
+            }
+            read = got.data ? await open(link.k, got.data) : null;
+            theirs = read ? cleanPage(read, room.base && room.base.kind) : room.base;
+          }
+        }
+        const past = read ? after(pastOf(read), got.data) : st.past[link.r] || [];
         if (host.busy() || ended()) return;
         if (fromPush && pushed.get(link.r) === p) pushed.delete(link.r);
         const page = host.page(id); if (!page || !theirs) return;
@@ -836,7 +855,7 @@
     const seen = new Map(), box = new Map(), waits = new Map(), refused = new Map(), claimed = new Set(), PATIENCE = 20e3;
     const keeps = (r) => !!st.lines[r] && st.lines[r].by === st.device;
     function dropLine(r) { delete st.lines[r]; delete st.spots[r]; delete st.giving[r]; delete st.told[r]; delete st.mess[r]; for (const k of LOCAL) delete st[k][r]; forget(r); delete st.past[r]; seen.delete(r); box.delete(r); waits.delete(r); refused.delete(r); }
-    function endedLine(r) { dropLine(r); st.lines[r] = 0; }
+    function endedLine(r) { pushed.delete(r); dropLine(r); st.lines[r] = 0; }
     function keepLine(r, e) {
       const { out, ...rest } = copy(e); st.lines[r] = rest; forget(r); delete st.giving[r]; box.delete(r);
       if (out && out.length) { st.sent[r] = out.map((o) => o.n); st.said[r] = Object.fromEntries(out.map((o) => [o.n, { text: o.text }])); }
@@ -1040,16 +1059,27 @@
     }
     async function readRoom(e, v) {
       const p = pushed.get(e.r);
-      let got;
+      let got, fromPush = false;
       if (p && p.version > v) {
         pushed.delete(e.r);
         got = { version: p.version, data: p.data };
+        fromPush = true;
       } else {
         if (p) pushed.delete(e.r);
         got = await call(e.s, 'GET', `/api/rooms/${e.r}?v=${v}`);
       }
       if (!got.data) return null;
-      const read = await open(e.k, got.data), page = cleanPage(read);
+      let read, page;
+      try {
+        read = await open(e.k, got.data);
+        page = cleanPage(read);
+      } catch (err) {
+        if (!fromPush) throw err;
+        got = await call(e.s, 'GET', `/api/rooms/${e.r}?v=${v}`);
+        if (!got.data) return null;
+        read = await open(e.k, got.data);
+        page = cleanPage(read);
+      }
       return { v: got.version, text: page.text, name: page.name, n: got.data.slice(0, 8), past: after(pastOf(read), got.data) };
     }
     async function endLine(r, say) {
@@ -1172,6 +1202,7 @@
       for (const r of Object.keys(viewsIn(st.base))) { delete st.views[r]; for (const k of LOCAL) delete st[k][r]; }
       // So do its lines, except one that only this device keeps.
       for (const r of Object.keys(st.lines)) if (!keeps(r) || st.giving[r]) dropLine(r);
+      pushed.clear();
       follow(false); st.account = null; st.base = null; st.version = 0; keep(); host.changed();
     }
     async function signOut() {
@@ -1183,7 +1214,7 @@
       const a = st.account; if (!a) return;
       await call(a.server, 'DELETE', '/api/account', null, a.token);
       for (const r of liveLines()) if (!keeps(r)) keepLine(r, { ...st.lines[r], by: st.device }); // it's the only one left to
-      delete st.archive[a.id]; forget(a.id); delete st.past[a.id]; st.left = {}; st.account = null; st.base = null; st.version = 0; keep(); host.changed();
+      delete st.archive[a.id]; forget(a.id); delete st.past[a.id]; pushed.clear(); st.left = {}; st.account = null; st.base = null; st.version = 0; keep(); host.changed();
     }
 
     return {

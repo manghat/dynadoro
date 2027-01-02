@@ -11,58 +11,84 @@ type State = "opening" | "live" | "offline" | "ended" | "bad";
 const SAYS: Record<State, string> = {
   opening: "Opening…", live: "You see changes as they’re made", offline: "Can’t reach it just now, so this is how it was", ended: "This link has ended. This is how it was", bad: "",
 };
+export interface SharedWatcherPlatform {
+  look(code: string, version: number): Promise<{ version: number; page: SharedPage | null }>;
+  watchView?(code: string, handlers: {
+    onUpdate(got: { version: number; page: SharedPage }): void;
+    onVersion(version: number): void;
+    onEnded(): void;
+    onState?(wsConnected: boolean): void;
+  }): () => void;
+}
+export function createSharedWatcher(
+  code: string,
+  platform: SharedWatcherPlatform,
+  onChange: (next: { page?: SharedPage | null; state?: State }) => void,
+): () => void {
+  let version = 0, wantVersion = 0, heard = 0, busy = false, over = false, wsConnected = false, offline = false, t: ReturnType<typeof setTimeout> | undefined;
+  const schedule = () => {
+    clearTimeout(t);
+    if (over) return;
+    if (wsConnected && !offline) t = setTimeout(look, 120_000);
+    else t = setTimeout(look, Date.now() - heard < 20_000 ? 2000 : 4000);
+  };
+  const look = async () => {
+    if (busy || over || document.hidden) return; // coming back to it looks at once
+    busy = true; clearTimeout(t);
+    try {
+      const got = await platform.look(code, version); if (over) return;
+      offline = false;
+      if (got.version > version) {
+        if (got.page) { if (version) heard = Date.now(); onChange({ page: got.page }); }
+        version = got.version;
+      }
+      onChange({ state: "live" });
+    } catch (e) {
+      if (over) return;
+      const { status, wrongKey, message } = e as { status?: number; wrongKey?: boolean; message: string };
+      if (status === 404) { over = true; onChange({ state: "ended" }); }
+      else if (wrongKey || message.startsWith("not a ")) { over = true; onChange({ state: "bad" }); }
+      else { offline = true; onChange({ state: "offline" }); }
+    } finally { busy = false; }
+    if (!over && !document.hidden && wantVersion > version) { void look(); return; }
+    schedule();
+  };
+  const unwatch = platform.watchView?.(code, {
+    onUpdate(got) {
+      if (over || got.version <= version) return;
+      if (version) heard = Date.now();
+      version = got.version;
+      if (got.version > wantVersion) wantVersion = got.version;
+      offline = false;
+      onChange({ page: got.page, state: "live" });
+      schedule();
+    },
+    onVersion(v) {
+      if (v > wantVersion) wantVersion = v;
+      if (!over && v > version) void look();
+    },
+    onEnded() {
+      if (over) return;
+      over = true; clearTimeout(t); onChange({ state: "ended" });
+    },
+    onState(connected) {
+      wsConnected = connected;
+      schedule();
+    },
+  });
+  const now = () => { if (!document.hidden) void look(); };
+  void look();
+  document.addEventListener("visibilitychange", now); addEventListener("online", now);
+  return () => { over = true; clearTimeout(t); unwatch?.(); document.removeEventListener("visibilitychange", now); removeEventListener("online", now); };
+}
+
 /** Asks again every few seconds while you're looking (docs/SYNC.md, "View-only links"). Nothing is kept or sent. */
 function useShared(code: string): { page: SharedPage | null; state: State } {
   const { platform } = useShell(), [page, setPage] = useState<SharedPage | null>(null), [state, setState] = useState<State>("opening");
-  useEffect(() => {
-    let version = 0, heard = 0, busy = false, over = false, wsConnected = false, t: ReturnType<typeof setTimeout> | undefined;
-    const schedule = () => {
-      clearTimeout(t);
-      if (!over && !wsConnected) t = setTimeout(look, Date.now() - heard < 20_000 ? 2000 : 4000);
-    };
-    const look = async () => {
-      if (busy || over || document.hidden) return; // coming back to it looks at once
-      busy = true; clearTimeout(t);
-      try {
-        const got = await platform.look(code, version); if (over) return;
-        if (got.version > version) {
-          if (got.page) { if (version) heard = Date.now(); setPage(got.page); }
-          version = got.version;
-        }
-        setState("live");
-      } catch (e) {
-        if (over) return;
-        const { status, wrongKey, message } = e as { status?: number; wrongKey?: boolean; message: string };
-        if (status === 404) { over = true; setState("ended"); } else if (wrongKey || message.startsWith("not a ")) { over = true; setState("bad"); } else setState("offline");
-      } finally { busy = false; }
-      schedule();
-    };
-    const unwatch = platform.watchView?.(code, {
-      onUpdate(got) {
-        if (over || got.version <= version) return;
-        if (version) heard = Date.now();
-        version = got.version;
-        setPage(got.page);
-        setState("live");
-      },
-      onVersion(v) {
-        if (!over && v > version) void look();
-      },
-      onEnded() {
-        if (over) return;
-        over = true; clearTimeout(t); setState("ended");
-      },
-      onState(connected) {
-        wsConnected = connected;
-        if (connected) clearTimeout(t);
-        else schedule();
-      },
-    });
-    const now = () => { if (!wsConnected) void look(); };
-    void look();
-    document.addEventListener("visibilitychange", now); addEventListener("online", now);
-    return () => { over = true; clearTimeout(t); unwatch?.(); document.removeEventListener("visibilitychange", now); removeEventListener("online", now); };
-  }, [platform, code]);
+  useEffect(() => createSharedWatcher(code, platform, (next) => {
+    if ("page" in next) setPage(next.page ?? null);
+    if (next.state) setState(next.state);
+  }), [platform, code]);
   return { page, state };
 }
 

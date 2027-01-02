@@ -1452,3 +1452,130 @@ test('people roster: signed-in user syncs displayName and personId across device
   );
   assert.deepEqual(Object.keys(pruned).sort(), ['fresh', 'keep']);
 });
+test('step1-review-2: syncRoom never gives up with unsent words when direct is false and stale pushed version is present', async () => {
+  next('rev-2');
+  const a = device({ p: page(L('one - 10', 'two - 10')) }), b = device();
+  const link = await a.sync.share('p'); await a.sync.sync();
+  const bid = await b.sync.join(link.split('#p=')[1]); await b.sync.sync();
+  const info = C.readLink(link.split('#p=')[1]);
+  // Simulate room with no base yet (version 0, direct is false) + stale push v0 while B has unsent words
+  const st = JSON.parse(b.saved);
+  st.rooms[bid].base = null;
+  st.rooms[bid].version = 0;
+  b.saved = JSON.stringify(st);
+  b.sync.reload();
+  b.docs[bid].text = L('one - 15', 'two - 10');
+  b.sync.pushRoom(info.r, 0, 'stale-v0-data');
+  await b.sync.sync();
+  await a.sync.sync();
+  assert.ok(a.docs.p.text.includes('one - 15'), `unsent words lost: ${a.docs.p.text}`);
+  assert.equal(a.docs.p.text, b.docs[bid].text);
+});
+test('step1-review-3: pushed words that do not open are dropped and fall back to GET', async () => {
+  next('rev-3');
+  const a = device({ p: page('hello - 10') }), b = device();
+  const link = await a.sync.share('p'); await a.sync.sync();
+  const bid = await b.sync.join(link.split('#p=')[1]); await b.sync.sync();
+  const info = C.readLink(link.split('#p=')[1]);
+  a.docs.p.text = 'hello - 25'; await a.sync.sync();
+  // Push corrupt data for v2 into B
+  b.sync.pushRoom(info.r, 2, 'AAAAAAAAAAAAAAAAAAAAAAAAAAAA');
+  await b.sync.sync();
+  assert.equal(b.sync.status().error, '');
+  assert.equal(b.docs[bid].text, 'hello - 25');
+});
+test('step1-review-4: ending a link or signing out forgets pushed room data', async () => {
+  next('rev-4');
+  const a = device({ p: page('start - 10') }), b = device();
+  const link = await a.sync.share('p'); await a.sync.sync();
+  const bid = await b.sync.join(link.split('#p=')[1]); await b.sync.sync();
+  const info = C.readLink(link.split('#p=')[1]);
+  // Queue a bogus future v99 push on B, then stop/leave and rejoin
+  b.sync.pushRoom(info.r, 99, 'BBBBBBBBBBBBBBBBBBBBBBBBBBBB');
+  await b.sync.stop(bid);
+  const bid2 = await b.sync.join(link.split('#p=')[1]);
+  // If pushed[r] was forgotten on leave, syncing does NOT try to open v99
+  a.docs.p.text = 'start - 20'; await a.sync.sync();
+  let gets = 0;
+  b.hang = (u, o) => { if (o?.method === 'GET' && u.includes(`/api/rooms/${info.r}`)) gets++; return false; };
+  await b.sync.sync();
+  assert.equal(b.docs[bid2].text, 'start - 20');
+  assert.ok(gets >= 1);
+});
+test('step1-review-5: random concurrent edits with out-of-order, skipped, and echo pushes lose or double nothing', async () => {
+  next('rev-5');
+  let seed = 1337;
+  const rnd = (n) => (seed = (seed * 16807) % 2147483647) % n;
+  const a = device({ p: page(L('seed 0', 'seed 1', 'seed 2')) }), b = device();
+  const link = await a.sync.share('p'); await a.sync.sync();
+  const bid = await b.sync.join(link.split('#p=')[1]); await b.sync.sync();
+  const info = C.readLink(link.split('#p=')[1]);
+  const history = []; // { version, data }
+  const added = [];
+  // Deliver own echo between a successful PUT and its response reaching client.js
+  const wrapEcho = (dev) => {
+    const origUse = dev.use;
+    const host = {
+      pages: () => structuredClone(dev.docs), order: () => Object.keys(dev.docs),
+      extras: () => structuredClone({ settings: dev.settings, wins: { day: '', n: 0 }, pomoStreak: 0, run: dev.run }),
+      apply: (v) => { dev.docs = Object.fromEntries(v.order.map((id) => [id, structuredClone(v.pages[id])])); dev.settings = { ...v.settings }; dev.run = structuredClone(v.run.v); },
+      page: (id) => (dev.docs[id] ? { ...dev.docs[id] } : null),
+      applyPage: (id, p) => { Object.assign(dev.docs[id], p); },
+      addPage: (p) => { const id = `got${dev.n++}${Math.random()}`; dev.docs[id] = { ...p }; return id; },
+      branch: (id, line) => cutOut(dev.docs[id], line), title: (kind, line) => cutOut({ kind, text: line }, 0)?.name ?? '', untouched: (id) => dev.samples.has(id), busy: () => false, backup: () => {}, changed: () => {}, note: (t) => dev.notes.push(t),
+    };
+    dev.sync = C.createSync({
+      host, server: base, storage: { get: () => dev.saved, set: (s) => { dev.saved = s; } },
+      fetch: async (u, o) => {
+        const res = await fetch(u, o);
+        if (o?.method === 'PUT' && String(u).includes(`/api/rooms/${info.r}`) && res.ok) {
+          const body = JSON.parse(o.body);
+          const cloned = res.clone();
+          const ans = await cloned.json();
+          // Echo arrives via WS before HTTP response is returned to syncRoom
+          if (rnd(2)) dev.sync.pushRoom(info.r, ans.version, body.data);
+        }
+        return res;
+      },
+    });
+    void origUse;
+  };
+  wrapEcho(a); wrapEcho(b);
+
+  for (let step = 0; step < 30; step++) {
+    const target = rnd(2) ? [a, 'p', 'A'] : [b, bid, 'B'];
+    const [dev, docId, tag] = target;
+    const line = `${tag}-item-${step}`;
+    added.push(line);
+    const lines = dev.docs[docId].text.split('\n');
+    lines.splice(rnd(lines.length + 1), 0, line);
+    dev.docs[docId].text = lines.join('\n');
+
+    await dev.sync.sync();
+    const cur = await (await fetch(`${base}/api/rooms/${info.r}?v=0`)).json();
+    history.push(cur);
+
+    // Randomly deliver latest, skipped, or out-of-order push to the other device
+    const other = dev === a ? b : a;
+    const mode = rnd(4);
+    if (mode === 0) {
+      other.sync.pushRoom(info.r, cur.version, cur.data);
+    } else if (mode === 1 && history.length >= 2) {
+      // Out-of-order: latest then older
+      const older = history[rnd(history.length - 1)];
+      other.sync.pushRoom(info.r, cur.version, cur.data);
+      other.sync.pushRoom(info.r, older.version, older.data);
+    } else if (mode === 2 && history.length >= 3) {
+      // Older only, then later sync skips directly to newest
+      const older = history[rnd(history.length - 1)];
+      other.sync.pushRoom(info.r, older.version, older.data);
+    }
+    if (rnd(2)) await other.sync.sync();
+  }
+  await a.sync.sync(); await b.sync.sync(); await a.sync.sync();
+  assert.equal(a.docs.p.text, b.docs[bid].text);
+  const finalLines = a.docs.p.text.split('\n');
+  for (const item of added) {
+    assert.equal(finalLines.filter((x) => x === item).length, 1, `item ${item} count mismatch in:\n${a.docs.p.text}`);
+  }
+});
