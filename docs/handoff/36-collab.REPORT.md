@@ -1,4 +1,4 @@
-# 36: Collaboration (Steps 1 to 3) — Report
+# 36: Collaboration (Steps 1 to 4) — Report
 
 Branch: `collab` (in `/Users/ashwinmanghat/Documents/Code/products/dynadoro-wt/collab`). Nothing deployed, pushed, merged, or installed.
 
@@ -44,32 +44,54 @@ Branch: `collab` (in `/Users/ashwinmanghat/Documents/Code/products/dynadoro-wt/c
   - Active remote collaborators appear as coloured pills beside the page title and as a quiet coloured vertical bar, soft tint, and compact name badge on their line in `.lg-under`/`.lg-over` without shifting text or covering controls on the right.
   - View-only links never display presence pills or marks.
 
+### Step 4: `@mentions`
+- **Parsing, tokens & legacy key migration (`packages/core/src/text.ts`, `parse.ts`, `tokens.ts`, `links.ts`, `state.ts`, `types.ts`, `index.ts`, mirrored in `web/app.js`):**
+  - Added `MENTION_RE = /(^|[\s(])@(\p{L}[\p{L}\p{N}_-]*)/gu`, `mentionsOf`, `stripMentions`, and `keyPart`. Ignores `Email @ 20` size separators, email addresses (`bob@example.com`), inline code, code blocks, URLs, and wiki/Markdown links.
+  - Stripped `@mentions` when computing task/group keys (`parseLines`) and resolving linked steps (`norm`, `linkedStep`), while keeping `@name` visible in the line/timer title (e.g. `Call @sam - 15m`) and keeping mention-only lines non-empty (`@sam`).
+  - Extended `tidyKey` / `tidyDocKeys` / `tidyKeys` (called on boot, `migrate()`, `core.replace()`, and `rows()`/`view()`/`summary()`) so existing `doc.progress`, `took`, `folded`, `zoom`, and `run` keys containing `@name` fall back and migrate cleanly without losing logged pomodoros (using `Math.max` when both keys exist).
+  - Emits `hl-mention` tokens (`data-m`) in both `packages/core` and `web/app.js`; rendered as subtle warm chips in `.hl-mention` (`apps/web/src/editor/ledger.css`, `web/styles.css`, `apps/web/src/editor/decorate.ts`, and `apps/web/src/shell/line.tsx`) including on view-only links where presence stays hidden.
+- **Handles, collisions, unread badges & local notifications (`apps/web/src/platform/mentions.ts`, `presence-line.ts`, `sync.ts`, `device.ts`, `index.ts`, `mac.ts`):**
+  - `resolveMentionPeople` derives deterministic lowercase handles from named collaborators in `client.people(docId)` sorted by `personId`, excluding unnamed/removed guests and resolving collisions as `@sam`, `@sam-2`, `@sam-3`.
+  - `findNewMentions` detects newly introduced lines mentioning your handle on remote sync (buffered in `sync.ts` until `client.sync()` finishes merging the latest room `people` roster), ignoring local edits, initial joins, line shifts, edits to lines that already mention you, code blocks, emails, and links.
+  - When mentioned while on another page or with the tab hidden, marks the page unread (`platform.mentions`) and fires a local `Notification` (`Mentioned on <page>`, clean line preview, tag `dynadoro-mention-<roomId>`, clicking opens the page). Opening or returning to the page clears the badge.
+- **Autocomplete & sidebar UI (`apps/web/src/editor/controller.ts`, `Ledger.tsx`, `KeyRow.tsx`, `gestures.ts`, `apps/web/src/shell/page.tsx`, `side-row.tsx`, `tree.tsx`, `plan-rows.tsx`, `sidebar.tsx`, `sheets.tsx`, `phone.tsx`):**
+  - Typing `@` (after start-of-line, whitespace, or `(`) suggests named collaborators with colour dot and display-name hint, filtering by handle or name and inserting `@handle ` on pick (also fixed `gestures.ts` so clicking an autocomplete popup hanging below the last line isn't intercepted by `c.focus("end")`).
+  - Displays a quiet `@` mention badge on sidebar page rows, pinned rows, collapsed folders, collapsed `Other plans`, the folded sidebar rail, and the phone Pages button/sheet until opened.
+
 ## What was tested and results
 
 | Suite | Command | Result |
 |---|---|---|
 | Type checks | `bun run check-types` | Passed (5/5 packages) |
 | Lint | `bun run lint` | Passed (0 warnings, 0 errors across 229 files) |
-| Classic JS syntax | `node --check web/sync/client.js && node --check web/sync/merge.js` | Passed |
-| `@dynadoro/core` unit | `bun run --cwd packages/core test` | Passed (15/15 files, 153/153 tests) |
+| Classic JS syntax | `node --check web/app.js && node --check web/sync/client.js && node --check web/sync/merge.js` | Passed |
+| `@dynadoro/core` unit | `bun run --cwd packages/core vitest run --maxWorkers=4` | Passed (16/16 files, 160/160 tests, including new `mentions.test.ts` 7/7, `shipped.test.ts`, and `page.test.ts` oracle) |
 | `@dynadoro/sync` unit | `bun run --cwd packages/sync test` | Passed (3/3 files, 109/109 tests) |
 | `@dynadoro/edge` Worker/DO | `bun run --cwd apps/edge test` | Passed (11/11 tests, including `ver` with `data`, `peers`, `here` relay, 429/413/403 limits, zero SQLite writes) |
-| `apps/web` unit | `bun run --cwd apps/web test` | 18/19 files, 149/150 tests passed. 1 pre-existing failure: `src/platform/test/clock.test.ts:34` expects uppercase `[AP]M` while this Mac's locale formats lowercase `pm` (verified identical on `main`). Includes new `shared-view.test.ts` (4/4), `presence.test.ts` (5/5), and `ws-sync.test.ts` (4/4). |
-| Sync suite (plain) | `node --test tests/sync.test.mjs` | Passed (128/128 passed, 6 Redis-only skipped). Includes concurrent names, word-write-preserves-roster, 2.18 drops `people`, `ver` push with unsent/out-of-order/skipped/echo random test, and all review regression tests. |
-| Sync suite (`STORE=edge`) | `STORE=edge node --test tests/sync.test.mjs` | 127/128 passed during parallel run with Playwright (`seed 32676` under `and a Mac on 2.10` failed once under heavy CPU contention); rerun of all 12 seeds of `and a Mac on 2.10:` without contention passed 2/2 tests (12/12 runs each). |
-| Playwright e2e (collab) | `bun run --cwd apps/web e2e collab-step1.spec.ts collab-step2.spec.ts collab-step3.spec.ts` | Passed on `desktop` and `phone` (verified zero `GET /api/views/` polling, zero room `GET`s after `PUT`, guest naming & persistence, pills & line marks, zero text shift, right controls clear, line move/delete, page switch away/return, view-only hidden). |
+| `apps/web` unit | `bun run --cwd apps/web test` | 19/20 files, 157/158 tests passed. 1 pre-existing failure: `src/platform/test/clock.test.ts:34` expects uppercase `[AP]M` while this Mac's locale formats lowercase `pm` (verified identical on `main`). Includes `mentions.test.ts` (8/8), `shared-view.test.ts` (4/4), `presence.test.ts` (5/5), and `ws-sync.test.ts` (4/4). |
+| Sync suite (plain) | `node tests/sync.test.mjs` | Passed (128/128 passed, 6 Redis-only skipped). |
+| Sync suite (`STORE=edge`) | `STORE=edge node tests/sync.test.mjs` | 126/128 passed in full run (`seed 32676` flaked on `2.12` and `2.10` under Wrangler load); immediate re-run of `STORE=edge node --test --test-name-pattern="and a Mac on 2\.(10|12):"` passed 3/3 (0 fail). |
+| Playwright e2e (collab + editor-live) | `bun run --cwd apps/web e2e e2e/collab-step1.spec.ts e2e/collab-step2.spec.ts e2e/collab-step3.spec.ts e2e/collab-step4.spec.ts e2e/editor-live.spec.ts --project=desktop --project=phone` | Passed (23 passed, 15 desktop-only skipped on phone, 0 failed). Step 4 verified unnamed guest exclusion, `@sam`/`@sam-2` collisions, `Email @ 20` & email ignore, editor + view-only chips (presence hidden on view-only), sidebar badge + local notification on another page, and badge clear on open. |
 | Playwright e2e (full) | `bun run --cwd apps/web e2e --workers=2` | 531 passed, 296 skipped, 5 failed: 4 are `dates.spec.ts:66` (`Ahead` Week view dark/light on desktop/phone — pre-existing on `main` when run on Sunday Jan 3 2027 because `today + 3` falls in next Mon–Sun week); the 1 collab failure (`[phone] collab-step3.spec.ts` clicking hidden sidebar button) was fixed in `b1c049b` and re-verified passing on both `phone` and `desktop` (2/2). |
 
-## Screenshots (pills and quiet line mark)
+## Screenshots
 
+### Presence (pills and quiet line mark)
 - Desktop dark: `docs/handoff/36-collab/presence-desktop-dark.png`
 - Desktop light: `docs/handoff/36-collab/presence-desktop-light.png`
 - Phone dark (390×844): `docs/handoff/36-collab/presence-phone-dark.png`
 - Phone light (390×844): `docs/handoff/36-collab/presence-phone-light.png`
 
+### Mentions (autocomplete, chips, view-only, sidebar badge)
+- Autocomplete (dark): `docs/handoff/36-collab/mentions-autocomplete-dark.png`
+- Editor chips (desktop dark): `docs/handoff/36-collab/mentions-chips-desktop-dark.png`
+- Editor chips (desktop light): `docs/handoff/36-collab/mentions-chips-desktop-light.png`
+- View-only chips, presence hidden (light): `docs/handoff/36-collab/mentions-viewonly-light.png`
+- Sidebar mention badge (desktop dark): `docs/handoff/36-collab/mentions-badge-desktop-dark.png`
+
 ## What wasn't tested / done
 
-- Steps 4 (`@mentions`) and 5 (`bells`) are not started yet; waiting for review of Steps 1–3 per `docs/handoff/36-collab-2.md`.
+- Step 5 (`bells`) is not started yet; stopping here for Claude's review of Step 4 per `docs/handoff/36-collab-2.md`.
 - Real Durable Object duration (GB-s) billing under load cannot be measured without deploying to the test Worker (left open).
 - Native Mac WKWebView runtime test (per brief, `./build.sh --install` was not run and `~/Library/Application Support/Tempo/` was not touched).
 

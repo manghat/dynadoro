@@ -5,18 +5,19 @@ import { useAskAway } from "./ask";
 import { Band, Clock } from "./clock";
 import { counting, Fill } from "./run-card";
 import { useCore, useShell } from "./shell";
+import { useUnreadMentions } from "./side-row";
 import { useCurrent } from "./sidebar";
 
 /** The phone's menu bar: pages, the run (or Start), new. It steps aside for the key row while you type. */
 export function ThumbBar({ away }: { away: boolean }) {
-  const s = useShell(), core = useCore(), here = useCurrent(), doc = s.page(), r = core.run(), rest = !!r && (r.isBreak || r.won), live = !!r && counting(r), ask = useAskAway();
+  const s = useShell(), core = useCore(), unread = useUnreadMentions(), here = useCurrent(), doc = s.page(), r = core.run(), rest = !!r && (r.isBreak || r.won), live = !!r && counting(r), ask = useAskAway();
   const p = doc && core.summary(doc), idle = !r || (r.phase === "done" && r.docId !== doc?.id), can = here.k === "page" && p?.canStart;
-  const side = "grid size-14 shrink-0 place-items-center rounded-full bg-raised text-ink-2 shadow-bar ring-1 ring-line-hi transition-transform active:scale-94";
+  const side = "relative grid size-14 shrink-0 place-items-center rounded-full bg-raised text-ink-2 shadow-bar ring-1 ring-line-hi transition-transform active:scale-94";
   return (
     <div inert={away} className={cn("fixed inset-x-0 bottom-0 z-30 transition-[transform,opacity] duration-200", away && "translate-y-full opacity-0")}>
       <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 -top-8 bottom-0 bg-linear-to-t from-page from-55% to-transparent" />
       <nav aria-label="Timer and pages" className="relative flex items-center gap-2.5 px-4 pt-1.5 pb-[calc(max(var(--safe-b),10px)+4px)]">
-        <button type="button" aria-label="Pages" onClick={() => s.ui.set({ sheet: "pages" })} className={side}>{p ? <Ring frac={p.frac} live={p.running} size={24} stroke={2.4} /> : null}</button>
+        <button type="button" aria-label={unread.size ? "Pages, new mention" : "Pages"} onClick={() => s.ui.set({ sheet: "pages" })} className={side}>{p ? <Ring frac={p.frac} live={p.running} size={24} stroke={2.4} /> : null}{unread.size > 0 && <span data-mention-badge aria-hidden="true" className="absolute top-1.5 right-1.5 size-2.5 rounded-full bg-focus-b ring-2 ring-raised" />}</button>
         {idle && ask ? (
           <button type="button" aria-haspopup="dialog" onClick={() => s.ui.set({ sheet: "run" })} className="flex h-14 min-w-0 flex-1 flex-col justify-center rounded-full bg-raised px-5 text-left leading-tight shadow-bar ring-1 ring-line-hi transition-transform active:scale-98"><span className="text-[13px] font-medium text-rest-ink first-letter:uppercase">{ask.label}</span><span className="truncate text-[13.5px] text-ink-2">{ask.title}</span></button>
         ) : idle ? (

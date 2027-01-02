@@ -18,7 +18,7 @@ import { emptySay, treeOf, treeRows } from "./side";
 import { SheetOver } from "./side-menu";
 import { allTags, TagRow, useCurrent } from "./sidebar";
 import { useSize } from "./size";
-import { Glyph, NameField, Num, tipOf } from "./side-row";
+import { Glyph, MentionBadge, NameField, Num, tipOf, useUnreadMentions } from "./side-row";
 import { command } from "./use-keys";
 
 export function Sheets() {
@@ -45,13 +45,14 @@ function PageSheet({ doc }: { doc: Doc }) {
 }
 /** Pinned pages, then every folder and page, then tags. Search sits at the thumb, and the list answers as you type. */
 function PagesSheet({ open, onClose }: { open: boolean; onClose(): void }) {
-  const s = useShell(), { side } = s, core = useCore(), here = useCurrent(), [q, setQ] = useState(""), keys = useListKeys(q), tags = allTags(core), edit = side.ui.use((u) => u.edit), facts = core.side.facts(), pins = core.side.pins();
+  const s = useShell(), { side } = s, core = useCore(), unread = useUnreadMentions(), here = useCurrent(), [q, setQ] = useState(""), keys = useListKeys(q), tags = allTags(core), edit = side.ui.use((u) => u.edit), facts = core.side.facts(), pins = core.side.pins();
   const row = (n: SideNode, d: number, pin?: boolean) => {
     const f = facts(n), shown = !!n.path && !core.side.isShut(n.path), cur = here.k === "page" && here.id === n.id, holds = !!n.path && !shown && here.k === "page" && `${core.doc(here.id)?.dir}/`.startsWith(`${n.path}/`);
+    const mentioned = n.path ? !shown && [...unread].some((id) => `${core.doc(id)?.dir}/`.startsWith(`${n.path}/`)) : unread.has(n.id);
     return <div key={n.id} style={{ paddingLeft: d * 18 }} className={cn("flex items-center rounded-lg", cur && !pin && "bg-panel-hi", f.aside && !cur && "opacity-50")}>
       {edit?.id === n.id && !pin ? <div className="flex h-13 flex-1 items-center gap-3.5 px-2.5"><Glyph n={n} f={f} open={shown} size={22} /><NameField n={n} className="h-10 text-[17px]" /></div>
-        : <button type="button" aria-current={cur ? "page" : undefined} aria-expanded={n.path ? shown : undefined} aria-label={`${n.name}, ${tipOf(n, f)}`} onClick={() => (n.path ? side.fold(n.path) : s.openPage(n.id))} className="flex min-h-13 min-w-0 flex-1 items-center gap-3.5 rounded-lg py-2 pr-1 pl-2.5 text-left active:bg-panel-hi">
-          <Glyph n={n} f={f} open={shown} size={22} /><span className={cn("min-w-0 flex-1 truncate text-[17px]", (n.path || cur) && "font-medium")}>{n.name}{holds && <span className="ml-2 inline-block size-1.5 rounded-full bg-focus-b align-middle" />}</span><Num core={core} n={n} f={f} shut={!shown} className="text-[15px]" />
+        : <button type="button" data-n={n.id} aria-current={cur ? "page" : undefined} aria-expanded={n.path ? shown : undefined} aria-label={`${n.name}, ${tipOf(n, f)}${mentioned ? ", mentioned you" : ""}`} onClick={() => (n.path ? side.fold(n.path) : s.openPage(n.id))} className="flex min-h-13 min-w-0 flex-1 items-center gap-3.5 rounded-lg py-2 pr-1 pl-2.5 text-left active:bg-panel-hi">
+          <Glyph n={n} f={f} open={shown} size={22} /><span className={cn("min-w-0 flex-1 truncate text-[17px]", (n.path || cur) && "font-medium")}>{n.name}{holds && <span className="ml-2 inline-block size-1.5 rounded-full bg-focus-b align-middle" />}</span>{mentioned && <MentionBadge className="h-5 px-2 text-[12px]" />}<Num core={core} n={n} f={f} shut={!shown} className="text-[15px]" />
         </button>}
       {!pin && <IconButton label={`More for ${n.name}`} aria-haspopup="menu" onClick={(e) => { side.pick(n.id); side.menu(n.id, e.currentTarget.getBoundingClientRect()); }} className="text-faint"><Ellipsis size={19} /></IconButton>}
     </div>;

@@ -73,7 +73,7 @@ export function gestures(c: Controller, page: HTMLElement, onSwipe: (s: Swipe | 
   on(page, "mousemove", (e) => { if (!c.touch) c.hover(c.itemAtY(e.clientY)); });
   on(page, "mouseleave", () => c.hover(-1));
   // Below the last line is still the page.
-  on(page, "mousedown", (e) => { if (e.button === 0 && !(e.target as Element).closest("button, a, textarea, .cm-content, .lg-slot") && e.clientY > view.contentDOM.getBoundingClientRect().bottom) { e.preventDefault(); c.focus("end"); } });
+  on(page, "mousedown", (e) => { if (e.button === 0 && !(e.target as Element).closest("button, a, textarea, .cm-content, .lg-slot, .lg-ac, .lg-chip") && e.clientY > view.contentDOM.getBoundingClientRect().bottom) { e.preventDefault(); c.focus("end"); } });
   on(page, "pointerdown", (e) => {
     const g = (e.target as Element).closest<HTMLElement>("[data-grip]"); if (!g || e.button || e.pointerType === "touch" || e.altKey || e.metaKey || e.ctrlKey || e.shiftKey) return;
     let l: Lift | null = null, failed = false;

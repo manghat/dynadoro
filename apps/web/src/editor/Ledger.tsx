@@ -171,7 +171,7 @@ function SwipeLayer({ c, s, w, close }: { c: Controller; s: Shot; w: Swipe; clos
 }
 function Suggest({ c, at }: { c: Controller; at: Shot["hang"] }) {
   const s = c.suggest; if (!s || !at || at.token) return null;
-  return <div className="lg-ac" role="listbox" aria-label="Suggestions" style={{ left: at.left, top: at.top }}>{s.items.map((x, i) => <div role="option" aria-selected={i === s.i} key={x.label} className={i === s.i ? "on" : ""} onMouseDown={(e) => { e.preventDefault(); c.pick(i); }}><b style={x.color ? { color: `var(--tc-${x.color})` } : undefined}>{x.label}</b><span>{x.hint}</span></div>)}</div>;
+  return <div className="lg-ac" role="listbox" aria-label="Suggestions" style={{ left: at.left, top: at.top }}>{s.items.map((x, i) => <div role="option" aria-selected={i === s.i} key={x.label} className={i === s.i ? "on" : ""} onMouseDown={(e) => { e.preventDefault(); c.pick(i); }}><b style={x.color ? { color: `var(--tc-${x.color})` } : undefined}>{x.dot && <i className="lg-ac-dot" style={{ background: x.dot }} aria-hidden />}{x.label}</b><span>{x.hint}</span></div>)}</div>;
 }
 /** The caret inside a link or tag offers to open it: there's no ⌘-click on a phone. */
 function Chip({ c, s }: { c: Controller; s: Shot }) {

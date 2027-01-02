@@ -3,7 +3,7 @@ import { Button, IconButton, Kbd } from "@dynadoro/ui/components/button";
 import { cn } from "@dynadoro/ui/lib/utils";
 import { ArrowLeft, ChevronDown, ChevronUp, Ellipsis, Play, Search, Share, X } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
-import type { PeerPresence } from "./ports";
+import type { MentionPerson, PeerPresence } from "./ports";
 import { CameDue, DueChip, FreshDay, LineDates } from "./due";
 import { Guide } from "./guide";
 import { keyFor } from "./keys";
@@ -18,6 +18,7 @@ import { TryList } from "./try-list";
 const PageMenus = later(() => import("./menus").then((m) => m.PageMenus)), ShareMenu = later(() => import("./menus").then((m) => m.ShareMenu));
 const NOOP_SUB = () => () => {};
 const EMPTY_PEERS: PeerPresence[] = [];
+const EMPTY_MENTIONS: MentionPerson[] = [];
 
 export function PageView({ id, at, tag }: { id: string; at?: string; tag?: string }) {
   const s = useShell(), core = useCore(), size = useSize(), phone = size === "phone", touch = useTouch(), doc = core.doc(id), find = s.ui.use((u) => u.find);
@@ -43,6 +44,7 @@ export function PageView({ id, at, tag }: { id: string; at?: string; tag?: strin
     was.current = zoom; s.openPage(id, { at: zoom ?? null, tag, replace: quiet, keep: quiet });
   }, [zoom, doc, core, s, id, tag]);
   const peers = useSyncExternalStore(s.platform.presence?.subscribe ?? NOOP_SUB, () => s.platform.presence?.peers(id) ?? EMPTY_PEERS);
+  const mentions = useSyncExternalStore(s.platform.mentions?.subscribe ?? NOOP_SUB, () => s.platform.mentions?.people(id) ?? EMPTY_MENTIONS);
   const reportHere = () => {
     if (!s.platform.presence) return;
     const d = core.doc(id);
@@ -53,7 +55,7 @@ export function PageView({ id, at, tag }: { id: string; at?: string; tag?: strin
   };
   // Looking for something on one page isn't looking for it on the next.
   useEffect(() => () => { s.ui.set({ find: null }); }, [s, id]);
-  useEffect(() => { reportHere(); return () => { s.platform.presence?.setAway(id); }; }, [s, id]);
+  useEffect(() => { s.platform.mentions?.setViewing(id); reportHere(); return () => { s.platform.mentions?.setViewing(null); s.platform.presence?.setAway(id); }; }, [s, id]);
   const seen = () => { const r = core.run(), on = !!r && r.docId === id && r.line >= 0 && !!s.ledger.current?.sees(r.line); if (on !== s.ui.get().runSeen) s.ui.set({ runSeen: on }); const a = core.ask(), asked = !!a && a.docId === id && !!s.ledger.current?.sees(a.line); if (asked !== s.ui.get().askSeen) s.ui.set({ askSeen: asked }); reportHere(); };
   useEffect(() => { seen(); addEventListener("scroll", seen, { passive: true }); addEventListener("resize", seen); let frame = 0; const off = core.subscribe(() => { cancelAnimationFrame(frame); frame = requestAnimationFrame(seen); }); return () => { cancelAnimationFrame(frame); /* or it would answer for the page you just left */ removeEventListener("scroll", seen); removeEventListener("resize", seen); off(); s.ui.set({ runSeen: false, askSeen: false }); }; });
   if (!doc) return null;
@@ -65,7 +67,7 @@ export function PageView({ id, at, tag }: { id: string; at?: string; tag?: strin
       {z ? <ZoomHead doc={doc} z={z} /> : <Head doc={doc} phone={phone} peers={peers} />}
       {find && <FindBar q={find.q} i={i} n={hits.length} current={hits[i]?.line} docId={id} />}
       {tag && <div data-t={tag} className="mb-3 flex items-center gap-3 rounded-lg bg-tag/7 py-1.5 pr-1.5 pl-3.5 text-[13px] ring-1 ring-inset ring-tag/18"><span className="font-semibold text-tag">#{tag}</span><span className="flex-1 text-muted">picked out on this page</span><Button look="quiet" onClick={() => s.openTag(tag)}>Every page</Button><Button look="quiet" onClick={() => s.openPage(id, { at: at ?? null, keep: true })}>Clear</Button></div>}
-      <Ledger ref={(h) => { s.ledger.current = h; }} core={core} doc={doc} touch={touch} tag={tag} peers={peers} search={find?.q.trim() ? { q: find.q, current: hits[i]?.line ?? -1 } : null}
+      <Ledger ref={(h) => { s.ledger.current = h; }} core={core} doc={doc} touch={touch} tag={tag} peers={peers} mentions={mentions} search={find?.q.trim() ? { q: find.q, current: hits[i]?.line ?? -1 } : null}
         focusMode={core.state.settings.focusMode && !!mine && mine.phase !== "done" && mine.line >= 0} onView={seen} onResult={s.told} dates={s.dates.ledger} onDown={() => !!s.dates.ui?.focusArrivals()}
         onOpenTag={(t) => s.openPage(id, { at: at ?? null, tag: t })} onZoom={(key) => s.openPage(id, { at: key })} onLineMenu={(line, rect) => s.ui.set({ side: { at: rect, rows: [], line: { docId: id, line, text: s.core.doc(id)?.text } } })} onPlanFor={(line, rect) => s.ui.set({ planFor: { docId: id, line, at: rect, text: s.core.doc(id)?.text ?? "" } })}
         onOpenLink={(link) => openLink(link)} onGoTo={(docId, line) => s.openPage(docId, { line, glow: true })} onUp={z ? () => { const h = document.querySelector<HTMLTextAreaElement>("[data-line-name]"); h?.focus(); h?.setSelectionRange(h.value.length, h.value.length); } : undefined} />

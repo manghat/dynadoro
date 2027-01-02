@@ -4,7 +4,7 @@ import type { Base, PLine, Task } from "./ctx";
 import type { Clock } from "./clock";
 import type { Parse } from "./parse";
 import type { Rollup } from "./rollup";
-import { LINK_SEP_RE, TAG_RE, WIKI_RE, plainText, plural, tagHas } from "./text";
+import { LINK_SEP_RE, MENTION_RE, TAG_RE, WIKI_RE, plainText, plural, tagHas } from "./text";
 import { DEFAULT_SETTINGS } from "./state";
 
 export type Target = { doc: Doc; line: PLine | null; url?: undefined } | { url: string; doc?: undefined; line?: undefined };
@@ -17,7 +17,7 @@ interface Suggestion { insert: string; label: string; sub: string; t: string; st
 const normMemo = new Map<string, string>();
 export function norm(name: string | null | undefined): string {
   const s = String(name || ''); let had = normMemo.get(s);
-  if (had == null) { if (normMemo.size > 5000) normMemo.clear(); normMemo.set(s, (had = plainText(s).replace(TAG_RE, '$1').toLowerCase().replace(/\s+/g, ' ').trim())); }
+  if (had == null) { if (normMemo.size > 5000) normMemo.clear(); normMemo.set(s, (had = plainText(s).replace(TAG_RE, '$1').replace(MENTION_RE, '$1').toLowerCase().replace(/\s+/g, ' ').trim())); }
   return had;
 }
 const linkable = (l: PLine) => l.type !== 'blank' && l.type !== 'q' && l.type !== 'sub' && !!l.title;
@@ -111,7 +111,7 @@ export function makeLinks(c: Base & Parse & Rollup & Clock) {
   // A plan line that opens with a link to a step in a project (`[[Launch › Copy]] - 2p`; tags, a (note) or ` - a date`
   // may follow, other words make it a line of its own) stands for that step: what runs here is logged there, and its check follows. Links to a whole page or a branch only link.
   function linkedStep(planDoc: Doc, name: string): { doc: Doc; line: Task } | null {
-    const m = String(name || '').replace(TAG_RE, '$1').trim().match(/^\[\[([^[\]\n]+)\]\](?:\s*\([^()]*\))?(?:\s*[-–—:|]\s.*)?$/);
+    const m = String(name || '').replace(TAG_RE, '$1').replace(MENTION_RE, '$1').trim().match(/^\[\[([^[\]\n]+)\]\](?:\s*\([^()]*\))?(?:\s*[-–—:|]\s.*)?$/);
     const r = m && resolveLink(m[1]!, planDoc);
     return r && r.doc && r.doc.kind === 'project' && r.line && isTask(r.line) ? { doc: r.doc, line: r.line } : null;
   }

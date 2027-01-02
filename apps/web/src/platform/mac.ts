@@ -24,6 +24,7 @@ import type { PeerPresence, Platform, PlatformStatus, SettingsSection, ShellHost
 const EMPTY_PEERS: PeerPresence[] = [];
 import type { Inside } from "./index";
 import { copyText, packPage, SHARE_AT, unpackPage } from "./links";
+import { createMentions } from "./mentions";
 import { watchView } from "./view-watch";
 import { tried, watchTried } from "@/state/tried";
 import { importFiles } from "./files";
@@ -782,6 +783,8 @@ export async function createMacPlatform(): Promise<Platform & { inside: Inside; 
     origChanged();
   };
 
+  let viewingDocId: string | null = null;
+  let mentionsRef: ReturnType<typeof createMentions> | null = null;
   const sync = lateSync(
     {
       core,
@@ -791,9 +794,30 @@ export async function createMacPlatform(): Promise<Platform & { inside: Inside; 
       origin: HOSTED_SERVER,
       isSample: () => false,
       say: (t, ms) => say(t, undefined, ms),
+      onSyncedText: (docId, oldText, newText) => mentionsRef?.onSyncedText(docId, oldText, newText),
+      onRosterChange: () => mentionsRef?.refresh(),
     },
     engine,
   );
+  const mentions = createMentions({
+    getDocs: () => core.state.docs,
+    getActiveDocId: () => viewingDocId,
+    isHidden: () => document.hidden,
+    isShared: (docId) => !!sync.client.linked(docId),
+    getRoomId: (docId) => sync.client.linked(docId)?.r ?? null,
+    getPeople: (docId) => sync.client.people(docId),
+    getMyPersonId: (docId) => sync.client.personId(docId),
+    getMyName: () => String(core.state.settings.displayName ?? "").replace(/[\r\n\t]+/g, " ").trim().slice(0, 40),
+    notify: (title, body, opts) => {
+      if (typeof Notification !== "undefined" && Notification.permission === "granted") {
+        try {
+          const n = new Notification(title, { body, tag: opts.tag, silent: opts.silent });
+          n.onclick = () => { focus(); n.close(); tell((s) => s.openPage(opts.docId)); };
+        } catch { /* WKWebView may disallow web Notification */ }
+      }
+    },
+  });
+  mentionsRef = mentions;
 
   const deviceStub = {
     view: live({ notify: "on" as const, wakeLock: false, canInstall: false, installed: true, ios: false, kept: true, prefs: { awake: false, asked: {} } }),
@@ -1219,7 +1243,7 @@ export async function createMacPlatform(): Promise<Platform & { inside: Inside; 
     }
   };
   sync.view.subscribe(refresh);
-  core.subscribe(refresh);
+  core.subscribe(() => { refresh(); mentions.refresh(); });
 
   const syncRows = soon(async () => {
     const [ui] = await Promise.all([import("./ui/sync-settings"), sync.ready()]);
@@ -1374,6 +1398,13 @@ export async function createMacPlatform(): Promise<Platform & { inside: Inside; 
       subscribe: (fn) => sync.presence.subscribe(fn),
       setLine: (docId, line, words) => sync.setHere(docId, line, words),
       setAway: (docId) => sync.setAway(docId),
+    },
+    mentions: {
+      people: (docId) => mentions.people(docId),
+      unread: () => mentions.unread(),
+      subscribe: (fn) => mentions.subscribe(fn),
+      clear: (docId) => mentions.clear(docId),
+      setViewing(docId) { viewingDocId = docId; if (docId && !document.hidden) mentions.clear(docId); },
     },
     openLink,
     SyncSettings: syncRows.Rows,

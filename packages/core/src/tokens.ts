@@ -6,7 +6,7 @@
 import type { Kind, Token } from "./types";
 import type { PLine } from "./ctx";
 import type { Links } from "./links";
-import { BREAK_RE, BULLET_RE, MDLINK_RE, MD_BOX_RE, MD_CODE_RE, MD_EMPH, SUB_RE, TAG_RE, TAIL_RE, URL_RE, WIKI_RE, DATE_TOK, cutDates, cutHalf, isComment, isQuestion, leadOf, linkSpans, taskMatch } from "./text";
+import { BREAK_RE, BULLET_RE, MDLINK_RE, MD_BOX_RE, MD_CODE_RE, MD_EMPH, MENTION_RE, SUB_RE, TAG_RE, TAIL_RE, URL_RE, WIKI_RE, DATE_TOK, cutDates, cutHalf, isComment, isQuestion, leadOf, linkSpans, taskMatch } from "./text";
 
 const web = (u: string) => (/^www\./i.test(u) ? "https://" + u : u);
 type Span = [from: number, to: number];
@@ -31,9 +31,13 @@ export function makeTokens({ resolveLink }: Links) {
       }
       for (const m of s.matchAll(URL_RE)) {
         const x = a + m.index, y = x + m[0].length;
-        if (!taken.some(([p, q]) => x < q && y > p)) add(x, y, "hl-link", { href: web(m[0]) });
+        if (!taken.some(([p, q]) => x < q && y > p)) { taken.push([x, y]); add(x, y, "hl-link", { href: web(m[0]) }); }
       }
       for (const m of s.matchAll(TAG_RE)) add(a + m.index + m[1]!.length, a + m.index + m[0].length, "hl-tag", { tag: m[2]!.toLowerCase() });
+      if (s.includes("@")) for (const m of s.matchAll(MENTION_RE)) {
+        const x = a + m.index + m[1]!.length, y = a + m.index + m[0].length;
+        if (!taken.some(([p, q]) => x < q && y > p)) add(x, y, "hl-mention", { mention: m[2]!.toLowerCase() });
+      }
     }
     function marked(cls: string, a: number, b: number, n: number, inner?: () => void) {
       add(a, b, cls); add(a, a + n, "md-mk"); inner?.(); add(b - n, b, "md-mk");

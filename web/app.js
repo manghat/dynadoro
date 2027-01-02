@@ -220,11 +220,15 @@ Marketing and planning - 3
   // `#` then a letter is a tag (#work/clients nests under #work); `#` then anything else (`# later`, `##`) is a comment.
   const isComment = (t) => /^(#(?!\p{L})|\/\/)/u.test(t);
   const TAG_RE = /(^|[\s(])#(\p{L}[\p{L}\p{N}_-]*(?:\/[\p{L}\p{N}_-]+)*)/gu;
+  const MENTION_RE = /(^|[\s(])@(\p{L}[\p{L}\p{N}_-]*)/gu;
+  const MENTION_PAREN_RE = /(^|\s)\(\s*@\p{L}[\p{L}\p{N}_-]*(?:\s+@\p{L}[\p{L}\p{N}_-]*)*\s*\)/gu;
   // [[Page]] or [[Page › Line]] links one page to another (docs/PRODUCT.md, "Tags and links"); [label](https://…) links to the web.
   const WIKI_RE = /\[\[([^[\]\n]+?)\]\]/g;
   const MDLINK_RE = /\[([^[\]\n]+)\]\(((?:https?:\/\/|www\.)[^\s)]+)\)/gi;
   const LINK_SEP_RE = /\s*›\s*/;
   const tagsOf = (t) => [...t.matchAll(TAG_RE)].map((m) => m[2].toLowerCase());
+  const stripMentions = (s) => (s.includes('@') ? s.replace(MENTION_PAREN_RE, '$1').replace(MENTION_RE, '$1').replace(/\s+/g, ' ').trim() : s);
+  const keyPart = (s) => { const a = stripMentions(s) || s; return /[-–—:|=@]$/.test(a) ? (a.replace(/\s+[-–—:|=@]+$/, '') || a) : a; };
   // A tag covers itself and everything nested under it: #work matches #work/clients.
   const tagHas = (tags, tag) => !!tags && tags.some((x) => x === tag || x.startsWith(tag + '/'));
   // Markdown in the text (docs/PRODUCT.md, "Markdown in the editor"). Emphasis is found in plain text only: never inside
@@ -444,12 +448,13 @@ Marketing and planning - 3
       }
       while (stack.length && L[stack[stack.length - 1]].ind >= l.ind) stack.pop();
       const p = stack.length ? stack[stack.length - 1] : -1;
+      const seg = l.type === 'code' ? l.name : keyPart(l.name);
       if (p >= 0) {
         const P = L[p];
         l.parent = p; l.depth = P.depth + 1; P.kids = true; l.done = P.done;
-        l.path = [...P.path, P.title]; l.key = P.key + KEY_SEP + l.name;
+        l.path = [...P.path, P.title]; l.key = P.key + KEY_SEP + seg;
         for (let a = p; a >= 0; a = L[a].parent) L[a].end = i;
-      } else { l.path = []; l.key = l.name; }
+      } else { l.path = []; l.key = seg; }
       l.done = l.done || l.own;
       stack.push(i);
     });
@@ -699,7 +704,7 @@ Marketing and planning - 3
   // A plan line that opens with a link to a step in a project (`[[Launch › Copy]] - 2p`; tags, a (note) or ` - a date`
   // may follow, other words make it a line of its own) stands for that step: what runs here is logged there, and its check follows. Links to a whole page or a branch only link.
   function linkedStep(planDoc, name) {
-    const m = String(name || '').replace(TAG_RE, '$1').trim().match(/^\[\[([^[\]\n]+)\]\](?:\s*\([^()]*\))?(?:\s*[-–—:|]\s.*)?$/);
+    const m = String(name || '').replace(TAG_RE, '$1').replace(MENTION_RE, '$1').trim().match(/^\[\[([^[\]\n]+)\]\](?:\s*\([^()]*\))?(?:\s*[-–—:|]\s.*)?$/);
     const r = m && resolveLink(m[1], planDoc);
     return r && r.doc && r.doc.kind === 'project' && r.line && r.line.type === 'task' ? r : null;
   }
@@ -1039,10 +1044,13 @@ Marketing and planning - 3
   // Links, web addresses and tags in escaped text. A link's markup (`[[ ]]`, and a web link's `[ ](address)`) is wrapped in
   // .hl-mk, hidden until the caret is in the link (the editor adds .open), so a link reads as its label.
   // A link to a page that doesn't exist yet is drawn dashed: opening it makes the page.
-  const decorate = (html) => linkify(html
-    .replace(WIKI_RE, (m, t) => `<span class="hl-wiki${resolveLink(unesc(t)) ? '' : ' missing'}"><span class="hl-mk">[[</span>${t}<span class="hl-mk">]]</span></span>`)
-    .replace(MDLINK_RE, (m, a, u) => `<span class="hl-mdl"><span class="hl-mk">[</span><span class="hl-link">${a}</span><span class="hl-mk">](<span class="hl-url">${u}</span>)</span></span>`))
-    .replace(TAG_RE, (m, pre, t) => `${pre}<span class="hl-tag" data-t="${t.toLowerCase()}">#${t}</span>`); // data-t: Settings → Tags tints
+  const decorate = (html, isLink) => {
+    const out = linkify(html
+      .replace(WIKI_RE, (m, t) => `<span class="hl-wiki${resolveLink(unesc(t)) ? '' : ' missing'}"><span class="hl-mk">[[</span>${t}<span class="hl-mk">]]</span></span>`)
+      .replace(MDLINK_RE, (m, a, u) => `<span class="hl-mdl"><span class="hl-mk">[</span><span class="hl-link">${a}</span><span class="hl-mk">](<span class="hl-url">${u}</span>)</span></span>`))
+      .replace(TAG_RE, (m, pre, t) => `${pre}<span class="hl-tag" data-t="${t.toLowerCase()}">#${t}</span>`); // data-t: Settings → Tags tints
+    return isLink ? out : out.replace(MENTION_RE, (m, pre, n) => `${pre}<span class="hl-mention" data-m="${n.toLowerCase()}">@${n}</span>`);
+  };
   // `estimate` marks a parent's own number as an estimate ('est', or 'over' when its steps add up to more), so it never
   // reads as the total, which is in the answer column.
   // Markdown inline: `code`, **bold**, *italic*, ~~struck~~. Each is a .md-tok whose markers (.md-mk) hide until the caret
@@ -1057,7 +1065,7 @@ Marketing and planning - 3
     return decorate(esc(s.slice(0, m.index))) + mdTok(cls, mk, mdEmph(m[1])) + mdEmph(s.slice(m.index + m[0].length));
   }
   function mdInline(s) {
-    const plain = (t) => { let o = '', j = 0; for (const [a, b] of linkSpans(t)) { o += mdEmph(t.slice(j, a)) + decorate(esc(t.slice(a, b))); j = b; } return o + mdEmph(t.slice(j)); };
+    const plain = (t) => { let o = '', j = 0; for (const [a, b] of linkSpans(t)) { o += mdEmph(t.slice(j, a)) + decorate(esc(t.slice(a, b)), true); j = b; } return o + mdEmph(t.slice(j)); };
     let out = '', i = 0;
     for (const m of s.matchAll(MD_CODE_RE)) { out += plain(s.slice(i, m.index)) + mdTok('md-code', m[1], esc(m[2])); i = m.index + m[0].length; }
     return out + plain(s.slice(i));
@@ -1293,7 +1301,7 @@ Marketing and planning - 3
   // ───────────────────────── Links and tags ─────────────────────────
   // [[Page]] opens a page, [[Page › Line]] opens that line (zoomed, like a Dynalist link), [[Line]] a line on the same
   // page. Names match ignoring case, tags and spacing. A link to nothing makes the page when you open it.
-  const norm = (s) => plainText(String(s || '')).replace(TAG_RE, '$1').toLowerCase().replace(/\s+/g, ' ').trim();
+  const norm = (s) => plainText(String(s || '')).replace(TAG_RE, '$1').replace(MENTION_RE, '$1').toLowerCase().replace(/\s+/g, ' ').trim();
   const linkable = (l) => l && l.type !== 'blank' && l.type !== 'q' && l.type !== 'sub' && !!l.title;
   function findLine(d, segs) {
     const L = parseLines(d.text, d.kind);
@@ -1892,7 +1900,7 @@ Marketing and planning - 3
   }
   // Once, at boot: keys written before a dangling separator stopped counting as part of a name
   // ("development - › auth") move to the name the line has now ("development › auth"). Never drops a count.
-  const tidyKey = (k) => (typeof k === 'string' ? k.split(KEY_SEP).map((x) => x.replace(/\s+[-–—:|=@]+$/, '') || x).join(KEY_SEP) : k);
+  const tidyKey = (k) => (typeof k === 'string' ? k.split(KEY_SEP).map((x) => keyPart(x)).join(KEY_SEP) : k);
   function tidyKeys(d) {
     for (const map of [d.progress || {}, d.folded || {}, d.took || {}]) for (const k of Object.keys(map)) {
       const n = tidyKey(k); if (n === k) continue;

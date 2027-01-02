@@ -8,7 +8,7 @@ import { keyFor, pageKey } from "./keys";
 import { useCore, useShell } from "./shell";
 import { later } from "./later";
 import { shelf } from "./side";
-import { Glyph, tipOf } from "./side-row";
+import { Glyph, tipOf, useUnreadMentions } from "./side-row";
 import { size } from "./size";
 import { TryList } from "./try-list";
 import { toggleSide } from "./use-keys";
@@ -47,17 +47,17 @@ function SideList(props: { here: string | null; ahead: boolean; children: ReactN
 }
 
 export function Sidebar({ rail }: { rail: boolean }) {
-  const s = useShell(), core = useCore(), here = useCurrent(), tags = allTags(core), settings = here.k === "settings", page = here.k === "page" ? here.id : null;
+  const s = useShell(), core = useCore(), unread = useUnreadMentions(), here = useCurrent(), tags = allTags(core), settings = here.k === "settings", page = here.k === "page" ? here.id : null;
   if (rail) {
-    // Folded: only the pages you keep at hand, the one you're on and the one running.
-    const pins = shelf(core), run = core.run(), facts = core.side.facts(), ids = [...new Set([...pins, core.state.current, ...(run && run.phase !== "done" ? [run.docId] : [])])];
+    // Folded: only the pages you keep at hand, the one you're on, any with an unread mention, and the one running.
+    const pins = shelf(core), run = core.run(), facts = core.side.facts(), ids = [...new Set([...pins, ...unread, core.state.current, ...(run && run.phase !== "done" ? [run.docId] : [])])];
     return (
       <nav aria-label="Pages" className="fixed inset-y-0 left-0 z-20 flex w-15 flex-col items-center border-r border-line pt-[calc(var(--safe-t)+11px)] pb-3">
         <IconButton label="Show the sidebar" keys={keyFor("side")} onClick={() => toggleSide(s)}><PanelLeft size={18} strokeWidth={1.7} /></IconButton>
         <IconButton label="Ahead" keys={keyFor("ahead")} aria-current={here.k === "ahead" ? "page" : undefined} onClick={s.openAhead} className="mt-2 aria-[current]:text-focus-ink"><AheadIcon size={19} /></IconButton>
         <div className="no-bar mt-1 flex min-h-0 flex-1 flex-col items-center gap-1 overflow-y-auto p-1">
-          {ids.map((id) => { const n = core.side.node(id); if (!n) return null; const f = facts(n), tip = tipOf(n, f), k = pins.indexOf(id) + 1; return (
-            <button key={id} type="button" title={`${n.name} · ${tip}${k && k < 10 ? `  ${pageKey(k)}` : ""}`} aria-label={`${n.name}, ${tip}`} aria-current={page === id ? "page" : undefined} onClick={() => s.openPage(id)} className="grid size-10 shrink-0 place-items-center rounded-md transition-colors hover:bg-panel-hi aria-[current]:bg-panel-hi aria-[current]:ring-1 aria-[current]:ring-inset aria-[current]:ring-line-hi touch:size-11"><Glyph n={n} f={f} size={20} /></button>); })}
+          {ids.map((id) => { const n = core.side.node(id); if (!n) return null; const f = facts(n), tip = tipOf(n, f), k = pins.indexOf(id) + 1, mentioned = unread.has(id); return (
+            <button key={id} type="button" data-n={id} title={`${n.name} · ${tip}${mentioned ? " · Mentioned you" : ""}${k && k < 10 ? `  ${pageKey(k)}` : ""}`} aria-label={`${n.name}, ${tip}${mentioned ? ", mentioned you" : ""}`} aria-current={page === id ? "page" : undefined} onClick={() => s.openPage(id)} className="relative grid size-10 shrink-0 place-items-center rounded-md transition-colors hover:bg-panel-hi aria-[current]:bg-panel-hi aria-[current]:ring-1 aria-[current]:ring-inset aria-[current]:ring-line-hi touch:size-11"><Glyph n={n} f={f} size={20} />{mentioned && <span data-mention-badge aria-hidden="true" className="absolute top-1.5 right-1.5 size-2 rounded-full bg-focus-b ring-2 ring-page" />}</button>); })}
           <IconButton label="New page or folder" aria-haspopup="menu" onClick={(e) => s.side.newMenu(e.currentTarget.getBoundingClientRect())} className="mt-1"><Plus size={17} /></IconButton>
         </div>
         <IconButton label="Settings" keys={keyFor("settings")} aria-current={settings ? "page" : undefined} onClick={() => (settings ? s.closePlace() : s.openSettings())} className="aria-[current]:text-focus-ink"><Gear size={17} strokeWidth={1.7} /></IconButton>

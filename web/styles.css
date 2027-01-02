@@ -1267,6 +1267,7 @@ body.ed-mono .lg-mirror .hl-comment { font-style: italic; }
 :root { --tc-violet: #d4b8ff; --tc-rose: #ff9fae; --tc-lime: #bfe07f; --tc-indigo: #a9b6ff; --tc-sand: #e6c690; --tc-stone: #aaa298; --tc-teal: #7fd8cf; }
 :root[data-theme="light"] { --tc-violet: #7446b3; --tc-rose: #b3374f; --tc-lime: #50700c; --tc-indigo: #3b51b5; --tc-sand: #84601c; --tc-stone: #6f665c; --tc-teal: #19726b; }
 .hl-tag { color: var(--tag); background: color-mix(in srgb, var(--tag) 11%, transparent); border-radius: var(--r1); box-decoration-break: clone; -webkit-box-decoration-break: clone; }
+.hl-mention { color: var(--focus-ink); background: color-mix(in srgb, var(--focus-b) 13%, transparent); border-radius: var(--r1); padding: 0 .2em; box-decoration-break: clone; -webkit-box-decoration-break: clone; }
 .hl-wiki { color: var(--link); text-decoration: underline; text-decoration-color: color-mix(in srgb, var(--link) 40%, transparent); text-underline-offset: 3px; }
 .hl-wiki.missing { text-decoration-style: dashed; color: color-mix(in srgb, var(--link) 70%, var(--muted)); }
 .hl-url, .hl-url .hl-link { color: var(--faint); text-decoration: none; }

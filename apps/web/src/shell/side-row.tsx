@@ -4,11 +4,25 @@ import { fmtDur, type Core, type SideFacts, type SideNode } from "@dynadoro/core
 import { Ring } from "@dynadoro/ui/components/ring";
 import { cn } from "@dynadoro/ui/lib/utils";
 import { ChevronRight } from "lucide-react";
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useSyncExternalStore } from "react";
 import { Clock } from "./clock";
 import { counting } from "./run-card";
 import { useShell } from "./shell";
 
+const NOOP_SUB = () => () => {};
+const EMPTY_UNREAD: ReadonlySet<string> = new Set();
+export function useUnreadMentions(): ReadonlySet<string> {
+  const { platform } = useShell();
+  return useSyncExternalStore(platform.mentions?.subscribe ?? NOOP_SUB, () => platform.mentions?.unread() ?? EMPTY_UNREAD);
+}
+export function MentionBadge({ className }: { className?: string }) {
+  return (
+    <span data-mention-badge title="Mentioned you" aria-label="Mentioned you"
+      className={cn("inline-flex h-4 shrink-0 items-center justify-center rounded-full bg-focus-b/18 px-1.5 text-[10.5px] leading-none font-semibold text-focus-ink", className)}>
+      @
+    </span>
+  );
+}
 const many = (n: number, w: string) => `${n} ${w}${n === 1 ? "" : "s"}`;
 export const tipOf = (n: SideNode, f: SideFacts) => (n.doc?.kind === "plan" ? (f.mins ? fmtDur(f.mins) : "Empty") : `${f.projects ? `${many(f.projects, "project")}, ` : ""}${f.left ? `${many(f.left, "pomodoro")} left` : f.done ? "all done" : "nothing estimated yet"}`);
 export function Glyph({ n, f, open, size = 15 }: { n: SideNode; f: SideFacts; open?: boolean; size?: number }) {

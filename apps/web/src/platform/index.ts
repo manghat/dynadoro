@@ -14,6 +14,7 @@ import { exportPages, importFiles } from "./files";
 import { firstVisit, isSample } from "./first";
 import { tried, watchTried } from "@/state/tried";
 import { cleanText, copyText, packPage, SHARE_AT, unpackPage } from "./links";
+import { createMentions } from "./mentions";
 import { pickOffer } from "./offer";
 import { latePusher, type LatePusher } from "./push-late";
 import { createSound, type Sound } from "./sound";
@@ -105,10 +106,29 @@ export async function createPlatform(): Promise<Platform & { inside: Inside; sto
   on("visibilitychange", () => { if (document.hidden) keeper.leaving(); else if (!tabs.leading()) void keeper.refresh().catch(() => {}); }, document);
 
   // ─── What it does ───
-  const sync = lateSync({ core, keeper, tabs, store, isSample, say: (t, ms) => say(t, undefined, ms) }, engine);
+  let viewingDocId: string | null = null;
+  let mentionsRef: ReturnType<typeof createMentions> | null = null;
+  const sync = lateSync({
+    core, keeper, tabs, store, isSample, say: (t, ms) => say(t, undefined, ms),
+    onSyncedText: (docId, oldText, newText) => mentionsRef?.onSyncedText(docId, oldText, newText),
+    onRosterChange: () => mentionsRef?.refresh(),
+  }, engine);
   const unwatch = watchTried(core), spent = () => { if (sync.view.get().locked) tried.never(); }; // locked: the account is from another device
   sync.view.subscribe(spent); spent();
   const device = createDevice({ core, store });
+  const mentions = createMentions({
+    getDocs: () => core.state.docs,
+    getActiveDocId: () => viewingDocId,
+    isHidden: () => document.hidden,
+    isShared: (docId) => !!sync.client.linked(docId),
+    getRoomId: (docId) => sync.client.linked(docId)?.r ?? null,
+    getPeople: (docId) => sync.client.people(docId),
+    getMyPersonId: (docId) => sync.client.personId(docId),
+    getMyName: () => String(core.state.settings.displayName ?? "").replace(/[\r\n\t]+/g, " ").trim().slice(0, 40),
+    notify: (title, body, opts) => device.notify(title, body, opts),
+  });
+  mentionsRef = mentions;
+  on("visibilitychange", () => { if (!document.hidden && viewingDocId) mentions.clear(viewingDocId); }, document);
   const updates = createUpdates({ timing: () => core.state.run?.phase === "running", flush: () => keeper.flush() });
   sound = createSound(core);
   clock = createClock({
@@ -186,7 +206,8 @@ export async function createPlatform(): Promise<Platform & { inside: Inside; sto
   }
   const toRun = () => tell((s) => s.goToRun());
   on("dynadoro:run", toRun);
-  navigator.serviceWorker?.addEventListener("message", (e) => { if (e.data === "go-to-run") toRun(); }, { signal: off.signal });
+  on("dynadoro:open-page", (e) => { const docId = (e as CustomEvent<string>).detail; if (docId) open(docId); });
+  navigator.serviceWorker?.addEventListener("message", (e) => { if (e.data === "go-to-run") toRun(); else if (e.data && typeof e.data === "object" && (e.data as { go?: string; docId?: string }).go === "page" && (e.data as { docId?: string }).docId) open((e.data as { docId: string }).docId); }, { signal: off.signal });
 
   // ─── The one quiet offer worth making now, if any (offer.ts decides) ───
   let later = false; // "Not now" to an update: for this visit. It still goes in by itself once nobody's here.
@@ -229,7 +250,7 @@ export async function createPlatform(): Promise<Platform & { inside: Inside; sto
   for (const l of [sync.view, device.view, updates.ready, keeper.health]) l.subscribe(refresh);
   // With ?test in the address, as in the shipped app: a browser test can read and change pages, and see each trouble.
   if (new URLSearchParams(location.search).has("test")) Object.assign(window, { DynadoroTest: { core, flush: () => keeper.flush(), status(p: Partial<PlatformStatus>) { pretend = p; refresh(); } } satisfies TestHook });
-  core.subscribe(refresh); on("online", refresh); on("offline", refresh);
+  core.subscribe(() => { refresh(); mentions.refresh(); }); on("online", refresh); on("offline", refresh);
 
   const syncRows = soon(async () => { const [ui] = await Promise.all([import("./ui/sync-settings"), sync.ready()]); return ui.syncSettings(inside); }), deviceRows = soon(async () => (await import("./ui/device-settings")).deviceSettings(inside));
   setTimeout(() => { syncRows.fetch(); deviceRows.fetch(); }, 1500); // ready by the time someone opens Settings
@@ -290,6 +311,13 @@ export async function createPlatform(): Promise<Platform & { inside: Inside; sto
       subscribe: (fn) => sync.presence.subscribe(fn),
       setLine: (docId, line, words) => sync.setHere(docId, line, words),
       setAway: (docId) => sync.setAway(docId),
+    },
+    mentions: {
+      people: (docId) => mentions.people(docId),
+      unread: () => mentions.unread(),
+      subscribe: (fn) => mentions.subscribe(fn),
+      clear: (docId) => mentions.clear(docId),
+      setViewing(docId) { viewingDocId = docId; if (docId && !document.hidden) mentions.clear(docId); },
     },
     openLink, SyncSettings: syncRows.Rows, DeviceSettings: deviceRows.Rows, inside,
     stop() { off.abort(); unwatch(); clock?.stop(); push.stop(); sync.stop(); updates.stop(); device.stop(); sound?.stop(); keeper.close(); tabs.close(); },

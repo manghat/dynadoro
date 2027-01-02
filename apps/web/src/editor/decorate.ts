@@ -38,6 +38,7 @@ function lineMarks(at: number, raw: string, tokens: Token[], kind: Kind, line: L
       // The page's own unit after a bare number: drawn, never in the text.
       if (/^\d+(?:\.\d+)?\s*$/.test(raw.slice(t.from, t.to))) attributes["data-u"] = defaultUnit(kind, !!line?.isBreak);
     } else if (t.tag) { const c = ink(t.tag); if (c) attributes.style = `--tag:${c}`; }
+    else if (t.mention) { attributes["data-m"] = t.mention; }
     if (opens(cls) && !(caret >= t.from && caret <= t.to)) cls += " shut";
     out.push(Decoration.mark({ class: cls, attributes }).range(at + t.from, at + t.to));
   }

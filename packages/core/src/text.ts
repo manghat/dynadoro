@@ -25,11 +25,17 @@ export const URL_RE = /\b(?:https?:\/\/|www\.)[^\s<>"')]+[^\s<>"').,;:!?]/gi;
 // `#` then a letter is a tag (#work/clients nests under #work); `#` then anything else (`# later`, `##`) is a comment.
 export const isComment = (t: string) => /^(#(?!\p{L})|\/\/)/u.test(t);
 export const TAG_RE = /(^|[\s(])#(\p{L}[\p{L}\p{N}_-]*(?:\/[\p{L}\p{N}_-]+)*)/gu;
+// `@` then a letter (after start-of-line, space or `(`) is a mention; emails (`bob@example.com`) and sizes (`Email @ 20`) are ignored.
+export const MENTION_RE = /(^|[\s(])@(\p{L}[\p{L}\p{N}_-]*)/gu;
+const MENTION_PAREN_RE = /(^|\s)\(\s*@\p{L}[\p{L}\p{N}_-]*(?:\s+@\p{L}[\p{L}\p{N}_-]*)*\s*\)/gu;
 // [[Page]] or [[Page › Line]] links one page to another (docs/PRODUCT.md, "Tags and links"); [label](https://…) links to the web.
 export const WIKI_RE = /\[\[([^[\]\n]+?)\]\]/g;
 export const MDLINK_RE = /\[([^[\]\n]+)\]\(((?:https?:\/\/|www\.)[^\s)]+)\)/gi;
 export const LINK_SEP_RE = /\s*›\s*/;
 export const tagsOf = (t: string) => [...t.matchAll(TAG_RE)].map((m) => m[2]!.toLowerCase());
+export const mentionsOf = (t: string) => (t.includes('@') ? [...t.matchAll(MENTION_RE)].map((m) => m[2]!.toLowerCase()) : []);
+export const stripMentions = (s: string) => (s.includes('@') ? s.replace(MENTION_PAREN_RE, '$1').replace(MENTION_RE, '$1').replace(/\s+/g, ' ').trim() : s);
+export const keyPart = (s: string) => { const a = stripMentions(s) || s; return /[-–—:|=@]$/.test(a) ? (a.replace(/\s+[-–—:|=@]+$/, '') || a) : a; };
 // A tag covers itself and everything nested under it: #work matches #work/clients.
 export const tagHas = (tags: string[] | undefined, tag: string) => !!tags && tags.some((x) => x === tag || x.startsWith(tag + '/'));
 // Markdown in the text (docs/PRODUCT.md, "Markdown in the editor"). Emphasis is found in plain text only: never inside

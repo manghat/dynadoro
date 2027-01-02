@@ -1,7 +1,7 @@
 // A page's text as lines, steps and branches. Ported from "Parser" and "Outline" in web/app.js.
 import type { Kind, LineKey, PomoSeg } from "./types";
 import type { Base, Item, PLine, Pin, Range, Task } from "./ctx";
-import { BREAK_RE, BULLET_RE, DONE_RE, KEY_SEP, MD_BOX_RE, SUB_RE, TAG_RE, cap, codeFences, cutDates, cutHalf, indentOf, isComment, isQuestion, plainText, readDates, tagsOf, taskMatch, unitOf } from "./text";
+import { BREAK_RE, BULLET_RE, DONE_RE, KEY_SEP, MD_BOX_RE, SUB_RE, TAG_RE, cap, codeFences, cutDates, cutHalf, indentOf, isComment, isQuestion, keyPart, plainText, readDates, tagsOf, taskMatch, unitOf } from "./text";
 
 type Read = Pick<PLine, "type" | "raw" | "ind" | "own" | "name" | "title" | "tags"> & Partial<PLine>;
 type Block = Pick<Item, "key" | "line" | "mins" | "isBreak" | "count" | "focus" | "segs" | "lead" | "n0">;
@@ -98,7 +98,8 @@ export function makeParse(c: Base) {
       // Inside a code block: a child of its opening fence, whatever its indentation, and never anyone's parent.
       if (l.type === 'code' && l.fence !== 'open') return under(l, l.at!, '\u0000' + (i - l.at!));
       while (stack.length && L[stack[stack.length - 1]!]!.ind >= l.ind) stack.pop();
-      if (stack.length) under(l, stack[stack.length - 1]!, l.name); else l.key = l.name;
+      const seg = l.type === 'code' ? l.name : keyPart(l.name);
+      if (stack.length) under(l, stack[stack.length - 1]!, seg); else l.key = seg;
       l.done = l.done || l.own;
       stack.push(i);
     });

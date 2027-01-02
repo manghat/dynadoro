@@ -16,7 +16,7 @@ import { tokenAt, type Token } from "./gestures";
 import { columns, diffText, leadOf } from "./text";
 
 export type Props = Omit<LedgerProps, "ref" | "core" | "doc">;
-export type Suggestion = NonNullable<ReturnType<Core["suggest"]>>["items"][number];
+export type Suggestion = NonNullable<ReturnType<Core["suggest"]>>["items"][number] & { dot?: string };
 export interface Page { doc: Doc; lines: Line[]; rows: (Row | undefined)[]; marks: string[] }
 export interface Spot { line: number; top: number; height: number; x: number }
 /** What the layers around the text are drawn from. */
@@ -155,11 +155,32 @@ export class Controller {
     const { state } = this.view, s = state.selection.main, l = state.doc.lineAt(s.head); if (!s.empty || this.view.composing) return;
     const e = textEnd(state, l); if (s.head > e) this.view.dispatch({ selection: { anchor: e } });
   }
+  private mentionSuggest(raw: string, pos: number, lineIndex: number): { from: number; to: number; items: Suggestion[] } | null {
+    const people = this.props.mentions;
+    if (!people?.length) return null;
+    if (this.page(this.view.state).lines[lineIndex]?.type === "code") return null;
+    const before = raw.slice(0, pos), after = raw.slice(pos);
+    const m = before.match(/(?:^|[\s(])@([\p{L}\p{N}_-]*)$/u);
+    if (!m) return null;
+    const q = m[1]!.toLowerCase();
+    const space = !after || !/^[\s)]/.test(after) ? " " : "";
+    const items = people
+      .filter((p) => !q || p.handle.includes(q) || p.name.toLowerCase().includes(q))
+      .sort((a, b) => {
+        const ra = !q ? 0 : a.handle.startsWith(q) ? 0 : a.name.toLowerCase().startsWith(q) ? 1 : 2;
+        const rb = !q ? 0 : b.handle.startsWith(q) ? 0 : b.name.toLowerCase().startsWith(q) ? 1 : 2;
+        return ra - rb || a.handle.localeCompare(b.handle);
+      })
+      .slice(0, 8)
+      .map((p) => ({ insert: `@${p.handle}${space}`, label: `@${p.handle}`, hint: p.name, dot: p.color }));
+    return items.length ? { from: pos - m[1]!.length - 1, to: pos, items } : null;
+  }
   // Suggestions come up as you type; moving the caret puts them away.
   private offer(trs: readonly Transaction[]) {
     const typed = trs.some((t) => t.docChanged && (t.isUserEvent("input.type") || t.isUserEvent("delete"))), moved = trs.some((t) => t.selection || t.docChanged); if (!moved) return;
     const s = this.view.state.selection.main, l = this.view.state.doc.lineAt(s.head), was = this.suggest;
-    const got = typed && s.empty && (this.touch || !this.view.composing) ? this.core.suggest(l.text, s.head - l.from, this.docId, l.number - 1) : null;
+    const allow = typed && s.empty && (this.touch || !this.view.composing);
+    const got = allow ? (this.core.suggest(l.text, s.head - l.from, this.docId, l.number - 1) ?? this.mentionSuggest(l.text, s.head - l.from, l.number - 1)) : null;
     this.suggest = got?.items.length ? { from: l.from + got.from, to: l.from + got.to, items: got.items, i: was?.from === l.from + got.from ? Math.min(was.i, got.items.length - 1) : 0 } : null;
   }
   suggestKey(key: "up" | "down" | "pick" | "close"): boolean {

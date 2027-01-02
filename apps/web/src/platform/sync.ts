@@ -46,6 +46,10 @@ export interface SyncParts {
   fetch?: typeof fetch; origin?: string;
   /** In place of the keeper's, when this came late (sync-late.ts). */
   onRun?(fn: () => void): void;
+  /** Called after a sync round finishes when a remote sync updated a page's text (so room rosters are already merged). */
+  onSyncedText?(docId: string, oldText: string, newText: string): void;
+  /** Called when room rosters or links may have changed. */
+  onRosterChange?(): void;
 }
 export interface SyncControl {
   readonly view: Live<SyncView>;
@@ -88,6 +92,18 @@ export function createSyncControl(o: SyncParts): SyncControl {
   let vaultWs: WsChannel | null = null;
   const roomWs = new Map<string, WsChannel>();
   let chain: Promise<unknown> = Promise.resolve(), running = false, trouble = "", available = false, prices: SyncPrices | null = null, heardAt = 0, usedAt = Date.now(), unsentAt = 0;
+  const pendingSynced = new Map<string, { oldText: string; newText: string }>();
+  const noteSynced = (id: string, oldText: string, newText: string) => {
+    if (oldText === newText) return;
+    const prev = pendingSynced.get(id);
+    pendingSynced.set(id, { oldText: prev ? prev.oldText : oldText, newText });
+  };
+  const flushSynced = () => {
+    if (!pendingSynced.size) return;
+    const items = [...pendingSynced.entries()];
+    pendingSynced.clear();
+    for (const [id, { oldText, newText }] of items) o.onSyncedText?.(id, oldText, newText);
+  };
 
   const host: SyncHost = {
     pages: () => Object.fromEntries(core.state.docs.map((d) => [d.id, syncPage(d)])),
@@ -99,6 +115,7 @@ export function createSyncControl(o: SyncParts): SyncControl {
     apply(vault) {
       const v = vault as { pages: Record<string, Json>; order: string[]; settings?: Json; wins?: AppState["wins"]; pomoStreak?: number; run?: RunMark };
       heardAt = Date.now();
+      const before = new Map(core.state.docs.map((d) => [d.id, d.text]));
       core.replace((s) => {
         s.docs = v.order.map((id) => {
           const p = { ...v.pages[id]! }, d = s.docs.find((x) => x.id === id);
@@ -115,16 +132,22 @@ export function createSyncControl(o: SyncParts): SyncControl {
         if (v.pomoStreak !== undefined) s.pomoStreak = v.pomoStreak;
         if (v.run) s.run = copy(v.run.v) || null;
       }, "sync");
+      for (const d of core.state.docs) {
+        const prev = before.get(d.id);
+        if (prev != null && prev !== d.text) noteSynced(d.id, prev, d.text);
+      }
     },
     page: (id) => { const d = core.doc(id); return d ? syncPage(d) : null; },
     applyPage(id, p) {
       heardAt = Date.now();
+      const prev = core.doc(id)?.text;
       core.replace((s) => {
         const d = s.docs.find((x) => x.id === id); if (!d) return;
         // As an edit, so progress, folds and linked checks follow lines that were reworded.
         core.dispatch({ do: "text", docId: id, text: p.text as string });
         d.name = p.name as string;
       }, "sync");
+      if (prev != null && typeof p.text === "string" && prev !== p.text) noteSynced(id, prev, p.text);
     },
     addPage(p) {
       const d = { ...blank(p.kind), name: p.name as string, text: p.text as string };
@@ -186,7 +209,7 @@ export function createSyncControl(o: SyncParts): SyncControl {
     return { available, prices, account: account && { ...account }, locked: !!account && !account.key, busy: running, at: st.at, error: trouble || st.error, server: client.server(), links: core.state.docs.flatMap(({ id }) => [...(client.linked(id) ? [id] : []), ...(client.viewOf(id) ? [`${id} view`] : []), ...client.linesOf(id).map((n) => `${id} ${n}`), ...client.together(id).map((n) => `${id} ${n} ${client.pausedLine(id, n) ? "paused" : "together"}`)]), waiting };
   };
   const view = live<SyncView>(look());
-  const show = () => { const v = look(); if (!Merge.same(v, view.get())) view.set(v); };
+  const show = () => { const v = look(); if (!Merge.same(v, view.get())) view.set(v); o.onRosterChange?.(); };
 
   /** One thing at a time: rounds, signing in, sharing. */
   const queue = <T,>(fn: () => Promise<T>): Promise<T> => { const p = chain.then(fn, fn); chain = p.catch(() => {}); return p; };
@@ -203,7 +226,7 @@ export function createSyncControl(o: SyncParts): SyncControl {
         trouble = "";
         await client.sync();
       } catch { trouble = "offline"; }
-      finally { running = false; checkedAt = Date.now(); show(); }
+      finally { running = false; checkedAt = Date.now(); flushSynced(); show(); }
     });
   }
   const linkedHere = () => !document.hidden && (!!client.linked(core.state.current) || client.together(core.state.current).length > 0);
@@ -299,7 +322,7 @@ export function createSyncControl(o: SyncParts): SyncControl {
 
   const act: SyncControl["act"] = async (fn) => {
     await tabs.lead();
-    return queue(async () => { try { return await fn(client); } finally { syncChannels(); show(); await keeper.flush().catch(() => {}); } });
+    return queue(async () => { try { return await fn(client); } finally { syncChannels(); flushSynced(); show(); await keeper.flush().catch(() => {}); } });
   };
 
   // A person moved the timer here: this device rings from now on, and its timer is the newest.

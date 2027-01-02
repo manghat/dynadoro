@@ -1,7 +1,7 @@
 // The saved state: a first visit's, and older shapes brought up to today's, exactly as the shipped app does it.
 import type { AppState, Doc, Kind, PlanItem, PlanList, Run, Settings } from "./types";
 import { tidyFolders } from "./folders";
-import { KEY_SEP } from "./text";
+import { KEY_SEP, keyPart } from "./text";
 
 // The Mac app keeps a few settings a browser has no use for (barStyle, popStyle …). They sync, so they're here too.
 export const DEFAULT_SETTINGS: Settings = {
@@ -128,14 +128,20 @@ function fromV1(s: Record<string, any>, src: Source): AppState {
   return out;
 }
 
-// Keys written by builds that kept a separator still waiting for its number ("development -").
-const tidyKey = <T>(k: T): T => (typeof k === "string" ? k.split(KEY_SEP).map((x) => x.replace(/\s+[-–—:|=@]+$/, "") || x).join(KEY_SEP) as T : k);
-export function tidyKeys(s: AppState, d: Doc) {
-  for (const map of [d.progress, d.folded, d.took] as Record<string, any>[]) for (const k of Object.keys(map)) {
-    const n = tidyKey(k); if (n === k) continue;
-    map[n] = typeof map[k] === "number" ? Math.max(map[n] || 0, map[k]) : map[n] || map[k]; delete map[k];
+// Keys written by builds that kept a separator still waiting for its number ("development -") or `@mentions` ("task @sam").
+export const tidyKey = <T>(k: T): T => (typeof k === "string" ? k.split(KEY_SEP).map((x) => keyPart(x)).join(KEY_SEP) as T : k);
+export function tidyDocKeys(d: Doc) {
+  for (const map of [d.progress, d.folded, d.took] as Record<string, any>[]) {
+    if (!map) continue;
+    for (const k of Object.keys(map)) {
+      const n = tidyKey(k); if (n === k) continue;
+      map[n] = typeof map[k] === "number" ? Math.max(map[n] || 0, map[k]) : map[n] || map[k]; delete map[k];
+    }
   }
   d.zoom = tidyKey(d.zoom);
+}
+export function tidyKeys(s: AppState, d: Doc) {
+  tidyDocKeys(d);
   const r = s.run; if (!r || r.docId !== d.id) return;
   for (const f of ["taskKey", "lastKey", "curKey", "scope"]) if (r[f]) r[f] = tidyKey(r[f]);
   (r.items || []).forEach((it) => { it.key = tidyKey(it.key); });

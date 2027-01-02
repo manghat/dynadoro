@@ -17,7 +17,7 @@ export function LineText({ doc, line, ranges = [], className, links }: { doc: Do
         if (date) { if (from !== date.from) return null; const c = chipOf(core.dates, doc.id, line, raw.slice(date.from, date.to)); return <span key={from} className={`${c.cls} pointer-events-none`} data-l={c.label} title={c.title || undefined} />; }
         // Markdown's own marks are for the editor. Here only what they mean shows.
         if (over.some((x) => /\b(hl|md)-mk\b/.test(x.cls)) && !hit) return null;
-        const piece = over.reduceRight<ReactNode>((inside, x) => (links && x.cls === "hl-link" && /^https?:\/\//i.test(x.href ?? "") ? <a className={x.cls} href={x.href} target="_blank" rel="noopener noreferrer">{inside}</a> : <span className={x.cls} data-t={x.tag}>{inside}</span>), text);
+        const piece = over.reduceRight<ReactNode>((inside, x) => (links && x.cls === "hl-link" && /^https?:\/\//i.test(x.href ?? "") ? <a className={x.cls} href={x.href} target="_blank" rel="noopener noreferrer">{inside}</a> : <span className={x.cls} data-t={x.tag} data-m={x.mention}>{inside}</span>), text);
         return <Fragment key={from}>{hit ? <mark className="rounded-[3px] bg-(--hit-soft) text-inherit">{piece}</mark> : piece}</Fragment>;
       })}
     </span>

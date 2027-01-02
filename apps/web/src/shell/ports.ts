@@ -62,6 +62,12 @@ export interface PeerPresence {
   line: number;
   words: string;
 }
+export interface MentionPerson {
+  personId: string;
+  name: string;
+  handle: string;
+  color: string;
+}
 
 export interface LedgerProps {
   ref?: Ref<LedgerHandle>;
@@ -96,6 +102,8 @@ export interface LedgerProps {
   onView?(): void;
   /** Active remote collaborators on this page (Step 3 presence). */
   peers?: PeerPresence[];
+  /** Named collaborators on this page for `@` autocomplete (Step 4 mentions). */
+  mentions?: MentionPerson[];
 }
 
 // ─── The platform ───
@@ -170,6 +178,14 @@ export interface Platform {
     subscribe(fn: () => void): () => void;
     setLine(docId: string, line: number, words: string): void;
     setAway(docId: string): void;
+  };
+  /** `@mentions` on shared pages: roster handles for autocomplete + unread mention badges. */
+  mentions?: {
+    people(docId: string): MentionPerson[];
+    unread(): ReadonlySet<string>;
+    subscribe(fn: () => void): () => void;
+    clear(docId: string): void;
+    setViewing(docId: string | null): void;
   };
   watchView?(code: string, handlers: {
     onUpdate(got: { version: number; page: SharedPage }): void;

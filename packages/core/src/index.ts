@@ -22,7 +22,7 @@ import { makeRollup } from "./rollup";
 import { makeRows } from "./rows";
 import { makeRunView } from "./run";
 import { makeSide } from "./side";
-import { blankDoc, migrateFrom, tidyKeys } from "./state";
+import { blankDoc, migrateFrom, tidyDocKeys, tidyKeys } from "./state";
 import { fmtClock } from "./text";
 import { makeTimer } from "./timer";
 import { makeTokens } from "./tokens";
@@ -117,7 +117,7 @@ export function coreOf(c: Assembled): Core {
       for (const l of L) if (l.type === "group") l.est = est[l.line];
       return L;
     },
-    listDoc: c.listDoc, planned: c.plannedSteps, tokens: c.tokens, rows: c.rows, view: c.view, marks: c.lineMarks, lists: c.lists, branchPage: c.branchPage, zoomAfter: c.zoomAfter, zoomTitle: c.zoomTitle, summary: c.summary,
+    listDoc: c.listDoc, planned: c.plannedSteps, tokens: c.tokens, rows: (doc) => { tidyDocKeys(doc); return c.rows(doc); }, view: (doc, ...a) => { tidyDocKeys(doc); return c.view(doc, ...a); }, marks: c.lineMarks, lists: c.lists, branchPage: c.branchPage, zoomAfter: c.zoomAfter, zoomTitle: c.zoomTitle, summary: (doc) => { tidyDocKeys(doc); return c.summary(doc); },
     side: { node: c.node, children: c.childrenOf, isShut: c.isShut, pins: c.pins, plans: c.plans, rests: c.rests, asides: c.asides, facts: c.facts, map: c.map },
     run: c.runView, ask: c.ask,
     clock: () => (c.isActive(c.run) ? { text: fmtClock(c.remainingMs()), remainingMs: c.remainingMs(), frac: c.fracDone() } : null),
@@ -146,9 +146,11 @@ export { itemOf, subEnd } from "./outline";
 export { fitsStem, fromMarkdown, pageDue, samePage, stemFor, toMarkdown, withDue } from "./markdown";
 export { chipOf, type Chip, type DateKind } from "./chip";
 export { Days, type Dated, type Day, type DaysHost, type Engine, type Look, type Typed } from "./dates";
-export { SUB_RE, codeFences, cutDates, fmtDur, onSize, readDates, writeDates, type Dates } from "./text";
+export { MD_CODE_RE, MENTION_RE, SUB_RE, codeFences, cutDates, fmtDur, keyPart, linkSpans, mentionsOf, onSize, plainText, readDates, stripMentions, writeDates, type Dates } from "./text";
 
 /** Older shapes to today's, exactly as the shipped app does it. */
 export function migrate(saved: unknown): AppState {
-  return migrateFrom(copy(saved), { now: Date.now, uid: randomId });
+  const s = migrateFrom(copy(saved), { now: Date.now, uid: randomId });
+  s.docs.forEach((d) => tidyKeys(s, d));
+  return s;
 }

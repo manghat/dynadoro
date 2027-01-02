@@ -9,11 +9,16 @@ export interface DeviceView {
   ios: boolean; installed: boolean; /** The browser can install it from a button here. */ canInstall: boolean;
   notify: "on" | "ask" | "blocked" | "needs-install" | "never"; wakeLock: boolean; kept: boolean; prefs: Prefs;
 }
+export interface NotifyOptions {
+  tag?: string;
+  silent?: boolean;
+  docId?: string;
+}
 export interface Device {
   readonly view: Live<DeviceView>;
   install(): Promise<boolean>;
   askNotify(): Promise<boolean>;
-  notify(title: string, body: string): void;
+  notify(title: string, body: string, opts?: NotifyOptions): void;
   setAwake(on: boolean): void;
   /** Said no, or done: don't offer it again. */
   asked(what: keyof Prefs["asked"]): void;
@@ -69,14 +74,27 @@ export function createDevice(o: { core: Core; store: Store }): Device {
       if (Notification.permission === "default") await Notification.requestPermission();
       show(); return Notification.permission === "granted";
     },
-    notify(title, body) {
+    notify(title, body, opts) {
       if (!("Notification" in window) || Notification.permission !== "granted") return;
-      // Silent: the chime is ours. One at a time, so an afternoon doesn't leave a pile.
-      const options = { body, tag: "dynadoro-run", silent: true, icon: `${import.meta.env.BASE_URL}icons/icon-192.png`, badge: `${import.meta.env.BASE_URL}icons/badge.png`, data: { go: "run" } };
+      // Silent by default for timer: the chime is ours. Mentions pass their own tag and docId.
+      const options = {
+        body,
+        tag: opts?.tag ?? "dynadoro-run",
+        silent: opts?.silent ?? true,
+        icon: `${import.meta.env.BASE_URL}icons/icon-192.png`,
+        badge: `${import.meta.env.BASE_URL}icons/badge.png`,
+        data: opts?.docId ? { go: "page", docId: opts.docId } : { go: "run" },
+      };
       void (async () => {
         const reg = await navigator.serviceWorker?.getRegistration().catch(() => undefined);
         if (reg?.active) return reg.showNotification(title, options);
-        const n = new Notification(title, options); n.onclick = () => { focus(); n.close(); dispatchEvent(new Event("dynadoro:run")); };
+        const n = new Notification(title, options);
+        n.onclick = () => {
+          focus();
+          n.close();
+          if (opts?.docId) dispatchEvent(new CustomEvent("dynadoro:open-page", { detail: opts.docId }));
+          else dispatchEvent(new Event("dynadoro:run"));
+        };
       })().catch(() => {});
     },
     setAwake(on) { save({ ...prefs, awake: on }); void awake(); },

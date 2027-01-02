@@ -62,7 +62,7 @@ export interface Line {
   [more: string]: unknown;
 }
 /** A coloured stretch of a page line: [from, to) in the raw text. `cls` is the shipped app's classes ("hl-task", "md-tok md-b"); tokens can nest, outer first. */
-export interface Token { from: number; to: number; cls: string; href?: string; tag?: string; wiki?: string }
+export interface Token { from: number; to: number; cls: string; href?: string; tag?: string; wiki?: string; mention?: string }
 
 // ─── What a line answers (the right-hand column) ───
 export type Tone = "time" | "dur" | "over" | "early" | "ok" | "due" | "wait" | "muted" | "question" | "hint";

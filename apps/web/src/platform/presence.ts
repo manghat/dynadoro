@@ -1,17 +1,11 @@
 import { Merge, Sync, type WsChannel } from "@dynadoro/sync";
 import { live, type Live } from "@/state/live";
 import type { PeerPresence } from "@/shell/ports";
-export { resolvePeerLine } from "./presence-line";
+import { colorFor } from "./presence-line";
+export { colorFor, resolvePeerLine } from "./presence-line";
 
-const COLORS = ["#2563eb", "#0d9488", "#9333ea", "#db2777", "#4f46e5", "#0891b2"] as const;
 const HEX_RE = /^#[0-9a-fA-F]{6}$/;
 const THROTTLE_MS = 1050;
-
-export function colorFor(personId: string): string {
-  let h = 2166136261;
-  for (let i = 0; i < personId.length; i++) h = Math.imul(h ^ personId.charCodeAt(i), 16777619);
-  return COLORS[(h >>> 0) % COLORS.length]!;
-}
 
 export interface PresenceDeps {
   isEnabled(): boolean;

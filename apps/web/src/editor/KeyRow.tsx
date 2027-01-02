@@ -39,7 +39,7 @@ export function KeyRow({ c }: { c: Controller }) {
   }, [c]);
   const n = numberOn(c, c.caretLine()), s = c.suggest;
   return createPortal(<div className="kr" ref={el} role="toolbar" aria-label="Writing">
-    {s && <div className="kr-ac" role="listbox" aria-label="Suggestions">{s.items.map((x, i) => <button type="button" role="option" aria-selected={i === s.i} key={x.label} style={x.color ? { color: `var(--tc-${x.color})` } : undefined} onPointerDown={(e) => e.preventDefault()} onMouseDown={(e) => e.preventDefault()} onClick={() => c.pick(i)}>{x.label}</button>)}</div>}
+    {s && <div className="kr-ac" role="listbox" aria-label="Suggestions">{s.items.map((x, i) => <button type="button" role="option" aria-selected={i === s.i} key={x.label} style={x.color ? { color: `var(--tc-${x.color})` } : undefined} onPointerDown={(e) => e.preventDefault()} onMouseDown={(e) => e.preventDefault()} onClick={() => c.pick(i)}>{x.dot && <i className="lg-ac-dot" style={{ background: x.dot }} aria-hidden />}{x.label}</button>)}</div>}
     <div className="kr-row"><div className="kr-keys">
       <Key c={c} does="outdent" label="Outdent"><IndentDecrease size={19} /></Key>
       <Key c={c} does="indent" label="Indent"><IndentIncrease size={19} /></Key>
