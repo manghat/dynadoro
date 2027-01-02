@@ -285,7 +285,7 @@ Hosting is on Cloudflare since 2 Jan 2027 (owner): `apps/edge`, a Worker with D1
 Ringing a closed web app uses `PushDO` Alarms (`apps/edge/src/do/push.ts`) and stays off while `PUSH_KEY` is unset.
 
 **To turn it on:**
-1. Put the privacy section in `docs/handoff/34-mac-editor.REPORT.md` (section 6) into `site/privacy.html`, after “Signing in and sync”: it isn't on the site while ringing is off. Then build the site and web app from the repo root:
+1. “Ringing when the app is closed” has to be in `site/privacy.html` first (it is, since 2.17). Then build the site and web app from the repo root:
    ```sh
    apps/edge/build-site.sh
    ```
