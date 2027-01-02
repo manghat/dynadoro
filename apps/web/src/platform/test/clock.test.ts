@@ -31,7 +31,7 @@ test("it warns a minute before the end of a long block, then chimes each end onc
 });
 test("in the background it's a notification as well, at the end and not up to a minute later", () => {
   const t = setup(); doc.hidden = true; doc.dispatchEvent(new Event("visibilitychange"));
-  vi.advanceTimersByTime(5 * 60e3 + 100); expect(t.shown).toEqual(["Break · Break | Time's up on Write. 1m to recharge."]);
+  vi.advanceTimersByTime(5 * 60e3 + 100); expect(t.shown).toHaveLength(1); expect(t.shown[0]).toMatch(/^Break until \d+:\d\d( [AP]M)? \| Time's up on Write\. 1m to recharge\.$/);
 });
 test("quiet when you're on another device, and in a tab that follows", () => {
   const q = setup({ quiet: true }); vi.advanceTimersByTime(8 * 60e3); expect(q.heard).toEqual(["focus"]); expect(q.core.state.run?.phase).toBe("done"); clock!.stop();

@@ -52,7 +52,7 @@ test("closed, it rings at the block's end with its words; pausing first means it
   const p = await open(ctx, server); await write(p, "Write the report - 0.2\nbreak - 5"); await p.goto(`${server.url}/app/#/start`); await expect.poll(() => posts(server)).toBe(1);
   const t = Date.now(), b = await beside(ctx, server); await p.close();
   await expect.poll(() => sent.length, { timeout: 20_000 }).toBe(1); expect(sent[0]!.at - t).toBeLessThan(13_000); expect(sent[0]!.text).not.toContain("report");
-  await b.push(sent[0]!.text); await expect.poll(b.shown).toEqual([{ title: "Break · Break", body: "Time's up on Write the report. 5m to recharge.", silent: false }]);
+  await b.push(sent[0]!.text); await expect.poll(b.shown).toEqual([{ title: expect.stringMatching(/^Break until \d+:\d\d/), body: "Time's up on Write the report. 5m to recharge.", silent: false }]);
   await b.push(sent[0]!.text); await b.push(sent[0]!.text); expect(await b.shown()).toHaveLength(1);
 
   const again = await open(ctx, server); await again.keyboard.press("ControlOrMeta+p"); await expect.poll(() => again.title()).toMatch(/^❙❙/); await expect.poll(() => posts(server)).toBeGreaterThan(1); const n = sent.length; await again.waitForTimeout(1500); expect(sent).toHaveLength(n);

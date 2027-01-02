@@ -3168,13 +3168,16 @@ Marketing and planning - 3
   function timeline() {
     const r = S.run; if (!r || r.phase !== 'running') return [];
     const out = [];
+    // When what starts next will be over, if it starts by itself: a break does, a focus block may wait for you (heldTimeline).
+    const until = (rest, at) => (rest || S.settings.startNext === 'auto' ? ` until ${fmtTime(at)}` : '');
+    const comma = (t) => t && `,${t}`, minsOf = (it) => (it.segs ? it.segs.reduce((a, sg) => a + sg.mins, 0) : it.mins);
     let end = Date.now() + remainingMs(), start = end - segTotal();
     if (r.kind === 'plan') {
       // Won time (or a breather) first: when it runs out, the next block starts as it would have, with its own cue.
       if (r.won) {
-        const nx = r.items[r.index], what = r.won.kind === 'breather' ? 'The breather is over.' : 'Your won time is up.';
+        const nx = r.items[r.index], till = nx ? until(cueOf(nx) === 'break', end + (nx.lead || minsOf(nx)) * 60000) : '', what = r.won.kind === 'breather' ? 'The breather is over.' : 'Your won time is up.';
         out.push({ startAt: start, endAt: end, title: segInfo().title, isBreak: true, cue: nx ? cueOf(nx) : 'done', fx: nx && cueOf(nx) === 'focus' ? nx.title : null,
-          nTitle: nx ? (nx.lead ? `Break · then ${nx.title}` : `Up next: ${nx.title}`) : 'Plan complete', nBody: nx ? (nx.lead ? `${what} ${fmtDur(nx.lead)} off, then ${nx.title}.` : `${what} ${nx.title}, ${fmtDur(nx.mins)}.`) : `${what} That was the whole plan.` });
+          nTitle: nx ? (nx.lead ? `Break${till} · then ${nx.title}` : `Up next: ${nx.title}${comma(till)}`) : 'Plan complete', nBody: nx ? (nx.lead ? `${what} ${fmtDur(nx.lead)} off, then ${nx.title}.` : `${what} ${till ? '' : `${nx.title}, `}${fmtDur(nx.mins)}.`) : `${what} That was the whole plan.` });
       }
       for (let i = r.index; i < r.items.length; i++) {
         const it = r.items[i];
@@ -3183,19 +3186,20 @@ Marketing and planning - 3
         for (let j = 0; j < parts - 1; j++) {
           const k = k0 + j, sg = it.segs[k], nx = it.segs[k + 1];
           if (j > 0 || i > r.index || r.won) { start = end; end = start + sg.mins * 60000; }
+          const till = until(nx.isBreak, end + (sg.lead ? minsOf(it) - sg.mins : nx.mins) * 60000);
           out.push({ startAt: start, endAt: end, title: sg.isBreak ? (sg.long ? 'Long break' : 'Short break') : it.title, isBreak: sg.isBreak, cue: nx.isBreak ? 'break' : 'focus', fx: nx.isBreak ? null : it.title,
-            nTitle: nx.isBreak ? `Break · ${it.title}` : sg.lead ? `Up next: ${it.title}` : `Back to ${it.title}`,
+            nTitle: nx.isBreak ? `Break${till} · ${it.title}` : `${sg.lead ? 'Up next:' : 'Back to'} ${it.title}${comma(till)}`,
             nBody: nx.isBreak ? `Pomodoro ${pomosBefore(it, k + 1)} of ${it.count} done. ${fmtDur(nx.mins)} off.` : `${sg.lead ? 'Break is over. ' : ''}Pomodoro ${pomosBefore(it, k + 1) + 1} of ${it.count}.` });
         }
         const lastMins = it.segs && r.more !== it.key ? it.segs[it.segs.length - 1].mins : it.mins;
         if (parts > 1 || i > r.index || r.won) { start = end; end = start + lastMins * 60000; }
-        const nx = r.items[i + 1], nl = nx && nx.lead ? nx.segs[0] : null;
+        const nx = r.items[i + 1], nl = nx && nx.lead ? nx.segs[0] : null, till = nx ? until(cueOf(nx) === 'break', end + (nl ? nl.mins : minsOf(nx)) * 60000) : '', ends = !!(it.ends && it.ends.length);
         out.push({
           startAt: start, endAt: end, title: it.title, isBreak: it.isBreak,
           cue: nx ? cueOf(nx) : 'done', fx: nx && cueOf(nx) === 'focus' ? nx.title : null,
           // Finishing the last step of a branch is worth saying out loud. Time's up isn't done, so a focus block says so.
-          nTitle: nx ? (it.ends && it.ends.length ? `Time's up on ${it.ends[0]}` : nx.isBreak ? `Break · ${nx.title}${nx.note ? ` (${nx.note})` : ''}` : nl ? `${nl.long ? 'Long' : 'Short'} break · then ${nx.title}` : `Up next: ${nx.title}`) : 'Plan complete',
-          nBody: nx ? `${it.isBreak ? `${it.title} is over. ` : `Time's up on ${it.title}. `}${nx.isBreak ? `${fmtDur(nx.mins)} to recharge.` : nl ? `${fmtDur(nl.mins)} off, then ${nx.title}.` : `Up next: ${nx.title}, ${fmtDur(nx.mins)}.`}` : `All ${plural(r.items.length, 'block')} done. Nice work.`,
+          nTitle: nx ? (ends ? `Time's up on ${it.ends[0]}` : nx.isBreak ? `Break${till}${nx.title === 'Break' && !nx.note ? '' : ` · ${nx.title}`}${nx.note ? ` (${nx.note})` : ''}` : nl ? `${nl.long ? 'Long' : 'Short'} break${till} · then ${nx.title}` : `Up next: ${nx.title}${comma(till)}`) : 'Plan complete',
+          nBody: nx ? `${it.isBreak ? `${it.title} is over. ` : `Time's up on ${it.title}. `}${nx.isBreak ? `${fmtDur(nx.mins)} to recharge${ends ? comma(till) : ''}.` : nl ? `${fmtDur(nl.mins)} off${ends ? till : ''}, then ${nx.title}.` : ends || !till ? `Up next: ${nx.title}, ${fmtDur(nx.mins)}${comma(till)}.` : `${fmtDur(nx.mins)}.`}` : `All ${plural(r.items.length, 'block')} done. Nice work.`,
         });
       }
     } else if (!r.isBreak && r.mins) {
@@ -3206,7 +3210,7 @@ Marketing and planning - 3
       // The pomodoro already counted; what's left is yours (won time) or a head start (bonus minutes), then the break.
       const b = previewBreak(), d = docById(r.docId), brk = breakFollows(d, { lastKey: r.taskKey || r.lastKey, scope: r.scope });
       out.push({ startAt: start, endAt: end, title: segInfo().title, isBreak: !!r.won, cue: 'break',
-        nTitle: r.won ? 'Your won time is up' : 'Bonus minutes are up', nBody: !brk ? 'Ready for the next step?' : S.settings.autoBreak ? `${b.title}, ${b.mins} min.` : 'Time for a break.' });
+        nTitle: r.won ? 'Your won time is up' : 'Bonus minutes are up', nBody: !brk ? 'Ready for the next step?' : S.settings.autoBreak ? `${b.title}, ${b.mins} min,${until(true, end + b.mins * 60000)}.` : 'Time for a break.' });
       if (S.settings.autoBreak && brk) out.push({ startAt: end, endAt: end + b.mins * 60000, title: b.title, isBreak: true, cue: 'focus', nTitle: 'Break is over', nBody: 'Ready for the next pomodoro?' });
     } else if (!r.isBreak) {
       const doc = docById(r.docId), b = previewBreak();
@@ -3221,7 +3225,7 @@ Marketing and planning - 3
       const brk = !doc || !r.taskKey || breakFollows({ ...doc, progress: { ...doc.progress, [r.taskKey]: d } }, { lastKey: r.taskKey, scope: r.scope });
       out.push({ startAt: start, endAt: end, title: r.title, isBreak: false, cue: last || branch ? 'done' : 'break',
         nTitle: last ? (r.scope ? `${scopeTitle(doc, r.scope)} is done` : 'Project complete') : branch ? `${branch} is done` : 'Pomodoro complete',
-        nBody: `${r.title}: ${d} done. ${!brk ? 'No break: up next is a block in minutes.' : S.settings.autoBreak ? `${b.title}, ${b.mins} min.` : 'Time for a break.'}` });
+        nBody: `${r.title}: ${d} done. ${!brk ? 'No break: up next is a block in minutes.' : S.settings.autoBreak ? `${b.title}, ${b.mins} min,${until(true, end + b.mins * 60000)}.` : 'Time for a break.'}` });
       if (S.settings.autoBreak && brk) out.push({ startAt: end, endAt: end + b.mins * 60000, title: b.title, isBreak: true, cue: 'focus', nTitle: 'Break is over', nBody: 'Ready for the next pomodoro?' });
     } else {
       out.push({ startAt: start, endAt: end, title: segInfo().title, isBreak: true, cue: 'focus', nTitle: 'Break is over', nBody: 'Ready for the next pomodoro?' });
