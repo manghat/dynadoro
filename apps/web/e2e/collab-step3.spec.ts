@@ -150,9 +150,15 @@ test("two browsers see presence pills and quiet line marks without shifting text
     await expect(page.locator("[data-presence-pill='Alex']")).toBeVisible();
 
     // Switching away to another page removes Alex's pill & mark, and coming back brings them back
-    await peer.getByRole("button", { name: "Today" }).first().click();
+    const [otherId, sprintId] = await peer.evaluate(() => {
+      const docs = (window as unknown as Tested).DynadoroTest.core.state.docs;
+      const sprint = docs.find((d) => d.name === "Sprint plan")!;
+      const other = docs.find((d) => d.id !== sprint.id)!;
+      return [other.id, sprint.id] as const;
+    });
+    await peer.evaluate((id) => { location.hash = `#/p/${id}`; }, otherId);
     await expect(page.locator("[data-presence-pill='Alex']")).toHaveCount(0, { timeout: 10_000 });
-    await peer.getByRole("button", { name: "Sprint plan" }).first().click();
+    await peer.evaluate((id) => { location.hash = `#/p/${id}`; }, sprintId);
     await expect(page.locator("[data-presence-pill='Alex']")).toBeVisible({ timeout: 10_000 });
 
     // Closing peer removes Alex's pill
