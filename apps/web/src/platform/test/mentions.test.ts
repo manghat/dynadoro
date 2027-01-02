@@ -1,6 +1,11 @@
 import { describe, expect, test, vi } from "vitest";
-import type { Doc } from "@dynadoro/core";
+import { createCore, type Doc } from "@dynadoro/core";
+import { Sync } from "@dynadoro/sync";
+import { createKeeper } from "@/state/keeper";
+import { memoryStore } from "@/state/store";
 import { baseHandle, createMentions, findNewMentions, resolveMentionPeople, type RosterEntry } from "../mentions";
+import * as pushSw from "../push-sw";
+import { createSyncControl } from "../sync";
 
 const doc = (id: string, name: string, text = ""): Doc => ({
   id,
@@ -138,6 +143,7 @@ describe("createMentions manager", () => {
       tag: "dynadoro-mention-room-1",
       silent: false,
       docId: "d1",
+      roomId: "room-1",
     });
 
     // Opening the page clears the badge
@@ -163,5 +169,173 @@ describe("createMentions manager", () => {
     roster = { p_a: { name: "Sam Lee", updatedAt: 1 }, p_b: { name: "", updatedAt: 3 } };
     m.onSyncedText("d1", "Initial", "Initial\nPing @sam-2");
     expect(notify).not.toHaveBeenCalled();
+  });
+});
+
+describe("Step 4 review regressions", () => {
+  test("point 1: SW notificationclick opens the mentioned page instead of the timer, while timer clicks still go to run", async () => {
+    const onNotificationClick = (pushSw as { onNotificationClick?: (sw: unknown, data: unknown) => Promise<void> }).onNotificationClick;
+    expect(typeof onNotificationClick).toBe("function");
+
+    // Open window: mention notification posts { go: "page", docId }
+    const focus = vi.fn(async () => {});
+    const postMessage = vi.fn();
+    const openWindow = vi.fn(async () => null);
+    const swOpen = {
+      registration: { scope: "https://dynadoro.app/app/" },
+      clients: {
+        matchAll: async () => [{ url: "https://dynadoro.app/app/#/p/other", visibilityState: "visible", focus, postMessage }],
+        openWindow,
+      },
+    };
+    await onNotificationClick!(swOpen, { go: "page", docId: "doc-42" });
+    expect(focus).toHaveBeenCalledTimes(1);
+    expect(postMessage).toHaveBeenCalledWith({ go: "page", docId: "doc-42" });
+    expect(openWindow).not.toHaveBeenCalled();
+
+    // Closed app: mention notification opens /app/#/p/<docId>
+    const swClosed = {
+      registration: { scope: "https://dynadoro.app/app/" },
+      clients: { matchAll: async () => [], openWindow },
+    };
+    await onNotificationClick!(swClosed, { go: "page", docId: "doc-42" });
+    expect(openWindow).toHaveBeenCalledWith("/app/#/p/doc-42");
+
+    // Timer notifications still behave identically
+    postMessage.mockClear();
+    openWindow.mockClear();
+    await onNotificationClick!(swOpen, { go: "run", id: "t1" });
+    expect(postMessage).toHaveBeenCalledWith("go-to-run");
+    await onNotificationClick!(swClosed, { go: "run", id: "t1" });
+    expect(openWindow).toHaveBeenCalledWith("/app/?run");
+  });
+
+  test("point 3: account vault sync (your own other device) does not trigger onSyncedText, while room sync does", async () => {
+    const prevDoc = globalThis.document;
+    const prevWin = globalThis.window;
+    const prevLoc = globalThis.location;
+    (globalThis as Record<string, unknown>).document = { hidden: false, addEventListener() {}, removeEventListener() {} };
+    (globalThis as Record<string, unknown>).window = { addEventListener() {}, removeEventListener() {} };
+    (globalThis as Record<string, unknown>).location = { origin: "https://sync.test" };
+    try {
+      const store = memoryStore();
+      const core = createCore({
+        v: 4,
+        current: "p1",
+        docs: [
+          { id: "p1", kind: "plan", name: "Shared", text: "Start - 10m" },
+          { id: "p2", kind: "plan", name: "Personal", text: "Mine - 5m" },
+        ],
+        settings: { displayName: "Sam" },
+      }, { now: Date.now });
+      const keeper = createKeeper({ core, store, memory: true, stored: null, tab: "t1", notes: null, saved() {}, lostLead() {} });
+      const tabs = { id: "t1", leading: () => true, lead: async () => {}, stepDown() {}, saved() {}, close() {} };
+      const synced = vi.fn();
+
+      const keyBytes = new Uint8Array(32).fill(7);
+      const b64u = (u: Uint8Array) => btoa(String.fromCharCode(...u)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+      const acctKey = b64u(keyBytes);
+      const roomKey = b64u(new Uint8Array(32).fill(9));
+
+      const vaultPayload = {
+        pages: {
+          p1: { kind: "plan", name: "Shared", text: "Start - 10m", progress: {}, took: {}, folded: {}, zoom: null, meta: [], created: 1 },
+          p2: { kind: "plan", name: "Personal", text: "Mine - 5m\nOwn phone note @sam - 5m", progress: {}, took: {}, folded: {}, zoom: null, meta: [], created: 1 },
+        },
+        order: ["p1", "p2"],
+        settings: { ...core.state.settings },
+        wins: { day: "", n: 0 },
+        pomoStreak: 0,
+        run: { v: null, at: 0 },
+      };
+      const roomPayload = {
+        kind: "plan",
+        name: "Shared",
+        text: "Start - 10m\nCollaborator note @sam - 15m",
+        people: { p_other: { name: "Alex", updatedAt: 100 } },
+      };
+
+      const vaultCipher = await Sync.seal(acctKey, vaultPayload);
+      const roomCipher = await Sync.seal(roomKey, roomPayload);
+
+      let vaultVer = 2;
+      let roomVer = 1;
+      const fakeFetch: typeof fetch = async (input, init) => {
+        const url = String(input);
+        const method = init?.method ?? "GET";
+        if (url.includes("/api/config")) return new Response(JSON.stringify({ dynadoro: 1 }), { status: 200 });
+        if (url.includes("/api/vault") && method === "GET") {
+          return new Response(JSON.stringify({ version: vaultVer, data: vaultCipher }), { status: 200 });
+        }
+        if (url.includes("/api/vault") && method === "PUT") {
+          const body = JSON.parse(String(init?.body ?? "{}")) as { version?: number };
+          if (body.version !== vaultVer) return new Response(JSON.stringify({ error: "conflict" }), { status: 409 });
+          vaultVer++;
+          return new Response(JSON.stringify({ version: vaultVer }), { status: 200 });
+        }
+        if (url.includes("/api/rooms/r1") && method === "GET") {
+          return new Response(JSON.stringify({ version: roomVer, data: roomVer > 1 ? roomCipher : null }), { status: 200 });
+        }
+        if (url.includes("/api/rooms/r1") && method === "PUT") {
+          const body = JSON.parse(String(init?.body ?? "{}")) as { version?: number };
+          if (body.version !== roomVer) return new Response(JSON.stringify({ error: "conflict" }), { status: 409 });
+          roomVer++;
+          return new Response(JSON.stringify({ version: roomVer }), { status: 200 });
+        }
+        return new Response("{}", { status: 200 });
+      };
+
+      // Pre-seed sync state with an account + a linked room at version 1
+      keeper.sync.state = JSON.stringify({
+        account: { server: "https://sync.test", token: "tok", key: acctKey, id: "u1", email: "sam@example.com" },
+        version: 1,
+        base: {
+          pages: {
+            p1: { kind: "plan", name: "Shared", text: "Start - 10m", progress: {}, took: {}, folded: {}, zoom: null, meta: [], created: 1 },
+            p2: { kind: "plan", name: "Personal", text: "Mine - 5m", progress: {}, took: {}, folded: {}, zoom: null, meta: [], created: 1 },
+          },
+          order: ["p1", "p2"],
+          settings: { ...core.state.settings },
+          wins: { day: "", n: 0 },
+          pomoStreak: 0,
+          run: { v: null, at: 0 },
+        },
+        links: { p1: { s: "https://sync.test", r: "r1", k: roomKey } },
+        rooms: { p1: { base: { kind: "plan", name: "Shared", text: "Start - 10m" }, version: 1, people: {} } },
+        person: { r1: "p_me" },
+      });
+
+      const sc = createSyncControl({
+        core,
+        keeper,
+        tabs,
+        store,
+        isSample: () => false,
+        say() {},
+        fetch: fakeFetch,
+        origin: "https://sync.test",
+        onSyncedText: synced,
+      });
+
+      // Round 1: vault updates text with "@sam" from own phone (room still at version 1) -> must NOT call onSyncedText
+      await sc.round();
+      expect(core.doc("p2")!.text).toContain("Own phone note @sam");
+      expect(synced).not.toHaveBeenCalled();
+
+      // Round 2: collaborator pushes room version 2 with "@sam" -> MUST call onSyncedText
+      roomVer = 2;
+      await sc.round();
+      expect(core.doc("p1")!.text).toContain("Collaborator note @sam");
+      expect(synced).toHaveBeenCalledTimes(1);
+      expect(synced.mock.calls[0]![0]).toBe("p1");
+      expect(synced.mock.calls[0]![2]).toContain("Collaborator note @sam");
+
+      sc.stop();
+      keeper.close();
+    } finally {
+      (globalThis as Record<string, unknown>).document = prevDoc;
+      (globalThis as Record<string, unknown>).window = prevWin;
+      (globalThis as Record<string, unknown>).location = prevLoc;
+    }
   });
 });

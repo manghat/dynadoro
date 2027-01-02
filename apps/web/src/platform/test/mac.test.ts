@@ -619,4 +619,78 @@ describe("Mac WKWebView platform adapter (data-safety & disk parity)", () => {
     platform.stop();
     tried.never();
   });
+
+  it("14) posts mention notifications to the native Mac bridge and handles Tempo.openPage from notification clicks", async () => {
+    const { Sync } = await import("@dynadoro/sync");
+    const b64u = (u: Uint8Array) => btoa(String.fromCharCode(...u)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+    const roomKey = b64u(new Uint8Array(32).fill(5));
+    const roomCipher = await Sync.seal(roomKey, {
+      kind: "project",
+      name: "Shared",
+      text: "Draft - 1p\nCheck copy @sam - 2p",
+      people: { p_other: { name: "Alex", updatedAt: 100 }, p_me: { name: "Sam", updatedAt: 100 } },
+    });
+    const prevFetch = globalThis.fetch;
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.includes("/api/config")) return new Response(JSON.stringify({ dynadoro: 1 }), { status: 200 });
+      if (url.includes("/api/rooms/r-mac") && (init?.method ?? "GET") === "GET") {
+        return new Response(JSON.stringify({ version: 2, data: roomCipher }), { status: 200 });
+      }
+      return new Response(JSON.stringify({ version: 2 }), { status: 200 });
+    }) as typeof fetch;
+
+    try {
+      const syncState = JSON.stringify({
+        links: { p1: { s: "https://sync.dynadoro.app", r: "r-mac", k: roomKey } },
+        rooms: { p1: { base: { kind: "project", name: "Shared", text: "Draft - 1p" }, version: 1, people: {} } },
+        person: { "r-mac": "p_me" },
+      });
+      const { win, posted } = setupHost({
+        state: stateOf(
+          [
+            page({ id: "p1", name: "Shared", text: "Draft - 1p", file: "Shared.md" }),
+            page({ id: "p2", name: "Other", text: "Other - 1p", file: "Other.md" }),
+          ],
+          { current: "p2", settings: { displayName: "Sam" } },
+        ),
+        disk: diskOf([
+          { file: "Shared.md", md: "---\ntempo: 1\nid: p1\nkind: project\n---\nDraft - 1p\n" },
+          { file: "Other.md", md: "---\ntempo: 1\nid: p2\nkind: project\n---\nOther - 1p\n" },
+        ]),
+        sync: syncState,
+      });
+
+      const opened: string[] = [];
+      const platform = await createMacPlatform();
+      platform.attach({
+        say() {},
+        goToRun() {},
+        openPage(id) { opened.push(id); },
+        openSettings() {},
+        celebrate() {},
+        cue() {},
+      });
+      platform.mentions?.setViewing("p2");
+
+      await platform.inside.sync.round();
+      const mentionMsg = posted.find((m) => m.type === "mention");
+      expect(mentionMsg).toEqual({
+        type: "mention",
+        title: "Mentioned on Shared",
+        body: "Check copy @sam - 2p",
+        room: "r-mac",
+        docId: "p1",
+      });
+
+      // Clicking the macOS notification calls window.Tempo.openPage(docId)
+      expect(typeof win.Tempo.openPage).toBe("function");
+      win.Tempo.openPage("p1");
+      expect(opened).toEqual(["p1"]);
+
+      platform.stop();
+    } finally {
+      globalThis.fetch = prevFetch;
+    }
+  });
 });

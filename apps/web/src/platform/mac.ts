@@ -97,6 +97,7 @@ interface MacWindow extends Window {
   Tempo?: {
     flush(): string | null;
     command(name: string): void;
+    openPage(docId: string): void;
     external(state: unknown): void;
     disk(msg: MacDiskInfo): void;
     openShared(code: string): void;
@@ -809,12 +810,7 @@ export async function createMacPlatform(): Promise<Platform & { inside: Inside; 
     getMyPersonId: (docId) => sync.client.personId(docId),
     getMyName: () => String(core.state.settings.displayName ?? "").replace(/[\r\n\t]+/g, " ").trim().slice(0, 40),
     notify: (title, body, opts) => {
-      if (typeof Notification !== "undefined" && Notification.permission === "granted") {
-        try {
-          const n = new Notification(title, { body, tag: opts.tag, silent: opts.silent });
-          n.onclick = () => { focus(); n.close(); tell((s) => s.openPage(opts.docId)); };
-        } catch { /* WKWebView may disallow web Notification */ }
-      }
+      postNative({ type: "mention", title, body, room: opts.roomId, docId: opts.docId });
     },
   });
   mentionsRef = mentions;
@@ -1056,6 +1052,10 @@ export async function createMacPlatform(): Promise<Platform & { inside: Inside; 
         return;
       }
       tell((s) => s.macCommand?.(name));
+    },
+
+    openPage(docId: string) {
+      if (docId) tell((s) => s.openPage(docId));
     },
 
     external(state: unknown) {

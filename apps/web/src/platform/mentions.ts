@@ -139,7 +139,7 @@ export interface MentionsDeps {
   getPeople(docId: string): Record<string, RosterEntry>;
   getMyPersonId(docId: string): string | null;
   getMyName(): string;
-  notify(title: string, body: string, opts: { tag: string; silent: boolean; docId: string }): void;
+  notify(title: string, body: string, opts: { tag: string; silent: boolean; docId: string; roomId: string }): void;
 }
 
 export interface MentionsManager {
@@ -267,6 +267,7 @@ export function createMentions(deps: MentionsDeps): MentionsManager {
       tag: `dynadoro-mention-${roomId}`,
       silent: false,
       docId,
+      roomId,
     });
   };
 

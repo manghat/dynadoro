@@ -115,7 +115,6 @@ export function createSyncControl(o: SyncParts): SyncControl {
     apply(vault) {
       const v = vault as { pages: Record<string, Json>; order: string[]; settings?: Json; wins?: AppState["wins"]; pomoStreak?: number; run?: RunMark };
       heardAt = Date.now();
-      const before = new Map(core.state.docs.map((d) => [d.id, d.text]));
       core.replace((s) => {
         s.docs = v.order.map((id) => {
           const p = { ...v.pages[id]! }, d = s.docs.find((x) => x.id === id);
@@ -132,10 +131,6 @@ export function createSyncControl(o: SyncParts): SyncControl {
         if (v.pomoStreak !== undefined) s.pomoStreak = v.pomoStreak;
         if (v.run) s.run = copy(v.run.v) || null;
       }, "sync");
-      for (const d of core.state.docs) {
-        const prev = before.get(d.id);
-        if (prev != null && prev !== d.text) noteSynced(d.id, prev, d.text);
-      }
     },
     page: (id) => { const d = core.doc(id); return d ? syncPage(d) : null; },
     applyPage(id, p) {

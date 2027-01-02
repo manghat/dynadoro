@@ -4,7 +4,7 @@
 import { cleanupOutdatedCaches, createHandlerBoundToURL, precacheAndRoute } from "workbox-precaching";
 import { NavigationRoute, registerRoute } from "workbox-routing";
 import { CacheFirst } from "workbox-strategies";
-import { listenForPush } from "./push-sw";
+import { listenForPush, onNotificationClick } from "./push-sw";
 declare const self: ServiceWorkerGlobalScope & { __WB_MANIFEST: { url: string; revision: string | null }[] };
 
 const OLD = "dynadoro-v1", INBOX = "dynadoro-inbox", scope = new URL(self.registration.scope).pathname;
@@ -29,10 +29,5 @@ self.addEventListener("activate", (e) => { e.waitUntil(caches.delete(OLD).then((
 self.addEventListener("message", (e) => { if (e.data === "skip-waiting") void self.skipWaiting(); });
 self.addEventListener("notificationclick", (e) => {
   e.notification.close();
-  e.waitUntil((async () => {
-    const open = (await self.clients.matchAll({ type: "window", includeUncontrolled: true })).filter((c) => new URL(c.url).pathname.startsWith(scope));
-    const c = open.find((x) => x.visibilityState === "visible") ?? open[0];
-    if (!c) { await self.clients.openWindow(`${scope}?run`); return; }
-    await c.focus(); c.postMessage("go-to-run");
-  })());
+  e.waitUntil(onNotificationClick(self, e.notification.data as { go?: string; docId?: string; roomId?: string } | null | undefined));
 });

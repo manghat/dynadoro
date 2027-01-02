@@ -54,6 +54,40 @@ export async function onPush(sw: Scope, push: Push, o: { ua: string; store?: () 
   }
 }
 
+export async function onNotificationClick(
+  sw: Scope,
+  data: { go?: string; docId?: string; roomId?: string } | null | undefined,
+): Promise<void> {
+  const scope = new URL(sw.registration.scope).pathname;
+  const open = (await sw.clients.matchAll({ type: "window", includeUncontrolled: true })).filter((c) =>
+    new URL(c.url).pathname.startsWith(scope),
+  );
+  const c = open.find((x) => x.visibilityState === "visible") ?? open[0];
+  if (data?.go === "page" && (data.docId || data.roomId)) {
+    const payload = {
+      go: "page" as const,
+      ...(data.docId ? { docId: data.docId } : {}),
+      ...(data.roomId ? { roomId: data.roomId } : {}),
+    };
+    if (!c) {
+      const target = data.docId
+        ? `${scope}#/p/${encodeURIComponent(data.docId)}`
+        : `${scope}?room=${encodeURIComponent(data.roomId!)}`;
+      await sw.clients.openWindow(target);
+      return;
+    }
+    await c.focus();
+    c.postMessage(payload);
+    return;
+  }
+  if (!c) {
+    await sw.clients.openWindow(`${scope}?run`);
+    return;
+  }
+  await c.focus();
+  c.postMessage("go-to-run");
+}
+
 export function listenForPush(sw: ServiceWorkerGlobalScope) {
   sw.addEventListener("push", (e) => {
     let p: Partial<Push> = {}; try { p = (e.data?.json() as Partial<Push>) ?? {}; } catch { /* shown all the same */ }

@@ -588,6 +588,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
     func send(_ command: String, to target: WKWebView? = nil) {
         (target ?? webView).evaluateJavaScript("window.Tempo && window.Tempo.command('\(command)')", completionHandler: nil)
     }
+    func openPage(_ docId: String) {
+        guard let encoded = jsonString(docId) else { return }
+        webView.evaluateJavaScript("window.Tempo && window.Tempo.openPage && window.Tempo.openPage(\(encoded))", completionHandler: nil)
+    }
     @objc func togglePopover() {
         if popover.isShown { popover.performClose(nil); return }
         if !popLoaded {
@@ -801,6 +805,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
             applyState(body)
         case "cue":
             if let c = body["cue"] as? String { playCue(c) }
+        case "mention":
+            let title = body["title"] as? String ?? "Dynadoro"
+            let text = body["body"] as? String ?? ""
+            let room = body["room"] as? String ?? (body["docId"] as? String ?? "page")
+            let docId = body["docId"] as? String ?? ""
+            showMentionNotification(title: title, body: text, room: room, docId: docId)
         case "preview":
             if let f = body["file"] as? String { play(f, volume: volume) }
         case "previewAmb":
@@ -1164,6 +1174,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
         }
     }
 
+    func showMentionNotification(title: String, body: String, room: String, docId: String) {
+        let id = "tempo.mention.\(room)"
+        if scratch {
+            trace("mention notification: \(title) | \(body) [\(id)]")
+            return
+        }
+        let content = UNMutableNotificationContent()
+        content.title = title
+        content.body = body
+        content.sound = .default
+        content.userInfo = ["docId": docId, "room": room]
+        // Delivered immediately with no trigger so scheduleNotifications()'s removeAllPendingNotificationRequests() never drops it.
+        UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: id, content: content, trigger: nil))
+    }
+
     func updateActivity() {
         if phase == "running", activity == nil {
             activity = ProcessInfo.processInfo.beginActivity(options: [.userInitiatedAllowingIdleSystemSleep], reason: "Timer running")
@@ -1172,15 +1197,29 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
         }
     }
 
-    // Banners only when Dynadoro isn't in front; the chime is ours.
+    // Banners only when Dynadoro isn't in front (the chime is ours), except mentions which are already suppressed when viewing that page.
     func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification,
                                 withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void) {
-        completionHandler(window.isKeyWindow ? [] : [.banner, .list])
+        if notification.request.identifier.hasPrefix("tempo.mention.") {
+            completionHandler([.banner, .list, .sound])
+        } else {
+            completionHandler(window.isKeyWindow ? [] : [.banner, .list])
+        }
     }
     func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
                                 withCompletionHandler completionHandler: @escaping () -> Void) {
-        let isUpdate = response.notification.request.identifier == "tempo.update"
-        DispatchQueue.main.async { if isUpdate { self.openSettings() } else { self.menuShow() } }
+        let id = response.notification.request.identifier
+        let docId = response.notification.request.content.userInfo["docId"] as? String
+        DispatchQueue.main.async {
+            if id == "tempo.update" {
+                self.openSettings()
+            } else if id.hasPrefix("tempo.mention."), let docId, !docId.isEmpty {
+                self.showWindow()
+                self.openPage(docId)
+            } else {
+                self.menuShow()
+            }
+        }
         completionHandler()
     }
 }

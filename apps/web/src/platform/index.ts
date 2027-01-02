@@ -198,16 +198,27 @@ export async function createPlatform(): Promise<Platform & { inside: Inside; sto
     if (made.docId) open(made.docId);
   }
   function route() {
-    const q = new URLSearchParams(location.search), shared = q.has("shared"), run = q.has("run"); if (!shared && !run) return;
-    q.delete("shared"); q.delete("run"); // off the address first: a reload doesn't do it again
+    const q = new URLSearchParams(location.search), shared = q.has("shared"), run = q.has("run"), room = q.get("room"); if (!shared && !run && !room) return;
+    q.delete("shared"); q.delete("run"); q.delete("room"); // off the address first: a reload doesn't do it again
     history.replaceState(history.state, "", location.pathname + (q.size ? `?${q}` : "") + location.hash);
     if (shared) void takeShared().catch(() => {});
     if (run) setTimeout(toRun); // a notification was tapped with the app closed. Once main.tsx has made the router: it can't go anywhere before that
+    if (room) setTimeout(() => {
+      const id = core.state.docs.find((x) => sync.client.linked(x.id)?.r === room)?.id;
+      if (id) open(id);
+    });
   }
   const toRun = () => tell((s) => s.goToRun());
   on("dynadoro:run", toRun);
   on("dynadoro:open-page", (e) => { const docId = (e as CustomEvent<string>).detail; if (docId) open(docId); });
-  navigator.serviceWorker?.addEventListener("message", (e) => { if (e.data === "go-to-run") toRun(); else if (e.data && typeof e.data === "object" && (e.data as { go?: string; docId?: string }).go === "page" && (e.data as { docId?: string }).docId) open((e.data as { docId: string }).docId); }, { signal: off.signal });
+  navigator.serviceWorker?.addEventListener("message", (e) => {
+    if (e.data === "go-to-run") toRun();
+    else if (e.data && typeof e.data === "object" && (e.data as { go?: string }).go === "page") {
+      const d = e.data as { docId?: string; roomId?: string };
+      const id = d.docId ?? (d.roomId ? core.state.docs.find((x) => sync.client.linked(x.id)?.r === d.roomId)?.id : undefined);
+      if (id) open(id);
+    }
+  }, { signal: off.signal });
 
   // ─── The one quiet offer worth making now, if any (offer.ts decides) ───
   let later = false; // "Not now" to an update: for this visit. It still goes in by itself once nobody's here.
