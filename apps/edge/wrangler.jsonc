@@ -40,6 +40,8 @@
     "test": {
       "name": "dynadoro-edge-test",
       "workers_dev": true,
+      // Never the live address: without this the test server inherits "routes" and takes www.dynadoro.app from the live one.
+      "routes": [],
       // The web app at /app/: (cd apps/web && bunx vite build --outDir ../edge/.assets/app --emptyOutDir)
       "assets": { "directory": ".assets" },
       "d1_databases": [
