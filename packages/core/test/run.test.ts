@@ -79,7 +79,7 @@ function arrives(r: Rand): string {
   const z = r.next(), gone = z < 0.05 && c.S.docs.length > 1, run = z > 0.95 ? { v: null } : z > 0.88 && c.run?.phase === "running" ? { v: { ...plain(c.run), phase: "paused", pausedAt: now } } : undefined;
   const pages = h.pages(); pages[d.id].text = text; if (gone) delete pages[d.id];
   h.apply({ pages: plain(pages), order: h.order().filter((id: string) => pages[id]), run });
-  core.replace((s) => { if (gone) s.docs = s.docs.filter((x) => x.id !== d.id); else s.docs.find((x) => x.id === d.id)!.text = text; if (run) s.run = plain(run.v); });
+  core.replace((s) => { if (gone) s.docs = s.docs.filter((x) => x.id !== d.id); else Object.assign(s.docs.find((x) => x.id === d.id)!, { zoom: c.zoomAfter(d, text), text }); if (run) s.run = plain(run.v); });
   return `sync ${d.id}${gone ? " gone" : ` ${JSON.stringify(text)}`}${run ? ` run ${run.v ? "paused" : "ended"}` : ""}`;
 }
 

@@ -95,3 +95,12 @@ test("things to try: making an account keeps the list, joining one that has page
   const b = device(); await b.signIn(key); expect(tried.get()).toBeNull(); expect(kept.size).toBe(0);
   await b.sync.round(); await a.sync.round(); for (const d of [a, b]) expect(Object.keys(d.core.state.settings).filter((k) => /try/i.test(k))).toEqual([]);
 });
+
+test("an edit from another device leaves you where you're zoomed: on the line, under its new name, or out if it's gone", async () => {
+  const { a, key } = await account("Write - 20\nLaunch\n  Copy - 30\n  Build - 60"), b = device(); await b.signIn(key); await b.sync.round();
+  const id = a.core.state.docs[0]!.id, at = () => b.core.doc(id)!.zoom, edit = async (text: string) => { a.core.dispatch({ do: "text", docId: id, text }); await a.sync.round(); await b.sync.round(); expect(b.core.doc(id)!.text).toBe(text); };
+  b.core.dispatch({ do: "zoom", docId: id, key: b.core.lines(b.core.doc(id)!)[1]!.key }); expect(at()).toBe("launch");
+  await edit("Email - 5\nWrite - 20\nLaunch\n  Copy - 45\n  Build - 60"); expect(at()).toBe("launch");
+  await edit("Email - 5\nWrite - 20\nLaunch week\n  Copy - 45\n  Build - 60"); expect(at()).toBe("launch week");
+  await edit("Email - 5\nWrite - 20"); expect(at()).toBeNull(); expect(a.core.doc(id)!.zoom).toBeNull();
+});
