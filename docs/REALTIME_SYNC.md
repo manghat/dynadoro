@@ -3,7 +3,7 @@
 Three-phase plan to:
 1. Move hosted sync off Vercel and Upstash Redis onto **Cloudflare Workers + D1 + Durable Objects** with instant `ver` notifications over read/notify-only hibernating WebSockets, keeping `web/sync/merge.js` as the merge engine.
 2. Unify the Mac app (`mac/main.swift`) onto **`apps/web` (CodeMirror 6)** **Done: the default since 2.17** (Jan 2027); `./build.sh --classic` still builds the old editor from `web/`.
-3. **ON HOLD:** End-to-end encrypted real-time collaborative editing and live cursors with Yjs, to be trialled on whole-page live links only once explicitly approved and after designing around concerns A–E below.
+3. Presence, names, `@mentions`, and bells on live links—built on `web/sync/merge.js` without Yjs (see `docs/COLLAB.md`).
 
 ---
 
@@ -146,25 +146,11 @@ Because Vite's `apps/web/dist` uses ES modules (`<script type="module">`), `WKWe
 
 ---
 
-## Phase 3: Yjs Real-Time Editing & Live Cursors — ON HOLD
+## Phase 3: Collaboration (Presence, Names, Mentions & Bells)
 
-**Status: ON HOLD until explicitly approved.**
+**Status: `docs/COLLAB.md` approved 3 Jan 2027; steps 1 to 3 are being built on the `collab` branch, not deployed.**
 
-When resumed, Phase 3 will be trialled first on **whole-page live links only** (`RoomDO`) after designing around the five recorded concerns **A–E** below. None of the Phase 3 WebSocket frames (`y_update`, `y_sync_req`, `y_sync_res`, `snapshot`, `awareness`, `join`, `peers`) or the `deltas` table exist in Phase 1 or Phase 2.
-
-### Recorded Design Concerns (Must Be Resolved Before Implementation)
-
-- **Concern A — Duplicate seeding and double-applied edits:** Two devices seeding a `Y.Doc` independently from the same Markdown (or both applying the same cloud-synced file change) will double the text. A single canonical seed / deterministic initial state rule is required so concurrent clients do not insert duplicate content.
-- **Concern B — Compaction requires `Y.encodeStateAsUpdate()`:** Compaction snapshots cannot prune `deltas` while storing only plain text plus a Yjs state vector, because a state vector contains no text content or tombstones. Compaction must persist `Y.encodeStateAsUpdate()` (alongside or convertible to plain text for backwards-compatible reads).
-- **Concern C — REST `PUT` vs. `deltas` divergence:** A REST `PUT` from an older or REST-only client overwrites `snapshot` without touching `deltas`, which causes divergence for Yjs clients unless an explicit epoch or invalidation contract is designed.
-- **Concern D — Shared-line dual-`Y.Doc` bridge:** Shared-line links live in both the parent page document and their own room document (`RoomDO`), requiring an explicit dual-`Y.Doc` bridge design that preserves all `docs/SYNC.md` isolation and conflict invariants.
-- **Concern E — Self-hoster parity (`server/server.mjs`):** `server/server.mjs` currently has no WebSocket or delta support for self-hosters, so Yjs support must either be progressive and optional per server (falling back cleanly to REST sync) or mirrored in `server/server.mjs`.
-
-### Provisional Scope (First Trial: Whole-Page Live Links Only)
-Once concerns A–E have approved designs:
-- Lazy-load `yjs`, `y-protocols`, and `y-codemirror.next` only when opening a whole-page live link.
-- Keep all frames AES-256-GCM encrypted end-to-end; never persist `awareness` frames to SQLite and only emit them when `peers > 1`.
-- Keep account-wide `VaultDO` sync and shared-line links on `web/sync/merge.js` until the whole-page live-link trial proves clean.
+Yjs real-time collaborative editing was considered and **not chosen** (people mostly work on different lines, so live keystroke-by-keystroke typing isn't planned; `web/sync/merge.js` stays the merge engine). See `docs/COLLAB.md` for the full design.
 
 ---
 
@@ -184,6 +170,5 @@ Once concerns A–E have approved designs:
 - [x] Default Mac pages folder is local `~/Dynadoro`; cloud-synced folders warn but remain allowed; existing `state.folder` stays untouched. *(Proven by `mac/main.swift` `defaultPagesDir` / `setupPages` / `confirmCloudOrUse`, `mac/FolderCheck.swift`, `tests/folder-check.sh`, and the 2.16 upgrade check in `docs/handoff/34-mac-editor.REPORT.md`.)*
 - [x] Installed on the owner's Mac, with a backup, before it became the default. *(Recorded in `docs/handoff/34-mac-editor.REPORT.md` and `ux/mac-editor` commit `a8d09c8`.)*
 
-### Phase 3 (Yjs Real-Time + Live Cursors — ON HOLD)
-- [ ] *(On hold)* Written design resolving concerns A, B, C, D, and E approved before any implementation.
-- [ ] *(On hold)* Whole-page live link trial: two devices converge without doubled text on concurrent seed, compaction via `Y.encodeStateAsUpdate()` preserves tombstones, zero plaintext appears on the server, and `server/server.mjs` fallback works cleanly.
+### Phase 3 (Collaboration)
+- [x] Spec in `docs/COLLAB.md` approved by the owner, 3 Jan 2027.
