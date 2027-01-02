@@ -23,6 +23,7 @@ import type { Tabs } from "@/state/tabs";
 import type { Platform, PlatformStatus, SettingsSection, ShellHost } from "@/shell/ports";
 import type { Inside } from "./index";
 import { copyText, packPage, SHARE_AT, unpackPage } from "./links";
+import { tried, watchTried } from "@/state/tried";
 import { importFiles } from "./files";
 import { lateSync, syncCode, used as usesSync } from "./sync-late";
 import { soon } from "./ui/soon";
@@ -607,6 +608,7 @@ export async function createMacPlatform(): Promise<Platform & { inside: Inside; 
     if (wasFresh) {
       core.state.onDisk = true;
       if (files.length) core.state.docs = [];
+      else if (primary && !hasAccount(win.__TEMPO_SYNC__ ?? null)) tried.begin(); // someone new: things to try
     }
     if (core.state.onDisk) {
       if (!core.state.folders && (d.shown || []).length) core.state.folders = d.shown!.slice();
@@ -960,6 +962,7 @@ export async function createMacPlatform(): Promise<Platform & { inside: Inside; 
     core.tick();
   }, 250);
 
+  const unwatch = primary ? watchTried(core) : () => {}, unspent = sync.view.subscribe(() => { if (sync.view.get().locked) tried.never(); }); // locked: the account is from another device
   const runMark = () => (core.state.run ? JSON.stringify({ ...core.state.run, toast: null }) : "");
 
   // ─── Install all 10 window.Tempo callbacks expected by mac/main.swift ───
@@ -1370,6 +1373,8 @@ export async function createMacPlatform(): Promise<Platform & { inside: Inside; 
     stop() {
       clearTimeout(saveTimer);
       clearInterval(beat);
+      unwatch();
+      unspent();
       unsubCore();
       sync.stop();
     },

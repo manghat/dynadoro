@@ -606,4 +606,17 @@ describe("Mac WKWebView platform adapter (data-safety & disk parity)", () => {
     expect(saves.some((m) => m.pages?.some((p) => p.md.includes("Kept words")))).toBe(true);
     platform.stop();
   });
+
+  it("13) someone new gets the things to try; someone with pages in the folder doesn't", async () => {
+    const { tried } = await import("@/state/tried");
+    tried.never();
+    setupHost({ disk: diskOf([{ file: "Work.md", md: "---\ntempo: 1\nid: p1\nkind: project\n---\nOld - 1p\n" }]) });
+    (await createMacPlatform()).stop();
+    expect(tried.get()).toBeNull();
+    setupHost({ disk: diskOf() });
+    const platform = await createMacPlatform();
+    expect(tried.get()).toEqual({ did: [], away: false });
+    platform.stop();
+    tried.never();
+  });
 });
