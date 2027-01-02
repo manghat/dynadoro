@@ -478,7 +478,7 @@
         if (!base && theirs) { ({ local, base } = firstJoin(local, theirs)); if (host.joined) host.joined(); }
         const merged = M.mergeVault(base, local, theirs), placed = joinViews(st.base, theirs); joinLines(theirs, !!got.data); checkLines(st.base, mine, theirs, linked);
         if (theirs) {
-          const bp = personIdsIn(st.base), tp = personIdsIn(theirs);
+          const tp = personIdsIn(theirs);
           const activeRooms = new Set(Object.values(merged.links || {}).map((l) => l && l.r).filter(Boolean));
           for (const [r, tpid] of Object.entries(tp)) {
             const mpid = st.person[r];
@@ -489,13 +489,11 @@
             } else if (mpid === 0) {
               if (activeRooms.has(r)) st.person[r] = tpid;
             } else if (mpid !== tpid) {
-              // Account's existing id wins; if both made at once, smaller wins; give up the other with a tombstone.
-              const win = bp[r] === tpid ? tpid : bp[r] === mpid ? mpid : tpid < mpid ? tpid : mpid;
-              if (win !== mpid) {
-                st.person[r] = win;
-                const drops = st.dropPerson[r] || [];
-                if (!drops.includes(mpid)) st.dropPerson[r] = [...drops, mpid];
-              }
+              // The smaller id always wins, however they arose; tombstone the given-up id.
+              const win = tpid < mpid ? tpid : mpid, lose = tpid < mpid ? mpid : tpid;
+              if (win !== mpid) st.person[r] = win;
+              const drops = st.dropPerson[r] || [];
+              if (!drops.includes(lose)) st.dropPerson[r] = [...drops, lose];
             }
           }
         }

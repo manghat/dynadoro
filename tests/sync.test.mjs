@@ -1580,31 +1580,62 @@ test('step1-review-5: random concurrent edits with out-of-order, skipped, and ec
     assert.equal(finalLines.filter((x) => x === item).length, 1, `item ${item} count mismatch in:\n${a.docs.p.text}`);
   }
 });
-test('step23-review-1: two own devices with distinct personIds settle on one id, tombstone the other, and stop writing', async () => {
-  next('rev23-1');
-  const a = device({ p: page('one - 10') }); await signIn(a);
-  a.settings.displayName = 'Sam';
-  const link = await a.sync.share('p'); await a.sync.sync();
-  const info = C.readLink(link.split('#p=')[1]);
-  const b = device(); await signIn(b); await b.sync.enterKey(a.sync.recoveryKey()); await b.sync.sync();
-  // Simulate both having updated from 2.18 and each having generated a different personId for the same room
-  const sa = JSON.parse(a.saved), sb = JSON.parse(b.saved);
-  sa.person[info.r] = 'pid_zzzz_device_a';
-  sb.person[info.r] = 'pid_aaaa_device_b';
-  a.saved = JSON.stringify(sa); b.saved = JSON.stringify(sb);
-  a.sync.reload(); b.sync.reload();
-  // Push both names into the room first so both appear
-  await a.sync.sync(); await b.sync.sync();
-  // Settle several rounds
-  for (let i = 0; i < 4; i++) { await a.sync.sync(); await b.sync.sync(); }
-  assert.equal(a.sync.personId('p'), b.sync.personId('p'));
-  assert.deepEqual(Object.values(a.sync.people('p')).map((x) => x.name), ['Sam']);
-  assert.deepEqual(Object.values(b.sync.people('p')).map((x) => x.name), ['Sam']);
-  // Vault AND room versions must stop changing when nobody types
-  const snap = () => [a, b].map((d) => { const s = JSON.parse(d.saved); return [s.version, s.rooms.p?.version]; });
-  const before = snap();
-  for (let i = 0; i < 3; i++) { await a.sync.sync(); await b.sync.sync(); }
-  assert.deepEqual(snap(), before);
+test('step23-review-1: own devices with distinct personIds settle on smaller id in both orders, 3 devices, and offline device', async () => {
+  for (const order of ['larger-first', 'smaller-first']) {
+    next(`rev23-1-${order}`);
+    // Simulate all 3 upgrading from 2.18 (room has no people yet, vault has no person.<r> yet)
+    const a = device({ p: page('one - 10') }); await signIn(a);
+    const link = await a.sync.share('p'); await a.sync.sync();
+    const info = C.readLink(link.split('#p=')[1]);
+    const b = device(); await signIn(b); await b.sync.enterKey(a.sync.recoveryKey()); await b.sync.sync();
+    const c = device(); await signIn(c); await c.sync.enterKey(a.sync.recoveryKey()); await c.sync.sync();
+
+    const clearVaultPerson = async () => {
+      const vg = await (await fetch(`${base}/api/vault?v=0`, { headers: { authorization: `Bearer ${a.sync.account().token}` } })).json();
+      const vo = await C.open(a.sync.account().key, vg.data);
+      delete vo.settings[`person.${info.r}`];
+      const sealed = await C.seal(a.sync.account().key, vo);
+      const put = await fetch(`${base}/api/vault`, { method: 'PUT', headers: { 'content-type': 'application/json', authorization: `Bearer ${a.sync.account().token}` }, body: JSON.stringify({ data: sealed, version: vg.version }) });
+      assert.equal(put.status, 200);
+    };
+    await clearVaultPerson();
+    const ids = order === 'larger-first'
+      ? ['pid_zzzz_first', 'pid_mmmm_second', 'pid_aaaa_offline']
+      : ['pid_aaaa_first', 'pid_mmmm_second', 'pid_zzzz_offline'];
+    const vg = await (await fetch(`${base}/api/vault?v=0`, { headers: { authorization: `Bearer ${a.sync.account().token}` } })).json();
+    const vo = await C.open(a.sync.account().key, vg.data);
+    [a, b, c].forEach((d, idx) => {
+      d.settings.displayName = 'Sam';
+      const s = JSON.parse(d.saved);
+      s.version = vg.version;
+      s.base = structuredClone(vo);
+      s.person = { ...s.person, [info.r]: ids[idx] };
+      d.saved = JSON.stringify(s); d.sync.reload();
+    });
+
+    // c stays offline while a and b sync (first writer is a: larger in 'larger-first', smaller in 'smaller-first')
+    await a.sync.sync();
+    await b.sync.sync();
+    for (let i = 0; i < 4; i++) { await a.sync.sync(); await b.sync.sync(); }
+    assert.equal(a.sync.personId('p'), b.sync.personId('p'));
+    assert.deepEqual(Object.values(a.sync.people('p')).map((x) => x.name), ['Sam']);
+    const snapAB = () => [a, b].map((d) => { const s = JSON.parse(d.saved); return [s.version, s.rooms.p?.version]; });
+    const beforeAB = snapAB();
+    for (let i = 0; i < 3; i++) { await a.sync.sync(); await b.sync.sync(); }
+    assert.deepEqual(snapAB(), beforeAB, `looped in ${order} before c came back`);
+
+    // Now offline device c comes back online and syncs
+    for (let i = 0; i < 5; i++) { await c.sync.sync(); await a.sync.sync(); await b.sync.sync(); }
+    const wantId = [...ids].sort()[0];
+    assert.equal(a.sync.personId('p'), wantId);
+    assert.equal(b.sync.personId('p'), wantId);
+    assert.equal(c.sync.personId('p'), wantId);
+    for (const d of [a, b, c]) assert.deepEqual(Object.values(d.sync.people('p')).map((x) => x.name), ['Sam']);
+    const snapAll = () => [a, b, c].map((d) => { const s = JSON.parse(d.saved); return [s.version, s.rooms.p?.version]; });
+    const beforeAll = snapAll();
+    for (let i = 0; i < 3; i++) { await a.sync.sync(); await b.sync.sync(); await c.sync.sync(); }
+    assert.deepEqual(snapAll(), beforeAll, `looped in ${order} after c came back`);
+  }
 });
 test('step23-review-4: shared-line writes from owner carry existing people without dropping them', async () => {
   next('rev23-4');
