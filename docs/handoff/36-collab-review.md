@@ -25,3 +25,23 @@ The step 1 fixes are good, and the pills and line mark look right. Fix these, ea
 7. `hasUnsent` now calls `shared(host.page(id))` on every try; on a later try the page may have been deleted during the wait. Check it, and test deleting a page mid-sync.
 
 Then say "Steps 1 to 3 ready for review" again.
+
+## After 5d07d0a
+Points 2 to 7 are fixed. **Point 1 still loops, in half the cases, and blocks release.** With the account having no id yet and two devices that each made one: if the first to write has the smaller id it settles; if it has the larger one, the vault goes 3, 4, 5 … 18 as before. Each device's own base holds its own id, so "the account's existing id wins" means a different id to each.
+
+Use one rule that looks at nothing but the two ids: **the smaller always wins**, however they arose. Drop the `bp` part. Test both orders, three devices, and one that was offline throughout; ids equal, one name in the roster, vault and room versions still after a few rounds.
+
+Then go straight on to **step 4, mentions**, as `36-collab-2.md` says. Commit the fix by itself first, so steps 1 to 3 can go out without step 4. I'm checking the one-off `STORE=edge` failure myself.
+
+## Step 4 (after 7b3e188)
+The id fix in 7b3e188 settles in both orders. Parsing, keys, chips, suggestions and the sidebar mark are good. Fix these, each with a test that fails first:
+
+1. **Clicking a mention's notification opens the timer, not the page.** `device.notify` sends `data: { go: "page", docId }`, but `notificationclick` in `sw.ts` never reads `data`: it always posts `go-to-run`, or opens `?run` when the app is closed. Read it: post `{ go: "page", docId }` to an open window; with none open, open the app on that page. The timer's own notifications must behave as now.
+2. **The Mac app shows no mention.** `mac.ts` uses the web `Notification`, which WKWebView doesn't have, so it silently does nothing, and the spec promises a local notification. Send it to `main.swift` through the existing bridge and show it with `UNUserNotificationCenter`, with identifier `tempo.mention.<room>`. Clicking opens that page. Two traps: `scheduleNotifications` calls `removeAllPendingNotificationRequests`, so deliver with no trigger; and `didReceive` sends everything but updates to `menuShow()`. `willPresent` hides banners while the window is key, though the mention may be on another page: show it then. Honour `scratch` as the timer does (trace, don't post).
+3. **Your own words can ring you.** `onSyncedText` can't tell who wrote a line, so typing your own `@name` on your phone notifies your Mac. If the text came from your account's vault and not from the room, or there's no cheap way to know, say which in the report; don't add a field to the synced data for it.
+
+**Seed 32676 on `STORE=edge`:** not a passing flake, and not ours. With a small random delay on each request, the same seed fails on `main` (df93458) too, 4 of 24, "both sides have the same", with a 2.10 app present. I saw it on 7b3e188 as well, 1 of 12. It's an old fault with 2.10/2.12 on a shared line. Leave it, and write that in the report instead of "transient Wrangler flake".
+
+Two steps that differ only by who's mentioned ("Call @sam", "Call @alex") now share one key and so one progress count. That's what the spec says and it matches two lines both called "Call"; put it under open questions for the owner.
+
+Commit these by themselves, then go straight on to **step 5, bells**, as `36-collab-2.md` says: off unless `BELLS` is `on`. Nothing is to be deployed by you, to the test server or the live one.
