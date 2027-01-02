@@ -61,8 +61,8 @@ export function getAttachment(ws: WebSocket): SocketMeta {
   };
 }
 
-export function broadcastVersion(ctx: DurableObjectState, version: number, except?: WebSocket): void {
-  const frame = JSON.stringify({ t: "ver", version });
+export function broadcastVersion(ctx: DurableObjectState, version: number, except?: WebSocket, data?: string): void {
+  const frame = JSON.stringify(data !== undefined ? { t: "ver", version, data } : { t: "ver", version });
   for (const ws of ctx.getWebSockets()) {
     if (ws !== except) safeSend(ws, frame);
   }

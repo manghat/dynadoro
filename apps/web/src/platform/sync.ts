@@ -27,7 +27,7 @@ export function syncEvery(o: {
   return o.visible || o.running ? 30_000 : 120_000;
 }
 /** How long until an edit is sent: at a pause in the typing, and without one every few seconds. Sooner when someone's likely watching. */
-export const sendIn = (o: { together: boolean; sinceUnsent: number }): number => Math.max(0, Math.min(o.together ? 300 : 900, (o.together ? 1500 : 4000) - o.sinceUnsent));
+export const sendIn = (o: { together: boolean; sinceUnsent: number }): number => Math.max(0, Math.min(o.together ? 300 : 900, 4000 - o.sinceUnsent));
 const copy = <T,>(v: T): T => (v === undefined ? v : (JSON.parse(JSON.stringify(v)) as T));
 
 export interface SyncView {
@@ -196,13 +196,14 @@ export function createSyncControl(o: SyncParts): SyncControl {
     const now = Date.now(); unsentAt ||= now; clearTimeout(timer);
     timer = setTimeout(() => void round(), sendIn({ together: linkedHere() || now - heardAt < 60_000, sinceUnsent: now - unsentAt }));
   };
-  const attachChannel = (ch: WsChannel) => {
+  const attachChannel = (ch: WsChannel, roomId?: string) => {
     ch.onState((connected) => {
       // Catch up any changes that landed while the socket was down instead of waiting for the 120s fallback.
       if (connected) void round();
     });
     ch.onMessage((msg) => {
       if (msg.t === "ver") {
+        if (roomId && typeof msg.data === "string") client.pushRoom(roomId, msg.version, msg.data);
         heardAt = Date.now();
         void round();
       } else if (msg.t === "hello" && msg.version > 0) {
@@ -251,7 +252,7 @@ export function createSyncControl(o: SyncParts): SyncControl {
     for (const [k, rm] of wanted) {
       if (!roomWs.has(k)) {
         const ch = createWsChannel({ kind: "rooms", server: rm.s, id: rm.r });
-        attachChannel(ch);
+        attachChannel(ch, rm.r);
         roomWs.set(k, ch);
       }
     }

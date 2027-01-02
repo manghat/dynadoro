@@ -31,6 +31,7 @@ export interface SyncClient {
   linesOf(id: string): number[]; follow(here?: boolean): void;
   linked(id: string): { s: string; r: string; k: string; o?: string } | null; active(): boolean; account(): SyncAccount | null;
   recoveryKey(): string; server(): string; setServer(s: string): boolean; status(): { at: number; error: string }; reload(): void;
+  pushRoom(r: string, version: number, data: string): void;
 }
 export interface SyncApi {
   planWords(plan: SyncPlan | null | undefined, now?: number): { title: string; sub: string; buy: boolean; manage: boolean } | null;
@@ -38,6 +39,7 @@ export interface SyncApi {
   createSync(o: { host: SyncHost; storage: { get(): string | null; set(s: string): void }; fetch: typeof fetch; server: string }): SyncClient;
   /** What a view-only link shows; `page` is null when nothing has changed since `version`. */
   look(f: typeof fetch, code: string, version?: number): Promise<{ version: number; page: { kind: "plan" | "project"; name: string; text: string } | null }>;
+  openView(code: string, data: string): Promise<{ kind: "plan" | "project"; name: string; text: string }>;
   readLink(code: string, kind?: "L" | "V"): { s: string; r: string; k: string } | null; open(key: string, data: string): Promise<unknown>; seal(key: string, value: unknown): Promise<string>;
   toRecovery(key: string): string; fromRecovery(text: string): string | null;
 }

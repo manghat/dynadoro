@@ -20,6 +20,7 @@ import { createSound, type Sound } from "./sound";
 import { lateSync, syncCode, used as usesSync, type LateSync } from "./sync-late";
 import { soon } from "./ui/soon";
 import { createUpdates, type Updates } from "./update";
+import { watchView } from "./view-watch";
 
 /** The parts, for the platform's own components. */
 export interface Inside {
@@ -282,6 +283,7 @@ export async function createPlatform(): Promise<Platform & { inside: Inside; sto
       stop: (docId, line = null, link) => sync.act(async (c) => { const r = link ?? (line == null ? null : c.lineOf(docId, line)); if (r) await c.stopLine(r); else if (line == null) await c.stop(docId); }).then(() => say("No longer shared."), () => say("Couldn’t reach the server, so it’s still shared.")),
     },
     look: async (code, version) => (await import("@dynadoro/sync")).Sync.look((u, i) => fetch(u, { ...i, signal: AbortSignal.timeout(25_000) }), code, version),
+    watchView,
     openLink, SyncSettings: syncRows.Rows, DeviceSettings: deviceRows.Rows, inside,
     stop() { off.abort(); unwatch(); clock?.stop(); push.stop(); sync.stop(); updates.stop(); device.stop(); sound?.stop(); keeper.close(); tabs.close(); },
   };

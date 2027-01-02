@@ -23,6 +23,7 @@ import type { Tabs } from "@/state/tabs";
 import type { Platform, PlatformStatus, SettingsSection, ShellHost } from "@/shell/ports";
 import type { Inside } from "./index";
 import { copyText, packPage, SHARE_AT, unpackPage } from "./links";
+import { watchView } from "./view-watch";
 import { tried, watchTried } from "@/state/tried";
 import { importFiles } from "./files";
 import { lateSync, syncCode, used as usesSync } from "./sync-late";
@@ -1366,6 +1367,7 @@ export async function createMacPlatform(): Promise<Platform & { inside: Inside; 
           .then(() => say("No longer shared."), () => say("Couldn’t reach the server, so it’s still shared.")),
     },
     look: async (code, version) => (await import("@dynadoro/sync")).Sync.look((u, i) => fetch(u, { ...i, signal: AbortSignal.timeout(25_000) }), code, version),
+    watchView,
     openLink,
     SyncSettings: syncRows.Rows,
     DeviceSettings: deviceRows.Rows,

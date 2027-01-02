@@ -3,7 +3,7 @@ import { createCore } from "@dynadoro/core";
 import { createKeeper } from "@/state/keeper";
 import { memoryStore } from "@/state/store";
 import type { Tabs } from "@/state/tabs";
-import { createSyncControl } from "../sync";
+import { createSyncControl, sendIn } from "../sync";
 
 class MockWS extends EventTarget {
   static instances: MockWS[] = [];
@@ -155,6 +155,32 @@ describe("WebSocket sync caching, all-sockets gating, and reconnect catch-up", (
     await new Promise((ok) => setTimeout(ok, 30));
 
     expect(calls.some((u) => u.includes("/api/vault"))).toBe(true);
+    ctrl.stop();
+  });
+
+  it("8) sendIn waits 0.3s after pause when together, and 4s without a pause", () => {
+    expect(sendIn({ together: true, sinceUnsent: 0 })).toBe(300);
+    expect(sendIn({ together: false, sinceUnsent: 0 })).toBe(900);
+    expect(sendIn({ together: true, sinceUnsent: 3500 })).toBe(300);
+    expect(sendIn({ together: true, sinceUnsent: 3900 })).toBe(100);
+    expect(sendIn({ together: true, sinceUnsent: 4500 })).toBe(0);
+  });
+
+  it("9) passes ver data on a room socket through pushRoom without extra GET", async () => {
+    const { ctrl, calls } = setup({
+      server: "https://edge.test",
+      links: { p1: { s: "https://edge.test", r: "room_1234567890", k: "k".repeat(43) } },
+      rooms: { room_1234567890: { base: { kind: "plan", name: "Today", text: "Task - 10m" }, version: 1 } },
+    });
+    ctrl.start();
+    await new Promise((ok) => setTimeout(ok, 30));
+    const ws = MockWS.instances.find((s) => s.url.includes("kind=rooms&id=room_1234567890"))!;
+    expect(ws).toBeTruthy();
+    const spy = vi.spyOn(ctrl.client, "pushRoom");
+    ws.open();
+    calls.length = 0;
+    ws.receive({ t: "ver", version: 2, data: "sealed-payload" });
+    expect(spy).toHaveBeenCalledWith("room_1234567890", 2, "sealed-payload");
     ctrl.stop();
   });
 });

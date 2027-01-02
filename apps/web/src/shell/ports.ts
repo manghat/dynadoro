@@ -151,6 +151,12 @@ export interface Platform {
   };
   /** What a view-only link shows now; no page when nothing has changed since `version`. Throws `{ status: 404 }` once it has ended. */
   look(code: string, version: number): Promise<{ version: number; page: SharedPage | null }>;
+  watchView?(code: string, handlers: {
+    onUpdate(got: { version: number; page: SharedPage }): void;
+    onVersion(version: number): void;
+    onEnded(): void;
+    onState?(wsConnected: boolean): void;
+  }): () => void;
   /** `#p=…` and `#auth=…` in the address, already taken out of it. Answers the page to show, if there is one. */
   openLink(kind: "p" | "auth", code: string): Promise<{ docId?: string; settings?: SettingsSection; view?: string }>;
 

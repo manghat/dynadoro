@@ -489,7 +489,7 @@ describe("Cloudflare Edge Worker + D1 + Durable Objects (miniflare)", () => {
     const verFrame = await c2.waitFor((m) => m.t === "ver");
     expect(verFrame.version).toBe(vaultBefore.version + 1);
 
-    // 5. REST PUT /api/rooms/:id immediately broadcasts { t: "ver", version } to open room sockets
+    // 5. REST PUT /api/rooms/:id and /api/views/:id immediately broadcast { t: "ver", version, data } to open room sockets
     const roomCreate = (await (
       await fetch(`${base}/api/rooms`, {
         method: "POST",
@@ -507,8 +507,28 @@ describe("Cloudflare Edge Worker + D1 + Durable Objects (miniflare)", () => {
     });
     expect(roomPut.status).toBe(200);
     const roomVer = await rc.waitFor((m) => m.t === "ver");
-    expect(roomVer).toEqual({ t: "ver", version: 2 });
+    expect(roomVer).toEqual({ t: "ver", version: 2, data: "s".repeat(32) });
     rc.ws.close();
+
+    const viewCreate = (await (
+      await fetch(`${base}/api/views`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ data: "v".repeat(32) }),
+      })
+    ).json()) as { id: string; version: number; owner: string };
+    const vc = await connectWs(`${wsBase}/ws?kind=views&id=${encodeURIComponent(viewCreate.id)}`);
+    const viewHello = await vc.waitFor((m) => m.t === "hello");
+    expect(viewHello.version).toBe(1);
+    const viewPut = await fetch(`${base}/api/views/${viewCreate.id}`, {
+      method: "PUT",
+      headers: { "content-type": "application/json", authorization: `Bearer ${viewCreate.owner}` },
+      body: JSON.stringify({ version: 1, data: "w".repeat(32) }),
+    });
+    expect(viewPut.status).toBe(200);
+    const viewVer = await vc.waitFor((m) => m.t === "ver");
+    expect(viewVer).toEqual({ t: "ver", version: 2, data: "w".repeat(32) });
+    vc.ws.close();
 
     // 6. Logging out revokes open VaultDO WebSockets immediately with close code 1008
     c2.ws.close();

@@ -15,24 +15,53 @@ const SAYS: Record<State, string> = {
 function useShared(code: string): { page: SharedPage | null; state: State } {
   const { platform } = useShell(), [page, setPage] = useState<SharedPage | null>(null), [state, setState] = useState<State>("opening");
   useEffect(() => {
-    let version = 0, heard = 0, busy = false, over = false, t: ReturnType<typeof setTimeout> | undefined;
+    let version = 0, heard = 0, busy = false, over = false, wsConnected = false, t: ReturnType<typeof setTimeout> | undefined;
+    const schedule = () => {
+      clearTimeout(t);
+      if (!over && !wsConnected) t = setTimeout(look, Date.now() - heard < 20_000 ? 2000 : 4000);
+    };
     const look = async () => {
       if (busy || over || document.hidden) return; // coming back to it looks at once
       busy = true; clearTimeout(t);
       try {
         const got = await platform.look(code, version); if (over) return;
-        if (got.page) { if (version) heard = Date.now(); setPage(got.page); }
-        version = got.version; setState("live");
+        if (got.version > version) {
+          if (got.page) { if (version) heard = Date.now(); setPage(got.page); }
+          version = got.version;
+        }
+        setState("live");
       } catch (e) {
         if (over) return;
         const { status, wrongKey, message } = e as { status?: number; wrongKey?: boolean; message: string };
         if (status === 404) { over = true; setState("ended"); } else if (wrongKey || message.startsWith("not a ")) { over = true; setState("bad"); } else setState("offline");
       } finally { busy = false; }
-      if (!over) t = setTimeout(look, Date.now() - heard < 20_000 ? 2000 : 4000);
+      schedule();
     };
-    const now = () => void look(); now();
+    const unwatch = platform.watchView?.(code, {
+      onUpdate(got) {
+        if (over || got.version <= version) return;
+        if (version) heard = Date.now();
+        version = got.version;
+        setPage(got.page);
+        setState("live");
+      },
+      onVersion(v) {
+        if (!over && v > version) void look();
+      },
+      onEnded() {
+        if (over) return;
+        over = true; clearTimeout(t); setState("ended");
+      },
+      onState(connected) {
+        wsConnected = connected;
+        if (connected) clearTimeout(t);
+        else schedule();
+      },
+    });
+    const now = () => { if (!wsConnected) void look(); };
+    void look();
     document.addEventListener("visibilitychange", now); addEventListener("online", now);
-    return () => { over = true; clearTimeout(t); document.removeEventListener("visibilitychange", now); removeEventListener("online", now); };
+    return () => { over = true; clearTimeout(t); unwatch?.(); document.removeEventListener("visibilitychange", now); removeEventListener("online", now); };
   }, [platform, code]);
   return { page, state };
 }

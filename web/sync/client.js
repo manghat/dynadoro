@@ -97,6 +97,10 @@
     const got = await res.json();
     return { version: got.version, page: got.data ? cleanPage(await open(l.k, got.data)) : null };
   }
+  async function openView(code, data) {
+    const l = readLink(code, 'V'); if (!l) throw new Error('not a link');
+    return cleanPage(await open(l.k, data));
+  }
 
   // ─── Following a shared line through edits (docs/SYNC.md, "Sharing one line") ───
   const columns = (s) => { let c = 0; for (const x of s) { if (x === '\t') c += 2; else if (x === ' ') c++; else break; } return c; };
@@ -483,6 +487,12 @@
       }
     }
 
+    const pushed = new Map();
+    function pushRoom(r, version, data) {
+      if (typeof r !== 'string' || typeof version !== 'number' || typeof data !== 'string') return;
+      const cur = pushed.get(r);
+      if (!cur || version > cur.version) pushed.set(r, { version, data });
+    }
     async function syncRoom(id) {
       const link = st.links[id]; if (!link) return;
       const ended = () => !st.links[id] || st.links[id].r !== link.r; // while we waited: stopped here, or gone from the account
@@ -494,17 +504,24 @@
       }
       for (let tries = 0; tries < 5; tries++) {
         const room = st.rooms[id] || { base: null, version: 0 };
+        const p = pushed.get(link.r);
         const direct = !tries && !!room.base && room.version > 0 && !st.sent[link.r] && !host.busy() && !M.same({ ...shared(host.page(id)), kind: '' }, { ...room.base, kind: '' });
-        let got;
-        try { got = direct ? { version: room.version } : await call(link.s, 'GET', `/api/rooms/${link.r}?v=${room.version}`); }
-        catch (e) {
-          if (ended()) return;
-          if (e.status !== 404) throw e;
-          leave(id); keep(); host.note('That live link has ended. Your copy of the page stays.'); host.changed(); return;
+        let got, fromPush = false;
+        if (p && p.version > room.version) { got = { version: p.version, data: p.data }; fromPush = true; }
+        else if (p && p.version <= room.version && !direct && !st.sent[link.r]) { pushed.delete(link.r); return; }
+        else {
+          if (p) pushed.delete(link.r);
+          try { got = direct ? { version: room.version } : await call(link.s, 'GET', `/api/rooms/${link.r}?v=${room.version}`); }
+          catch (e) {
+            if (ended()) return;
+            if (e.status !== 404) throw e;
+            leave(id); keep(); host.note('That live link has ended. Your copy of the page stays.'); host.changed(); return;
+          }
         }
         const read = got.data ? await open(link.k, got.data) : null;
         const theirs = read ? cleanPage(read, room.base && room.base.kind) : room.base, past = read ? after(pastOf(read), got.data) : st.past[link.r] || [];
         if (host.busy() || ended()) return;
+        if (fromPush && pushed.get(link.r) === p) pushed.delete(link.r);
         const page = host.page(id); if (!page || !theirs) return;
         const known = agreed(link.r, got.data, theirs, past), mine = shared(page), from = known || room.base || undefined, merged = M.mergePage(from, mine, theirs);
         merged.kind = mine.kind; follow(false);
@@ -994,7 +1011,16 @@
       return true;
     }
     async function readRoom(e, v) {
-      const got = await call(e.s, 'GET', `/api/rooms/${e.r}?v=${v}`); if (!got.data) return null;
+      const p = pushed.get(e.r);
+      let got;
+      if (p && p.version > v) {
+        pushed.delete(e.r);
+        got = { version: p.version, data: p.data };
+      } else {
+        if (p) pushed.delete(e.r);
+        got = await call(e.s, 'GET', `/api/rooms/${e.r}?v=${v}`);
+      }
+      if (!got.data) return null;
       const read = await open(e.k, got.data), page = cleanPage(read);
       return { v: got.version, text: page.text, name: page.name, n: got.data.slice(0, 8), past: after(pastOf(read), got.data) };
     }
@@ -1160,6 +1186,7 @@
       setServer(s) { const c = s ? cleanServer(s) : null; if (s && !c) return false; st.server = c; keep(); host.changed(); return true; },
       status: () => status,
       reload() { st = load(); },
+      pushRoom,
     };
   }
 
@@ -1176,7 +1203,7 @@
   }
   const trialWords = (b) => (b ? `${b.trial ? `Free for ${b.trial} days, no card needed. Then ` : ''}${b.year} a year or ${b.month} a month, plus any tax.` : '');
 
-  const api = { createSync, planWords, trialWords, look, track, inside, mergeAround, seal, open, toRecovery, fromRecovery, linkCode, readLink, cleanServer };
+  const api = { createSync, planWords, trialWords, look, openView, track, inside, mergeAround, seal, open, toRecovery, fromRecovery, linkCode, readLink, cleanServer };
   if (typeof module === 'object' && module.exports) module.exports = api;
   else root.DynaSync = api;
 })(typeof self !== 'undefined' ? self : globalThis);

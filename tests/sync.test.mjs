@@ -1360,3 +1360,28 @@ test('a shared page that grows too long says so, and goes on once it’s shorter
   a.docs.p.text = words; await a.sync.sync(); assert.match(a.sync.status().error, /too long to sync/);
   a.docs.p.text = 'two'; await a.sync.sync(); assert.equal(a.sync.status().error, '');
 });
+test('ver with data merges with unsent words, skips GET, and ignores out-of-order versions', async () => {
+  next('ver-push');
+  const a = device({ p: page(L('alpha - 10', 'beta - 10')) });
+  const link = await a.sync.share('p'); await a.sync.sync();
+  const b = device(); const bid = await b.sync.join(link.split('#p=')[1]); await b.sync.sync();
+  const info = C.readLink(link.split('#p=')[1]);
+  // Device A writes v2 and v3
+  a.docs.p.text = L('alpha - 10', 'beta - 20'); await a.sync.sync();
+  const v2 = await (await fetch(`${base}/api/rooms/${info.r}?v=0`)).json();
+  a.docs.p.text = L('alpha - 10', 'beta - 20', 'gamma - 5'); await a.sync.sync();
+  const v3 = await (await fetch(`${base}/api/rooms/${info.r}?v=0`)).json();
+  // Device B has unsent words on line 1, and receives v3 then stale v2 out of order
+  b.docs[bid].text = L('alpha - 15', 'beta - 10');
+  b.sync.pushRoom(info.r, v3.version, v3.data);
+  b.sync.pushRoom(info.r, v2.version, v2.data); // older: must be ignored
+  // Intercept GET /api/rooms to prove v3 used pushRoom and skipped GET
+  let roomGets = 0;
+  b.hang = (u, o) => { if (o?.method === 'GET' && u.includes('/api/rooms/')) roomGets++; return false; };
+  // Device B syncs: should merge alpha - 15 with beta - 20 & gamma - 5 without overwriting B's unsent words
+  await b.sync.sync();
+  assert.equal(b.docs[bid].text, L('alpha - 15', 'beta - 20', 'gamma - 5'));
+  await a.sync.sync();
+  assert.equal(a.docs.p.text, L('alpha - 15', 'beta - 20', 'gamma - 5'));
+  assert.equal(roomGets, 0);
+});

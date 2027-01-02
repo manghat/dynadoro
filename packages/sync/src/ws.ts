@@ -7,7 +7,7 @@ export type WsTarget =
 
 export type WsIncoming =
   | { t: "hello"; clientId: string; version: number }
-  | { t: "ver"; version: number }
+  | { t: "ver"; version: number; data?: string }
   | { t: "pong" }
   | { t: "err"; code: number; error: string };
 
@@ -17,6 +17,7 @@ export interface WsChannel {
   clientId(): string;
   onMessage(fn: (msg: WsIncoming) => void): () => void;
   onState(fn: (connected: boolean) => void): () => void;
+  onClose(fn: (code: number) => void): () => void;
   close(): void;
 }
 
@@ -60,6 +61,7 @@ export function createWsChannel(
 
   const msgSubs = new Set<(msg: WsIncoming) => void>();
   const stateSubs = new Set<(connected: boolean) => void>();
+  const closeSubs = new Set<(code: number) => void>();
 
   const emitState = (next: boolean) => {
     if (next === isOpen) return;
@@ -108,6 +110,7 @@ export function createWsChannel(
     ws.addEventListener("close", (ev) => {
       ws = null;
       emitState(false);
+      for (const fn of closeSubs) fn(ev.code);
       // 4004 = room gone, 1000 = account deleted: do not spin reconnect
       if (!closed && ev.code !== 4004 && ev.code !== 1000) scheduleReconnect();
     });
@@ -135,6 +138,12 @@ export function createWsChannel(
         stateSubs.delete(fn);
       };
     },
+    onClose(fn) {
+      closeSubs.add(fn);
+      return () => {
+        closeSubs.delete(fn);
+      };
+    },
     close() {
       closed = true;
       clearTimeout(retryTimer);
@@ -150,6 +159,7 @@ export function createWsChannel(
       emitState(false);
       msgSubs.clear();
       stateSubs.clear();
+      closeSubs.clear();
     },
   };
 }

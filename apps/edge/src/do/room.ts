@@ -105,8 +105,8 @@ export class RoomDO extends DurableObject<Env> {
       const nextVer = snap.version + 1;
       const now = Date.now();
       sql.exec("UPDATE snapshot SET data = ?, version = ?, used_at = ? WHERE id = 1", body.data, nextVer, now);
-      await this.touchAlarm(now);
-      broadcastVersion(this.ctx, nextVer);
+      if (now - snap.used_at > DAY) await this.touchAlarm(now);
+      broadcastVersion(this.ctx, nextVer, undefined, body.data);
       return Response.json({ version: nextVer });
     }
 
