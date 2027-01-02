@@ -36,6 +36,55 @@ struct Segment {
     var holdAway = false   // its end starts a focus block, which waits if you're away (Intentional starts)
 }
 
+// Serves the bundled Vite app (Resources/app/) over dynadoro-app://local/ so ES modules load offline without file:// CORS blocks.
+final class AppSchemeHandler: NSObject, WKURLSchemeHandler {
+    static let scheme = "dynadoro-app"
+    static let mimeTypes: [String: String] = [
+        "html": "text/html; charset=utf-8",
+        "js": "text/javascript; charset=utf-8",
+        "mjs": "text/javascript; charset=utf-8",
+        "css": "text/css; charset=utf-8",
+        "json": "application/json; charset=utf-8",
+        "woff2": "font/woff2",
+        "woff": "font/woff",
+        "m4a": "audio/mp4",
+        "png": "image/png",
+        "svg": "image/svg+xml",
+        "webmanifest": "application/manifest+json",
+    ]
+    let root: URL
+    init(root: URL) { self.root = root.standardizedFileURL }
+
+    func webView(_ webView: WKWebView, start task: WKURLSchemeTask) {
+        guard let url = task.request.url else {
+            task.didFailWithError(NSError(domain: NSURLErrorDomain, code: NSURLErrorBadURL))
+            return
+        }
+        var rel = url.path
+        while rel.hasPrefix("/") { rel.removeFirst() }
+        if rel.isEmpty { rel = "index.html" }
+        let file = root.appendingPathComponent(rel).standardizedFileURL
+        guard file.path.hasPrefix(root.path + "/") || file.path == root.path,
+              let data = try? Data(contentsOf: file) else {
+            let resp = HTTPURLResponse(url: url, statusCode: 404, httpVersion: "HTTP/1.1", headerFields: ["Content-Type": "text/plain"])!
+            task.didReceive(resp); task.didReceive(Data()); task.didFinish()
+            return
+        }
+        let ext = file.pathExtension.lowercased()
+        let mime = Self.mimeTypes[ext] ?? "application/octet-stream"
+        let headers = [
+            "Content-Type": mime,
+            "Content-Length": String(data.count),
+            "Access-Control-Allow-Origin": "*",
+            "Cache-Control": "no-cache",
+        ]
+        let resp = HTTPURLResponse(url: url, statusCode: 200, httpVersion: "HTTP/1.1", headerFields: headers)!
+        task.didReceive(resp); task.didReceive(data); task.didFinish()
+    }
+
+    func webView(_ webView: WKWebView, stop task: WKURLSchemeTask) {}
+}
+
 final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNavigationDelegate,
                          UNUserNotificationCenterDelegate, NSWindowDelegate {
     var window: NSWindow!
@@ -103,6 +152,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
     var scanWork: DispatchWorkItem?
 
     var latestState: String?
+    var latestSync: String?
     var statusKey = ""          // what the menu bar item last drew (refreshStatus)
     var pipOn = false
     var savedFrame: NSRect?
@@ -127,13 +177,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
     }
     var theme = "dark" // "system" | "light" | "dark" (Settings → Theme); dark until the page says otherwise
     var appearanceObs: NSKeyValueObservation?
+    lazy var appDir: URL = Bundle.main.resourceURL!.appendingPathComponent("app", isDirectory: true)
     lazy var webDir: URL = Bundle.main.resourceURL!.appendingPathComponent("web", isDirectory: true)
+    lazy var useUnifiedApp: Bool = FileManager.default.fileExists(atPath: appDir.appendingPathComponent("index.html").path)
+    lazy var soundsDir: URL = {
+        let appSounds = appDir.appendingPathComponent("sounds", isDirectory: true)
+        return FileManager.default.fileExists(atPath: appSounds.path) ? appSounds : webDir.appendingPathComponent("sounds", isDirectory: true)
+    }()
+    lazy var schemeHandler = AppSchemeHandler(root: appDir)
     lazy var stateURL: URL = {
         let dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("Tempo", isDirectory: true) // the app's name before 2.7; kept, so settings stay put
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         return dir.appendingPathComponent("state.json")
     }()
+    lazy var syncURL: URL = supportDir.appendingPathComponent("sync.json")
 
     // MARK: Launch
 
@@ -141,6 +199,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
         trace("didFinishLaunching")
         if renameBundleIfNeeded() { return }
         latestState = try? String(contentsOf: stateURL, encoding: .utf8)
+        latestSync = try? String(contentsOf: syncURL, encoding: .utf8)
         // Start in the saved theme, so the page's "system" check (prefers-color-scheme) is right on first paint.
         if let s = latestState?.data(using: .utf8), let o = try? JSONSerialization.jsonObject(with: s) as? [String: Any],
            let t = (o["settings"] as? [String: Any])?["theme"] as? String { theme = t }
@@ -233,6 +292,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
     func makeWeb(pop: Bool, load now: Bool = true) -> WKWebView {
         let config = WKWebViewConfiguration()
         config.userContentController.add(self, name: "tempo")
+        if useUnifiedApp { config.setURLSchemeHandler(schemeHandler, forURLScheme: AppSchemeHandler.scheme) }
         config.mediaTypesRequiringUserActionForPlayback = []
         let w = WKWebView(frame: .zero, configuration: config)
         w.navigationDelegate = self
@@ -245,9 +305,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
     // the main window has settled (a migration, files merged), and must start from that, not from launch.
     func load(_ w: WKWebView, pop: Bool) {
         injectState(w)
-        let url = URL(string: webDir.appendingPathComponent("index.html").absoluteString + (pop ? "?view=pop" : ""))!
         trace(pop ? "pop load start" : "main load start")
-        w.loadFileURL(url, allowingReadAccessTo: webDir) // the first load in a process asks the font server (see Launch)
+        if useUnifiedApp {
+            let url = URL(string: "\(AppSchemeHandler.scheme)://local/index.html" + (pop ? "?view=pop" : ""))!
+            w.load(URLRequest(url: url))
+        } else {
+            let url = URL(string: webDir.appendingPathComponent("index.html").absoluteString + (pop ? "?view=pop" : ""))!
+            w.loadFileURL(url, allowingReadAccessTo: webDir) // the first load in a process asks the font server (see Launch)
+        }
         trace(pop ? "pop load returned" : "main load returned")
     }
 
@@ -261,6 +326,39 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
         if let disk = jsonString(diskInfo(full: true)) {
             ucc.addUserScript(WKUserScript(source: "window.__TEMPO_DISK__ = \(disk);", injectionTime: .atDocumentStart, forMainFrameOnly: true))
         }
+        // Sync state (session, account key, live/view link ownership), handed over across file:// and dynadoro-app:// origins.
+        if let sync = latestSync, let d = sync.data(using: .utf8), (try? JSONSerialization.jsonObject(with: d)) != nil,
+           let encoded = jsonString(sync) {
+            ucc.addUserScript(WKUserScript(source: "window.__TEMPO_SYNC__ = \(encoded);", injectionTime: .atDocumentStart, forMainFrameOnly: true))
+        }
+    }
+
+    func hasSignedInAccount(_ json: String?) -> Bool {
+        guard let d = json?.data(using: .utf8),
+              let dict = (try? JSONSerialization.jsonObject(with: d)) as? [String: Any] else { return false }
+        return dict["account"] as? [String: Any] != nil
+    }
+
+    func writeSyncState(_ data: String?, explicit: Bool = false) {
+        if hasSignedInAccount(latestSync), !hasSignedInAccount(data), !explicit { return }
+        let fm = FileManager.default
+        guard let data, !data.isEmpty else {
+            latestSync = nil
+            try? fm.removeItem(at: syncURL)
+            return
+        }
+        latestSync = data
+        try? Data(data.utf8).write(to: syncURL, options: .atomic)
+        try? fm.setAttributes([.posixPermissions: 0o600], ofItemAtPath: syncURL.path)
+    }
+
+    func writeNamedBackup(tag: String, data: String) {
+        let safe = tag.filter { $0.isLetter || $0.isNumber || $0 == "-" || $0 == "_" }
+        guard !safe.isEmpty else { return }
+        let f = DateFormatter(); f.dateFormat = "yyyyMMdd-HHmmss"; f.locale = Locale(identifier: "en_US_POSIX")
+        let dest = supportDir.appendingPathComponent("state.backup-\(f.string(from: Date()))-\(safe).json")
+        try? Data(data.utf8).write(to: dest, options: .atomic)
+        try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: dest.path)
     }
 
     func buildWindow() {
@@ -626,6 +724,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
         switch type {
         case "save":
             handleSave(body, from: message.webView)
+        case "syncState":
+            writeSyncState(body["data"] as? String, explicit: body["explicit"] as? Bool == true)
+        case "backup":
+            if let tag = body["tag"] as? String, let data = body["data"] as? String { writeNamedBackup(tag: tag, data: data) }
         case "migrate":
             migratePages(body, from: message.webView)
         case "import":
@@ -792,7 +894,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
     func playCue(_ cue: String) { if pack != "off" { play("\(pack)-\(cue)", volume: volume) } }
 
     func play(_ name: String, volume v: Float) {
-        let url = webDir.appendingPathComponent("sounds/\(name).m4a")
+        let url = soundsDir.appendingPathComponent("\(name).m4a")
         guard let p = try? AVAudioPlayer(contentsOf: url) else { return }
         p.volume = v
         p.prepareToPlay()
@@ -817,7 +919,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
             ambStopWork?.cancel(); ambStopWork = nil
             if ambPlayer == nil || ambName != ambience {
                 ambPlayer?.stop()
-                let url = webDir.appendingPathComponent("sounds/amb-\(ambience).m4a")
+                let url = soundsDir.appendingPathComponent("amb-\(ambience).m4a")
                 guard let p = try? AVAudioPlayer(contentsOf: url) else { return }
                 p.numberOfLoops = -1; p.volume = 0; p.prepareToPlay(); p.play()
                 ambPlayer = p; ambName = ambience; ambTarget = 0
@@ -1282,33 +1384,14 @@ extension AppDelegate {
 }
 
 // MARK: - Pages on disk
-// Each page is a Markdown file in one folder (iCloud Drive/Dynadoro by default, else ~/Documents/Dynadoro; docs/ARCHITECTURE.md "Pages on disk").
+// Each page is a Markdown file in one folder (~/Dynadoro by default; docs/ARCHITECTURE.md "Pages on disk").
 // The web side owns the format, names and merging; this side owns the folder and the bytes: listing, atomic writes,
 // renames, the Trash, and watching for edits made in other apps. It never overwrites a file that belongs to
 // another page, and before it first rewrites a file Dynadoro didn't write, it keeps a copy of the original.
 extension AppDelegate {
-    // iCloud Drive when it's on (so pages sync to the owner's other Macs), otherwise ~/Documents/Dynadoro.
     var documentsDir: URL { URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent("Documents", isDirectory: true) }
-    var localPagesDir: URL { documentsDir.appendingPathComponent("Dynadoro", isDirectory: true) }
     var iCloudDrive: URL { URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent("Library/Mobile Documents/com~apple~CloudDocs", isDirectory: true) }
-    var defaultPagesDir: URL {
-        FileManager.default.fileExists(atPath: iCloudDrive.path) ? iCloudDrive.appendingPathComponent("Dynadoro", isDirectory: true) : localPagesDir
-    }
-    // Pages written by 2.2 (or before iCloud Drive was on) live in ~/Documents/Dynadoro (renamed from ~/Documents/Tempo). If the default is now iCloud Drive
-    // and it has no pages yet, move them over (a rename on the same volume: contents and dates are kept). Nothing is
-    // overwritten, and anything that isn't a page stays where it was.
-    func moveLocalPagesToDefault() {
-        let fm = FileManager.default, from = localPagesDir, to = defaultPagesDir
-        guard to.standardizedFileURL != from.standardizedFileURL,
-              fm.fileExists(atPath: from.path) else { return }
-        let l = Self.scan(from), old = Set((l.files + l.waiting + l.shown).map { $0.split(separator: "/").first.map(String.init) ?? $0 })
-        let t = Self.scan(to)
-        guard !old.isEmpty, t.files.isEmpty, t.waiting.isEmpty else { return }
-        try? fm.createDirectory(at: to, withIntermediateDirectories: true)
-        for n in old where !fm.fileExists(atPath: to.appendingPathComponent(n).path) {
-            try? fm.moveItem(at: from.appendingPathComponent(n), to: to.appendingPathComponent(n))
-        }
-    }
+    var defaultPagesDir: URL { URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent("Dynadoro", isDirectory: true) }
     var supportDir: URL { stateURL.deletingLastPathComponent() }
 
     func setupPages() {
@@ -1318,9 +1401,7 @@ extension AppDelegate {
             pagesDir = renameLegacyFolder(saved)
             if pagesDir != saved { rememberFolder(pagesDir) }
         } else {
-            _ = renameLegacyFolder(iCloudDrive.appendingPathComponent("Tempo", isDirectory: true))
-            _ = renameLegacyFolder(documentsDir.appendingPathComponent("Tempo", isDirectory: true))
-            moveLocalPagesToDefault(); pagesDir = defaultPagesDir
+            pagesDir = defaultPagesDir
         }
         // First launch of the Markdown build: keep the old state file exactly as it was.
         if let s = state, ((s["v"] as? Double) ?? 0) < 4 { backupState(tag: "pre-markdown") }
@@ -1848,7 +1929,7 @@ extension AppDelegate {
     func askAbout(_ u: URL, _ found: FolderCheck.Answer) {
         let name = FileManager.default.displayName(atPath: u.path), a = NSAlert()
         switch found {
-        case .fine: return useFolder(u)
+        case .fine: return confirmCloudOrUse(u)
         case .general:
             a.messageText = "Keep your pages in a folder of their own?"
             a.informativeText = "“\(name)” holds all kinds of files, and every Markdown file in it would become a page. Dynadoro can use a folder called “Dynadoro” inside it instead."
@@ -1863,9 +1944,40 @@ extension AppDelegate {
         a.addButton(withTitle: "Cancel") // Esc
         showWindow()
         a.beginSheetModal(for: window) { [weak self] r in
-            if found == .general, r == .alertFirstButtonReturn { self?.useFolder(u.appendingPathComponent("Dynadoro", isDirectory: true)) }
+            if found == .general, r == .alertFirstButtonReturn { DispatchQueue.main.async { self?.confirmCloudOrUse(u.appendingPathComponent("Dynadoro", isDirectory: true)) } }
             if found != .general, r == .alertFirstButtonReturn { DispatchQueue.main.async { self?.chooseFolder() } } // once this sheet has gone
-            if found != .general, r == .alertSecondButtonReturn { self?.useFolder(u) }
+            if found != .general, r == .alertSecondButtonReturn { DispatchQueue.main.async { self?.confirmCloudOrUse(u) } }
+        }
+    }
+    func confirmCloudOrUse(_ u: URL) {
+        guard FolderCheck.isCloudSynced(u) else { useFolder(u); return }
+        let name = FileManager.default.displayName(atPath: u.path), a = NSAlert()
+        let signedIn = hasSignedInAccount(latestSync)
+        if signedIn {
+            a.messageText = "Keep your pages in a local folder?"
+            a.informativeText = "“\(name)” is synced by iCloud Drive or cloud storage. Syncing the same folder two ways can cause duplicate edits or conflicts."
+            a.addButton(withTitle: "Use ~/Dynadoro")
+            a.addButton(withTitle: "Choose Another…")
+            a.addButton(withTitle: "Use Anyway")
+            a.addButton(withTitle: "Cancel")
+        } else {
+            a.messageText = "“\(name)” is in cloud storage"
+            a.informativeText = "Dynadoro doesn’t manage iCloud or cloud sync. Files stored only in the cloud may take a moment to open."
+            a.addButton(withTitle: "Use This Folder")
+            a.addButton(withTitle: "Choose Another…")
+            a.addButton(withTitle: "Cancel")
+        }
+        showWindow()
+        a.beginSheetModal(for: window) { [weak self] r in
+            guard let self else { return }
+            if signedIn {
+                if r == .alertFirstButtonReturn { self.useFolder(self.defaultPagesDir) }
+                else if r == .alertSecondButtonReturn { DispatchQueue.main.async { self.chooseFolder() } }
+                else if r == .alertThirdButtonReturn { self.useFolder(u) }
+            } else {
+                if r == .alertFirstButtonReturn { self.useFolder(u) }
+                else if r == .alertSecondButtonReturn { DispatchQueue.main.async { self.chooseFolder() } }
+            }
         }
     }
     func useFolder(_ u: URL) {

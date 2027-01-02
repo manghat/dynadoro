@@ -61,6 +61,7 @@ export function lateSync(o: SyncParts, code: SyncCode | null, load: () => Promis
     act: async (fn) => (await fetch()).act(fn),
     reload() { if (real) real.reload(); else if (used(o.keeper.sync.state)) void fetch().catch(() => {}); }, // signed in or shared in another tab
     recheck() { real?.recheck(); }, // it asks when it starts
+    wsConnected: () => real?.wsConnected?.() ?? false,
     start() { started = true; if (real) real.start(); else { addEventListener("online", online); later(AFTER); } },
     stop() { stopped = true; clearTimeout(timer); removeEventListener("online", online); real?.stop(); },
   };

@@ -66,9 +66,9 @@ Bump `CFBundleShortVersionString` and `CFBundleVersion` in `mac/Info.plist`, the
 
 Releases are signed. `release.sh` signs both zips with the key at `~/.config/tempo/update-signing.key` (see `mac/update-key.swift`), and Dynadoro 2.5 and later install only updates carrying that signature. Keep a copy of the key somewhere safe: without it, installed copies can't be updated.
 
-**Your pages** are Markdown files, one per page, in iCloud Drive's `Dynadoro` folder, so they sync between your Macs (`~/Documents/Dynadoro/` if iCloud Drive is off; Settings → Pages can move them). Open them in any editor or sync them with any service; edits made elsewhere show up in Dynadoro straight away. Settings and the running timer live in `~/Library/Application Support/Tempo/state.json`, which also keeps a safety copy of your pages. No tracking, and no account unless you want sync. Without sync or a live link, the only network request is the daily update check: a plain request to GitHub's releases API that carries nothing about you or your pages. You can turn it off in Settings.
+**Your pages** are plain Markdown files on your Mac, one per page, in `~/Dynadoro/` by default (Settings → Pages can move them). Open them in any editor; edits made elsewhere show up in Dynadoro straight away, and optional encrypted Dynadoro Sync keeps your devices in step. Settings and the running timer live in `~/Library/Application Support/Tempo/state.json`, which also keeps a safety copy of your pages. No tracking, and no account unless you want sync. Without sync or a live link, the only network request is the daily update check: a plain request to GitHub's releases API that carries nothing about you or your pages. You can turn it off in Settings.
 
-Dynadoro was called Tempo until 2.7. Updating from Tempo renames the app and moves a pages folder called `Tempo` (in iCloud Drive or `~/Documents`) to `Dynadoro`; settings stay in `~/Library/Application Support/Tempo`.
+Dynadoro was called Tempo until 2.7. Updating from Tempo renames the app and renames a legacy `Tempo` folder to `Dynadoro` only when it was saved as your pages folder (it does not scan iCloud Drive or `~/Documents`); settings stay in `~/Library/Application Support/Tempo`.
 
 ## What's in it
 

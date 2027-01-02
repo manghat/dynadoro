@@ -16,7 +16,7 @@ const SOUNDS = [["bowl", "Bowl", "Low and slow"], ["kalimba", "Kalimba", "Bright
 const FIELD = "rounded-sm bg-transparent px-1.5 py-1 outline-none ring-1 ring-inset ring-transparent transition-shadow hover:ring-line focus:ring-focus-b/50";
 
 export function SettingsView({ section }: { section?: SettingsSection }) {
-  const s = useShell(), core = useCore(), set = core.state.settings, { SyncSettings, DeviceSettings } = s.platform, [reading, read] = useState<SettingsSection>(section ?? "timer"), jumped = useRef<string | undefined>(undefined), asked = useRef<SettingsSection | null>(null), field = useRef<HTMLInputElement>(null), [typed, setTyped] = useState(""), q = typed.trim(), phone = useSize() === "phone";
+  const s = useShell(), core = useCore(), set = core.state.settings, { SyncSettings, DeviceSettings, PagesSettings } = s.platform, [reading, read] = useState<SettingsSection>(section ?? "timer"), jumped = useRef<string | undefined>(undefined), asked = useRef<SettingsSection | null>(null), field = useRef<HTMLInputElement>(null), [typed, setTyped] = useState(""), q = typed.trim(), phone = useSize() === "phone";
   const put = <K extends keyof Settings>(k: K) => (v: Settings[K]) => { s.set({ [k]: v } as Partial<Settings>); };
   const jump = (id: SettingsSection, smooth = true) => { asked.current = id; document.getElementById(`set-${id}`)?.scrollIntoView({ behavior: smooth ? "smooth" : "auto", block: "start" }); };
   // From the top each time, which is also where clearing it leaves you.
@@ -96,7 +96,10 @@ export function SettingsView({ section }: { section?: SettingsSection }) {
           <Tags />
         </Section>
         <Section id="set-pages" title="Pages" sub="Getting them in and out.">
-          <Group><Row name="Markdown files" sub="Each imported file becomes a page."><span className="flex gap-2"><ImportButton /><Button onClick={() => void s.platform.exportPages()}>Export all</Button></span></Row></Group>
+          <Group>
+            {PagesSettings && <PagesSettings />}
+            <Row name="Markdown files" sub="Each imported file becomes a page."><span className="flex gap-2"><ImportButton /><Button onClick={() => void s.platform.exportPages()}>Export all</Button></span></Row>
+          </Group>
         </Section>
         <Section id="set-sync" title="Sync" sub="Keep your devices in step. Everything works without it."><FoundBlock find="Sync account sign in log in google recovery key server subscription price cloud backup"><SyncSettings /></FoundBlock></Section>
         <Section id="set-device" title="This device" sub="What works here, and what this browser needs from you."><FoundBlock find="This device notifications alerts install app home screen awake offline storage"><DeviceSettings /></FoundBlock></Section>

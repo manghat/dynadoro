@@ -1,7 +1,7 @@
 // Account sync and live links: what `syncHost` and the code around it do in web/app.js, on the core. The engine and
 // the merge rules are the shipped ones (packages/sync). Off until you sign in or make a link.
 import type { AppState, Core, Doc } from "@dynadoro/core";
-import { createWire, Merge, Sync, type SyncAccount, type SyncClient, type SyncHost, type SyncPrices } from "@dynadoro/sync";
+import { createWire, createWsChannel, Merge, Sync, type SyncAccount, type SyncClient, type SyncHost, type SyncPrices, type WsChannel } from "@dynadoro/sync";
 import type { Keeper } from "@/state/keeper";
 import { live, type Live } from "@/state/live";
 import type { Store } from "@/state/store";
@@ -17,7 +17,9 @@ const LOOK_MS = 500, ASK_MS = 60_000, FOCUS_MS = 5000, TIMEOUT = 25_000;
 export function syncEvery(o: {
   visible: boolean; /** ms since something arrived from elsewhere */ sinceHeard: number; /** ms since a key, a click or coming back */ sinceUsed: number;
   /** The page that's open has a live link. */ linked: boolean; running: boolean; remainingMs: number; rings: boolean;
+  /** Live WebSocket connected to the DO: polling becomes a slow fallback only. */ wsConnected?: boolean;
 }): number {
+  if (o.wsConnected) return 120_000;
   if (o.visible && o.sinceHeard < 20_000) return 2000; // someone is at it right now
   if (o.visible && (o.linked || o.sinceHeard < 60_000)) return 4000;
   if (o.running && o.remainingMs < 45_000 && o.rings) return 4000; // about to ring: a pause elsewhere has to get here first
@@ -55,6 +57,8 @@ export interface SyncControl {
   reload(): void;
   /** The server's address changed: ask it whether it can sync. */
   recheck(): void;
+  /** Whether the active edge server supports WebSockets and all active channels are open. */
+  wsConnected?(): boolean;
   start(): void; stop(): void;
 }
 
@@ -70,6 +74,9 @@ export function createSyncControl(o: SyncParts): SyncControl {
   const { core, keeper, tabs } = o, origin = o.origin ?? location.origin;
   let composing = false, held = false, timer: ReturnType<typeof setTimeout> | undefined, every: ReturnType<typeof setInterval> | undefined;
   let turns = 0, asking = false, answered = false, askedAt = 0; // asking the server whether it can sync
+  let wsAvailable = false;
+  let vaultWs: WsChannel | null = null;
+  const roomWs = new Map<string, WsChannel>();
   let chain: Promise<unknown> = Promise.resolve(), running = false, trouble = "", available = false, prices: SyncPrices | null = null, heardAt = 0, usedAt = Date.now(), unsentAt = 0;
 
   const host: SyncHost = {
@@ -130,9 +137,32 @@ export function createSyncControl(o: SyncParts): SyncControl {
     fetch: createWire({ fetch: o.fetch ?? ((u, i) => fetch(u, i)), allowed: () => tabs.leading(), flush: () => keeper.flush() }),
   });
 
+  let cachedSyncMeta: { raw: string | null; waiting: boolean; rooms: Array<{ s: string; r: string }> } = { raw: null, waiting: false, rooms: [] };
+  const readSyncMeta = () => {
+    const raw = keeper.sync.state;
+    if (raw === cachedSyncMeta.raw) return cachedSyncMeta;
+    let waiting = false;
+    const rooms: Array<{ s: string; r: string }> = [];
+    if (raw) {
+      try {
+        const parsed = JSON.parse(raw) as { verifier?: unknown; lines?: Record<string, { s?: string; r?: string }> };
+        waiting = Boolean(parsed?.verifier);
+        for (const entry of Object.values(parsed?.lines ?? {})) {
+          if (entry && typeof entry === "object" && entry.s && entry.r) {
+            rooms.push({ s: entry.s, r: entry.r });
+          }
+        }
+      } catch {
+        /* ignore malformed sync state */
+      }
+    }
+    cachedSyncMeta = { raw, waiting, rooms };
+    return cachedSyncMeta;
+  };
+
   const look = (): SyncView => {
     const account = client.account(), st = client.status();
-    let waiting = false; try { waiting = !!(JSON.parse(keeper.sync.state ?? "{}") as Json).verifier; } catch { /* not signed in */ }
+    const waiting = readSyncMeta().waiting;
     return { available, prices, account: account && { ...account }, locked: !!account && !account.key, busy: running, at: st.at, error: trouble || st.error, server: client.server(), links: core.state.docs.flatMap(({ id }) => [...(client.linked(id) ? [id] : []), ...(client.viewOf(id) ? [`${id} view`] : []), ...client.linesOf(id).map((n) => `${id} ${n}`), ...client.together(id).map((n) => `${id} ${n} ${client.pausedLine(id, n) ? "paused" : "together"}`)]), waiting };
   };
   const view = live<SyncView>(look());
@@ -162,27 +192,110 @@ export function createSyncControl(o: SyncParts): SyncControl {
     const now = Date.now(); unsentAt ||= now; clearTimeout(timer);
     timer = setTimeout(() => void round(), sendIn({ together: linkedHere() || now - heardAt < 60_000, sinceUnsent: now - unsentAt }));
   };
+  const attachChannel = (ch: WsChannel) => {
+    ch.onState((connected) => {
+      // Catch up any changes that landed while the socket was down instead of waiting for the 120s fallback.
+      if (connected) void round();
+    });
+    ch.onMessage((msg) => {
+      if (msg.t === "ver") {
+        heardAt = Date.now();
+        void round();
+      } else if (msg.t === "hello" && msg.version > 0) {
+        void round();
+      }
+    });
+  };
+
+  const activeRooms = (): Array<{ s: string; r: string }> => {
+    const out = new Map<string, { s: string; r: string }>();
+    for (const d of core.state.docs) {
+      const l = client.linked(d.id);
+      if (l?.s && l?.r) out.set(`${l.s}\0${l.r}`, { s: l.s, r: l.r });
+    }
+    for (const rm of readSyncMeta().rooms) out.set(`${rm.s}\0${rm.r}`, rm);
+    return [...out.values()];
+  };
+
+  const syncChannels = () => {
+    if (!wsAvailable || !tabs.leading() || !client.active()) {
+      vaultWs?.close(); vaultWs = null;
+      for (const ch of roomWs.values()) ch.close();
+      roomWs.clear();
+      return;
+    }
+    const acc = client.account();
+    if (acc?.token) {
+      const wantKey = `vault:${acc.server}`;
+      if (!vaultWs || vaultWs.key !== wantKey) {
+        vaultWs?.close();
+        vaultWs = createWsChannel({ kind: "vault", server: acc.server, token: acc.token });
+        attachChannel(vaultWs);
+      }
+    } else if (vaultWs) {
+      vaultWs.close(); vaultWs = null;
+    }
+
+    const wanted = new Map<string, { s: string; r: string }>();
+    for (const rm of activeRooms()) wanted.set(`${rm.s}\0${rm.r}`, rm);
+    for (const [k, ch] of roomWs) {
+      if (!wanted.has(k)) {
+        ch.close();
+        roomWs.delete(k);
+      }
+    }
+    for (const [k, rm] of wanted) {
+      if (!roomWs.has(k)) {
+        const ch = createWsChannel({ kind: "rooms", server: rm.s, id: rm.r });
+        attachChannel(ch);
+        roomWs.set(k, ch);
+      }
+    }
+  };
+
+  /** True only when EVERY active sync target (account vault + every live link & shared-line room) has an open WS. */
+  const wsConnected = (): boolean => {
+    const acc = client.account();
+    const rooms = activeRooms();
+    let needed = 0;
+    if (acc?.token) {
+      needed++;
+      if (!vaultWs?.connected()) return false;
+    }
+    for (const rm of rooms) {
+      needed++;
+      if (!roomWs.get(`${rm.s}\0${rm.r}`)?.connected()) return false;
+    }
+    return needed > 0;
+  };
+
   const act: SyncControl["act"] = async (fn) => {
     await tabs.lead();
-    return queue(async () => { try { return await fn(client); } finally { show(); await keeper.flush().catch(() => {}); } });
+    return queue(async () => { try { return await fn(client); } finally { syncChannels(); show(); await keeper.flush().catch(() => {}); } });
   };
 
   // A person moved the timer here: this device rings from now on, and its timer is the newest.
   (o.onRun ?? keeper.onRun)(() => { if (tabs.leading()) client.touchedRun(); else void tabs.lead().then(() => client.touchedRun(), () => {}); });
-  const unsubscribe = core.subscribe((why) => { if (why === "sync") return; if (tabs.leading()) client.follow(); soon(); });
+  const unsubscribe = core.subscribe((why) => {
+    syncChannels();
+    if (why === "sync") return;
+    if (tabs.leading()) client.follow();
+    soon();
+  });
 
   const off = new AbortController(), on = (t: string, f: () => void, target: EventTarget = window) => target.addEventListener(t, f, { capture: true, signal: off.signal });
   return {
     view, client, round, act,
     quiet: () => client.quiet(),
-    reload() { client.reload(); show(); },
-    recheck: () => { available = false; void check(); }, // any answer still on its way is from the old address
+    wsConnected,
+    reload() { client.reload(); syncChannels(); show(); },
+    recheck: () => { available = false; wsAvailable = false; syncChannels(); void check(); }, // any answer still on its way is from the old address
     start() {
       on("pointerdown", () => { held = true; usedAt = Date.now(); }); on("keydown", () => { usedAt = Date.now(); });
       for (const t of ["pointerup", "pointercancel", "blur"]) on(t, () => { held = false; });
       on("compositionstart", () => { composing = true; }, document);
       on("compositionend", () => { composing = false; }, document);
-      on("online", () => { if (!available) void check(); void round(); }); on("focus", () => { usedAt = Date.now(); askAgain(FOCUS_MS); void round(); });
+      on("online", () => { if (!available) void check(); syncChannels(); void round(); }); on("focus", () => { usedAt = Date.now(); askAgain(FOCUS_MS); syncChannels(); void round(); });
       every = setInterval(() => {
         if (!answered && !document.hidden) askAgain(ASK_MS);
         if (waitingRound || !tabs.leading() || !client.active()) return;
@@ -190,26 +303,32 @@ export function createSyncControl(o: SyncParts): SyncControl {
         if (now - checkedAt >= syncEvery({
           visible: !document.hidden, sinceHeard: now - heardAt, sinceUsed: now - usedAt, linked: linkedHere(), running: core.state.run?.phase === "running",
           remainingMs: core.clock()?.remainingMs ?? Infinity, rings: !!client.account() && !client.quiet(),
+          wsConnected: wsConnected(),
         })) void round();
       }, LOOK_MS);
       void round();
       void check();
     },
-    stop() { off.abort(); clearInterval(every); clearTimeout(timer); unsubscribe(); },
+    stop() {
+      off.abort(); clearInterval(every); clearTimeout(timer); unsubscribe();
+      vaultWs?.close(); vaultWs = null;
+      for (const ch of roomWs.values()) ch.close();
+      roomWs.clear();
+    },
   };
   /** The server that sent the page says whether it can sync; a plain static host can't. No answer isn't a no: it's asked
    *  again on coming online, on focus, and every minute while someone's looking. */
   async function check() {
     const turn = ++turns; asking = true; answered = false; askedAt = Date.now();
-    let yes = false, said = false, cost: SyncPrices | null = null;
+    let yes = false, said = false, hasWs = false, cost: SyncPrices | null = null;
     try {
       const r = await (o.fetch ?? fetch)(`${client.server()}/api/config`, { cache: "no-store", signal: AbortSignal.timeout(TIMEOUT) });
       said = r.status < 500 && r.status !== 429;
       const c = (await r.json()) as Json;
-      yes = r.ok && !!c.dynadoro; cost = (c.billing as SyncPrices | undefined) ?? null;
+      yes = r.ok && !!c.dynadoro; hasWs = r.ok && !!c.ws; cost = (c.billing as SyncPrices | undefined) ?? null;
     } catch { /* offline, or a page that isn't the server's */ }
     if (turn !== turns) return;
-    asking = false; answered = said; available = yes; prices = cost; show();
+    asking = false; answered = said; available = yes; wsAvailable = hasWs; prices = cost; syncChannels(); show();
   }
   function askAgain(gap: number) { if (!available && !asking && Date.now() - askedAt >= gap) void check(); }
 }

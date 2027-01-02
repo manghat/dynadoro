@@ -1,0 +1,47 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "dynadoro-edge",
+  "main": "src/index.ts",
+  "compatibility_date": "2025-04-01",
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "dynadoro",
+      "database_id": "00000000-0000-0000-0000-000000000000",
+      "migrations_dir": "migrations"
+    }
+  ],
+  "durable_objects": {
+    "bindings": [
+      { "name": "VAULT_DO", "class_name": "VaultDO" },
+      { "name": "ROOM_DO", "class_name": "RoomDO" },
+      { "name": "PUSH_DO", "class_name": "PushDO" }
+    ]
+  },
+  "migrations": [
+    {
+      "tag": "v1",
+      "new_sqlite_classes": ["VaultDO", "RoomDO", "PushDO"]
+    }
+  ],
+  // The test server: `wrangler deploy --env test`. Its own database and objects; payments are off without Polar's keys.
+  "env": {
+    "test": {
+      "name": "dynadoro-edge-test",
+      "workers_dev": true,
+      // The web app at /app/: (cd apps/web && bunx vite build --outDir ../edge/.assets/app --emptyOutDir)
+      "assets": { "directory": ".assets" },
+      "d1_databases": [
+        { "binding": "DB", "database_name": "dynadoro-test", "database_id": "2fe3392c-d19e-4cf2-a45c-5dd0293a2e54", "migrations_dir": "migrations" }
+      ],
+      "durable_objects": {
+        "bindings": [
+          { "name": "VAULT_DO", "class_name": "VaultDO" },
+          { "name": "ROOM_DO", "class_name": "RoomDO" },
+          { "name": "PUSH_DO", "class_name": "PushDO" }
+        ]
+      },
+      "migrations": [{ "tag": "v1", "new_sqlite_classes": ["VaultDO", "RoomDO", "PushDO"] }]
+    }
+  }
+}

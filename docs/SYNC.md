@@ -258,7 +258,7 @@ The 45s rule lets a pause made on another device arrive before this one rings. W
 - The one thing this gives up: if two people each add a line in the same place at the same moment, and one line is exactly the start of the other ("Email", "Email Bob"), only the longer stays.
 
 ## Risks to settle first
-- **Two sync systems.** Mac pages sync through iCloud Drive today. The owner will drop that once our sync works (Dec 2026). Until then, treat a change that arrives twice as one change. When dropping it: back up, move pages to a local folder, and note that `~/Documents` itself syncs through iCloud if "Desktop & Documents Folders" is on. People with no account lose the Mac-to-Mac sync they get now.
+- **Two sync systems.** iCloud Drive is no longer the default folder for new installs. The default is now local `~/Dynadoro`, which is not synced by macOS Desktop & Documents iCloud sync, and Dynadoro Sync keeps devices in step. Picking a cloud-synced folder shows a warning when syncing, and duplicate arrivals are still treated as one change.
 - **Losing writing.** Merge needs tests before it touches real pages, and a backup of `state.json` and the pages folder before first sync.
 - **First sign-in** combines what's on the device with what's in the account. It never replaces either. Untouched sample pages aren't uploaded. A timer going on the joining device goes on, unless one is going in the account that was touched later; a sample page it runs on comes along (`firstJoin` in `web/sync/client.js`).
 - **Signing out** keeps the pages on the device.

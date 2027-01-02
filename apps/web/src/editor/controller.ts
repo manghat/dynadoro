@@ -48,7 +48,7 @@ export class Controller {
   private slotEls = new Map<string, HTMLElement>(); private slots: Slot[] = []; private tray = -1; private flashes = new Map<number, number>();
   private states = new Map<string, EditorState>(); private memo: { doc: unknown; version: number; stamp: number; held: Doc | null; plan: unknown; page: Page } | null = null;
   private settleT = 0; private typedAt = 0; /** The zoomed line, or null. Always current; `shot.root` is what was last drawn. */ root: number | null = null; private attrs = new Compartment(); private placed = false; private landing: { line?: number } | null = null; private viewRaf = 0;
-  private marksMemo: { page: Page; key: string; v: ReturnType<Controller["marks"]> } | null = null; private phone = false; private ticker = 0; private minute = Math.floor(Date.now() / 60000);
+  private marksMemo: { page: Page; key: string; v: ReturnType<Controller["marks"]> } | null = null; private phone = false; private ticker = 0; private minute = Math.floor(Date.now() / 60000); private visOff: () => void;
 
   /** A date being typed after a `!` (dates.ts). */
   readonly typing = new DateTyping(this); get bang() { return this.typing.bang; }
@@ -58,10 +58,24 @@ export class Controller {
     this.phone = host.clientWidth > 0 && host.clientWidth < PHONE;
     this.view = new EditorView({ parent: host, state: this.freshState(), dispatchTransactions: (trs, view) => this.take(trs, view) });
     this.sig = this.viewSig(); this.project(false);
-    this.off = core.subscribe((why) => this.fromCore(why));
-    this.ticker = window.setInterval(() => this.tick(), 250);
+    this.off = core.subscribe((why) => { this.fromCore(why); this.syncTicker(); });
+    const onVis = () => this.syncTicker();
+    document.addEventListener("visibilitychange", onVis);
+    this.visOff = () => document.removeEventListener("visibilitychange", onVis);
+    this.syncTicker();
   }
-  destroy() { this.typing.stop(true); this.off(); clearInterval(this.ticker); clearTimeout(this.settleT); cancelAnimationFrame(this.viewRaf); this.view.destroy(); }
+  /** Pause the 250ms clock interval when hidden and no timer is running (0% idle CPU on Mac & background tabs). */
+  private syncTicker() {
+    const active = !document.hidden || this.core.state.run?.phase === "running";
+    if (active && !this.ticker) {
+      this.ticker = window.setInterval(() => this.tick(), 250);
+      this.tick();
+    } else if (!active && this.ticker) {
+      clearInterval(this.ticker);
+      this.ticker = 0;
+    }
+  }
+  destroy() { this.typing.stop(true); this.off(); this.visOff(); clearInterval(this.ticker); this.ticker = 0; clearTimeout(this.settleT); cancelAnimationFrame(this.viewRaf); this.view.destroy(); }
   get touch() { return !!this.props.touch; }
 
   // ─── For React: the layers re-render when the snapshot changes ───

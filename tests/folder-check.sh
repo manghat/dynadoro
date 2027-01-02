@@ -25,6 +25,28 @@ fill("Documents/Code/node_modules/x", 300); fill("Documents/Code/app/docs", 300)
 for i in 0..<120 { try! "x".write(to: dir("Documents/Cloud").appendingPathComponent(".\(i).md.icloud"), atomically: false, encoding: .utf8) }; check("still in iCloud", look("Documents/Cloud"), .many(count: 120, atLeast: false))
 check("out of time", look("Documents/Vault", limit: -1), .many(count: 0, atLeast: true))
 fill("Documents/Huge", 5_200); let t = Date(); check("more than it counts", look("Documents/Huge"), .many(count: 5_000, atLeast: true)); print(String(format: "     %.0f ms", Date().timeIntervalSince(t) * 1000))
+
+func checkCloud(_ what: String, _ p: String, _ want: Bool, create: Bool = true) {
+    let u = create ? dir(p) : home.appendingPathComponent(p)
+    let got = FolderCheck.isCloudSynced(u, home: home)
+    if got != want { bad += 1 }
+    print(got == want ? "ok  " : "FAIL", what, got == want ? "" : "got \(got), wanted \(want)")
+}
+checkCloud("cloud: iCloud Drive root", "Library/Mobile Documents/com~apple~CloudDocs", true)
+checkCloud("cloud: iCloud Drive subfolder", "Library/Mobile Documents/com~apple~CloudDocs/Dynadoro", true)
+checkCloud("cloud: iCloud Mobile Documents container", "Library/Mobile Documents/iCloud~md~obsidian/Documents/Vault", true)
+checkCloud("cloud: CloudStorage Dropbox subfolder", "Library/CloudStorage/Dropbox/Notes", true)
+checkCloud("cloud: CloudStorage OneDrive subfolder", "Library/CloudStorage/OneDrive-Personal/Dynadoro", true)
+checkCloud("cloud: CloudStorage GoogleDrive subfolder", "Library/CloudStorage/GoogleDrive-me/My Drive/Notes", true)
+checkCloud("cloud: legacy Dropbox", "Dropbox/Dynadoro", true)
+checkCloud("cloud: legacy OneDrive", "OneDrive/Dynadoro", true)
+checkCloud("cloud: legacy Google Drive", "Google Drive/Dynadoro", true)
+checkCloud("cloud: non-existent iCloud subfolder", "Library/Mobile Documents/com~apple~CloudDocs/NewFolder", true, create: false)
+checkCloud("local: ~/Dynadoro", "Dynadoro", false)
+checkCloud("local: ~/Notes", "Notes", false)
+checkCloud("local: non-existent ~/Dynadoro/Sub", "Dynadoro/Sub", false, create: false)
+checkCloud("local: sibling prefix ~/DropboxBackup", "DropboxBackup", false)
+
 print(bad == 0 ? "All passed" : "\(bad) failed"); exit(bad == 0 ? 0 : 1)
 S
 swiftc -O mac/FolderCheck.swift "$T/main.swift" -o "$T/check"

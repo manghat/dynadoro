@@ -135,7 +135,10 @@ export function syncSettings(p: Inside) {
     if (!says) return null;
     const go = async (what: "year" | "month" | "manage") => {
       setBusy(true);
-      try { location.assign(await sync.act((c) => (what === "manage" ? c.manage() : c.checkout(what)))); }
+      try {
+        const url = await sync.act((c) => (what === "manage" ? c.manage() : c.checkout(what)));
+        if (p.openURL) p.openURL(url); else location.assign(url);
+      }
       catch (e) { const x = e as Error & { status?: number }; if (x.status && x.status !== 401) p.say(`That didn’t work: ${x.message}.`); else unreachable(); }
       setBusy(false);
     };

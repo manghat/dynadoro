@@ -1,15 +1,26 @@
 #!/usr/bin/env bash
 # Builds dist/Dynadoro.app. Pass --install to copy it into ~/Applications and launch it,
-# or --universal for an Apple silicon + Intel build (used by release.sh).
+# --universal for an Apple silicon + Intel build (used by release.sh),
+# or --unified to bundle apps/web (CodeMirror 6) instead of the default web/ UI.
 set -euo pipefail
 cd "$(dirname "$0")"
 APP=dist/Dynadoro.app
 BUILD=.build
+UNIVERSAL=0
+INSTALL=0
+UNIFIED=0
+for arg in "$@"; do
+  case "$arg" in
+    --universal) UNIVERSAL=1 ;;
+    --install) INSTALL=1 ;;
+    --unified) UNIFIED=1 ;;
+  esac
+done
 rm -rf "$APP"; mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources" "$BUILD"
 
 echo "→ Compiling"
 FW=(-framework Cocoa -framework WebKit -framework UserNotifications -framework AVFoundation -framework Carbon)
-if [ "${1:-}" = "--universal" ]; then
+if [ "$UNIVERSAL" = "1" ]; then
   # Apple silicon + Intel in one binary, for releases.
   for a in arm64 x86_64; do
     swiftc -O -swift-version 5 -target $a-apple-macos13.0 "${FW[@]}" mac/main.swift mac/FolderCheck.swift -o "$BUILD/Dynadoro-$a" 2>&1 | grep -v "libswiftCompatibilityPacks" || true
@@ -34,11 +45,22 @@ cp "$BUILD/AppIcon.icns" "$APP/Contents/Resources/AppIcon.icns"
 
 echo "→ Bundling"
 cp mac/Info.plist "$APP/Contents/Info.plist"
-cp -R web "$APP/Contents/Resources/web"
+if [ "$UNIFIED" = "1" ]; then
+  echo "  (building unified apps/web bundle)"
+  bun run --cwd apps/web build -- --base ./
+  cp -R apps/web/dist "$APP/Contents/Resources/app"
+  # Strip PWA-only assets to keep Dynadoro.app lean (~5-6 MB).
+  rm -f "$APP/Contents/Resources/app/sw.js" \
+        "$APP/Contents/Resources/app"/workbox-*.js \
+        "$APP/Contents/Resources/app/manifest.webmanifest" \
+        "$APP/Contents/Resources/app"/icons/screen-*.png
+else
+  cp -R web "$APP/Contents/Resources/web"
+fi
 codesign --force --deep --sign - "$APP" >/dev/null 2>&1
 
 echo "✓ Built $APP"
-if [ "${1:-}" = "--install" ]; then
+if [ "$INSTALL" = "1" ]; then
   mkdir -p ~/Applications
   pkill -x Dynadoro 2>/dev/null || true
   pkill -x Tempo 2>/dev/null || true   # the app's name before 2.7

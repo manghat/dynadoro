@@ -13,13 +13,13 @@ APP="${1:-dist/Dynadoro.app}"; RUNS="${2:-8}"; PAGES="${3:-real}"
 BIN="$APP/Contents/MacOS/Dynadoro"
 [ -x "$BIN" ] || { echo "No app at $APP (run ./build.sh)"; exit 1; }
 HOME_DIR="$(mktemp -d "${TMPDIR:-/tmp}/dynadoro-bench.XXXXXX")"
-SUP="$HOME_DIR/Library/Application Support/Tempo"; DOCS="$HOME_DIR/Documents/Dynadoro"   # the data folder kept its pre-2.7 name
+SUP="$HOME_DIR/Library/Application Support/Tempo"; DOCS="$HOME_DIR/Dynadoro"   # the data folder kept its pre-2.7 name
 mkdir -p "$SUP" "$DOCS"
 
 if [ "$PAGES" = "real" ]; then
   REAL_SUP="$HOME/Library/Application Support/Tempo"
-  REAL_PAGES="$HOME/Library/Mobile Documents/com~apple~CloudDocs/Dynadoro"; [ -d "$REAL_PAGES" ] || REAL_PAGES="$HOME/Documents/Dynadoro"
-  # The copy reads pages from the scratch Documents/Dynadoro, whatever folder the real state names.
+  REAL_PAGES="$HOME/Dynadoro"; [ -d "$REAL_PAGES" ] || REAL_PAGES="$HOME/Documents/Dynadoro"
+  # The copy reads pages from the scratch ~/Dynadoro, whatever folder the real state names.
   python3 -I - "$REAL_SUP/state.json" "$SUP/state.json" <<'PY'
 import json, sys
 s = json.load(open(sys.argv[1])); s.pop("folder", None)

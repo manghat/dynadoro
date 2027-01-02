@@ -28,6 +28,8 @@ export interface Inside {
   stray: LiveValue<string | null>;
   say(text: string, action?: { label: string; run(): void }, ms?: number): void;
   signIn(): Promise<void>; finishSignIn(code: string): Promise<boolean>;
+  /** Open an external URL (native Mac opens default browser instead of navigating the WKWebView). */
+  openURL?(url: string): void;
 }
 /** `window.DynadoroTest`, only with ?test in the address. */
 export interface TestHook {
@@ -42,6 +44,11 @@ type Said = Parameters<ShellHost["say"]>;
 const DAY = 864e5;
 
 export async function createPlatform(): Promise<Platform & { inside: Inside; stop(): void }> {
+  // Native macOS WKWebView host: lazy-load Mac adapter so web initial bundle pays 0 KB.
+  if (typeof window !== "undefined" && (window as { webkit?: { messageHandlers?: { tempo?: unknown } } }).webkit?.messageHandlers?.tempo) {
+    const { createMacPlatform } = await import("./mac");
+    return createMacPlatform();
+  }
   // ─── The shell, once it's there; until then what's said waits ───
   let shell: ShellHost | null = null, waiting: ((s: ShellHost) => void)[] = [];
   const tell = (fn: (s: ShellHost) => void) => { if (shell) fn(shell); else waiting.push(fn); };

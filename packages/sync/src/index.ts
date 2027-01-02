@@ -44,3 +44,12 @@ export interface SyncApi {
 export const Sync: SyncApi = from<SyncApi>(clientFile, "DynaSync");
 export { createWire } from "./wire";
 export { Merge, type MergeApi } from "./merge";
+export {
+  buildWsUrl,
+  createWsChannel,
+  wsTargetKey,
+  type WebSocketCtor,
+  type WsChannel,
+  type WsIncoming,
+  type WsTarget,
+} from "./ws";

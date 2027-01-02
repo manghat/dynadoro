@@ -180,7 +180,7 @@ export function stemFor(doc: Pick<Doc, "name" | "kind">): string {
   s = chars.join('').trim();
   return s || (doc.kind === 'plan' ? 'Untitled plan' : 'Untitled project');
 }
-const stemOf = (file: string) => (file || '').replace(PAGE_EXT, '');
+const stemOf = (file: string) => (file || '').replace(/^.*\//, '').replace(PAGE_EXT, '');
 // Does this file name belong to a page called `stem` ("Name.md", or "Name 2.md" when the name was taken)?
 export const fitsStem = (file: string, stem: string) => { const s = stemOf(file); return s === stem || (s.startsWith(stem + ' ') && /^ \d+$/.test(s.slice(stem.length))); };
 

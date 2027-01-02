@@ -21,6 +21,30 @@ struct FolderCheck {
         let clouds = h + "/library/cloudstorage" // Google Drive, Dropbox and OneDrive, each in a folder of its own
         return p == clouds || (p.hasPrefix(clouds + "/") && p.dropFirst(clouds.count + 1).split(separator: "/").count == 1)
     }
+
+    /// True when the folder lives inside a cloud-synced location (iCloud Drive, CloudStorage providers, legacy cloud
+    /// folders, or a Desktop/Documents folder synced via iCloud).
+    static func isCloudSynced(_ u: URL, home: URL = URL(fileURLWithPath: NSHomeDirectory())) -> Bool {
+        let p = clean(u), h = clean(home)
+        let roots = [
+            h + "/library/mobile documents",
+            h + "/library/cloudstorage",
+            h + "/dropbox",
+            h + "/onedrive",
+            h + "/google drive",
+        ]
+        if roots.contains(where: { p == $0 || p.hasPrefix($0 + "/") }) { return true }
+        let fm = FileManager.default
+        var probe = u.resolvingSymlinksInPath().standardizedFileURL
+        if fm.isUbiquitousItem(at: probe) { return true }
+        while !fm.fileExists(atPath: probe.path) {
+            let parent = probe.deletingLastPathComponent()
+            if parent.path == probe.path { break }
+            probe = parent
+        }
+        return fm.isUbiquitousItem(at: probe)
+    }
+
     // Symbolic links followed, and capitals and accents one way: the Mac's disks don't tell them apart.
     private static func clean(_ u: URL) -> String {
         let p = u.resolvingSymlinksInPath().standardizedFileURL.path.precomposedStringWithCanonicalMapping.lowercased()

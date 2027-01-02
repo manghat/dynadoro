@@ -141,7 +141,7 @@ export { isSample } from "./state";
 export { dirOf, leafOf } from "./side";
 // What the editor needs to know about sublines (docs/PRODUCT.md "Sublines").
 export { itemOf, subEnd } from "./outline";
-export { pageDue, withDue } from "./markdown";
+export { fitsStem, fromMarkdown, pageDue, samePage, stemFor, toMarkdown, withDue } from "./markdown";
 export { chipOf, type Chip, type DateKind } from "./chip";
 export { Days, type Dated, type Day, type DaysHost, type Engine, type Look, type Typed } from "./dates";
 export { SUB_RE, codeFences, cutDates, fmtDur, onSize, readDates, writeDates, type Dates } from "./text";

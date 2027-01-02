@@ -102,6 +102,8 @@ export interface ShellHost {
   /** The core's `celebrate` and `cue` go to the host the platform builds; it passes them on here. */
   celebrate(what: { kind: "step" | "branch" | "project" | "plan"; docId: string; key?: LineKey; title?: string; nth?: number }): void;
   cue(cue: Cue): void;
+  /** Native Mac menu/hotkey commands routed to the shell. */
+  macCommand?(name: string): void;
 }
 export type SettingsSection = "timer" | "sound" | "look" | "writing" | "days" | "pages" | "sync" | "device";
 
@@ -147,7 +149,8 @@ export interface Platform {
   /** `#p=…` and `#auth=…` in the address, already taken out of it. Answers the page to show, if there is one. */
   openLink(kind: "p" | "auth", code: string): Promise<{ docId?: string; settings?: SettingsSection; view?: string }>;
 
-  /** Settings → Sync and Settings → This device: rows for a shell `Group` (packages/ui "settings"). */
+  /** Settings → Sync, This device, and (on Mac) Pages folder rows for a shell `Group` (packages/ui "settings"). */
   SyncSettings: ComponentType;
   DeviceSettings: ComponentType;
+  PagesSettings?: ComponentType;
 }

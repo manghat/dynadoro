@@ -15,3 +15,9 @@ dist
 apps/web/dev-dist
 playwright-report
 test-results
+
+# Made by scripts/migrate-upstash-to-cf.ts: holds secrets
+*d1-migrate*.sql
+.wrangler
+.dev.vars*
+apps/edge/.assets/

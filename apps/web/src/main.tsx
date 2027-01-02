@@ -19,7 +19,14 @@ async function open() {
   // Opened while this is running. `popstate` comes before `hashchange`, and the history would take the link for a place that
   // isn't there. So the address goes back to where you are before it looks, and the page then takes that step's place.
   addEventListener("popstate", () => { const was = shell.history.location.href, m = take(`#${was}`); if (m) void follow(m, was); }, true);
-  createRoot(document.getElementById("app")!).render(<ShellContext value={shell}><Frame><Places /></Frame></ShellContext>);
-  if (link) void follow(link);
+  const isPop = new URLSearchParams(location.search).get("view") === "pop";
+  const root = createRoot(document.getElementById("app")!);
+  if (isPop) {
+    const { PopShell } = await import("./shell/pop");
+    root.render(<ShellContext value={shell}><PopShell /></ShellContext>);
+  } else {
+    root.render(<ShellContext value={shell}><Frame><Places /></Frame></ShellContext>);
+    if (link) void follow(link);
+  }
 }
 void open();

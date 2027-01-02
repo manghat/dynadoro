@@ -7895,7 +7895,37 @@ Marketing and planning - 3
   const Sync = DynaSync.createSync({
     host: syncHost,
     server: isNative || !/^https?:$/.test(location.protocol) ? HOSTED : location.origin,
-    storage: { get: () => localStorage.getItem(SYNC_STORE), set: (s) => { try { localStorage.setItem(SYNC_STORE, s); } catch (e) {} } },
+    storage: (() => {
+      const hasAccount = (s) => { try { const a = s && JSON.parse(s).account; return !!(a && typeof a === 'object'); } catch (e) { return false; } };
+      let wasSignedIn = false, loaded = false;
+      return {
+        get: () => {
+          const local = localStorage.getItem(SYNC_STORE);
+          const injected = !loaded && typeof window.__TEMPO_SYNC__ === 'string' && window.__TEMPO_SYNC__ ? window.__TEMPO_SYNC__ : null;
+          loaded = true;
+          if (local && (!hasAccount(injected) || hasAccount(local))) {
+            wasSignedIn = hasAccount(local);
+            if (isNative) native({ type: 'syncState', data: local, explicit: false });
+            return local;
+          }
+          if (injected) {
+            wasSignedIn = hasAccount(injected);
+            try { localStorage.setItem(SYNC_STORE, injected); } catch (e) {}
+            return injected;
+          }
+          wasSignedIn = false;
+          return null;
+        },
+        set: (s) => {
+          const nowSignedIn = hasAccount(s);
+          const explicit = wasSignedIn && !nowSignedIn;
+          wasSignedIn = nowSignedIn;
+          loaded = true;
+          try { localStorage.setItem(SYNC_STORE, s); } catch (e) {}
+          if (isNative) native({ type: 'syncState', data: s, explicit });
+        },
+      };
+    })(),
     // A server that takes a request and never answers is given up on, as in the web app.
     fetch: (url, o) => fetch(url, AbortSignal.timeout ? { ...o, signal: AbortSignal.timeout(25e3) } : o),
   });

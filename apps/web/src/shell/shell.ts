@@ -79,6 +79,8 @@ export function createShell(platform: Platform, Ledger: ComponentType<LedgerProp
     if (s.key !== now.key && index > now.index) for (const i of names.keys()) if (i > index) names.delete(i);
     now = { key: s.key ?? "", index }; names.set(index, place());
     ui.set({ places: ui.get().places + 1, notes: ui.get().notes.filter((n) => !n.page || onPage(n.page)) });
+    const bridge = (window as { webkit?: { messageHandlers?: { tempo?: { postMessage(m: unknown): void } } } }).webkit?.messageHandlers?.tempo;
+    if (bridge) { try { bridge.postMessage({ type: "nav", back: Boolean(can(-1)), forward: Boolean(can(1)) }); } catch { /* ignore */ } }
     if (due && onPage(due.page)) { const d = due; due = null; if (Date.now() < d.until) d.say(); }
   }
   history.subscribe(leave); // before the router hears of it, so what's on screen is still the old place
@@ -209,6 +211,21 @@ export function createShell(platform: Platform, Ledger: ComponentType<LedgerProp
     say, goToRun: () => { if (!goToAsk()) goToRun(); }, openPage: (id) => openPage(id), openSettings: (s) => openSettings(s),
     celebrate: (w) => { ui.set({ win: { ...w, id: ++seq } }); },
     cue: () => {},
+    macCommand(name: string) {
+      if (name === "newPlan") ui.set({ newPlan: true });
+      else if (name === "newProject") newPage("project");
+      else if (name === "newFolder") { const r = core.dispatch({ do: "newFolder", dir: page()?.dir }); if (r.folder) side.edit(`f/${r.folder}`); }
+      else if (name === "ahead") openAhead();
+      else if (name === "jump") ui.set({ palette: true });
+      else if (name === "keys") ui.set({ keys: true });
+      else if (name === "find") openFind();
+      else if (name === "findAll") openSearch();
+      else if (name === "back") step(-1);
+      else if (name === "forward") step(1);
+      else if (name === "start") start();
+      else if (name === "startLine") { const d = page(); if (d) run({ do: "start", docId: d.id, line: ledger.current?.caretLine() ?? 0 }); }
+      else if (name === "popShown") { const r = core.run(), d = page(); if (r && d && r.docId === d.id && r.line >= 0) ledger.current?.focusLine(r.line); else ledger.current?.focus("end"); }
+    },
   });
   const side = createSide({
     core, signedIn: () => platform.status().sync.state !== "off", write: () => requestAnimationFrame(() => ledger.current?.focus("end")), openPage, onPage: () => { const p = place(); return p.k === "page" ? p.id : null; },
