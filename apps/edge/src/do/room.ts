@@ -6,17 +6,30 @@ import { DAY, type Env, ROOM_IDLE } from "../types";
 import {
   acceptHibernatingSocket,
   broadcastVersion,
+  getAttachment,
   getSnapshot,
-  handleSyncWsClose,
   handleSyncWsMessage,
   initSyncSchema,
+  safeSend,
 } from "./sync-base";
 
+const HERE_MAX_BYTES = 4096;
+const HERE_MIN_INTERVAL_MS = 900;
+const encoder = new TextEncoder();
+
 export class RoomDO extends DurableObject<Env> {
+  private lastHere = new Map<string, number>();
+
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
     initSyncSchema(ctx.storage.sql);
     ctx.setWebSocketAutoResponse?.(new WebSocketRequestResponsePair("ping", "pong"));
+  }
+
+  private broadcastPeers(except?: WebSocket, left?: string): void {
+    const sockets = this.ctx.getWebSockets("rooms").filter((s) => s !== except);
+    const frame = JSON.stringify(left ? { t: "peers", count: sockets.length, left } : { t: "peers", count: sockets.length });
+    for (const ws of sockets) safeSend(ws, frame);
   }
 
   private async touchAlarm(usedAt: number): Promise<void> {
@@ -49,7 +62,9 @@ export class RoomDO extends DurableObject<Env> {
         return Response.json({ error: "gone" }, { status: 404 });
       }
       const kind = url.searchParams.get("kind") === "views" ? "views" : "rooms";
-      return acceptHibernatingSocket(this.ctx, req, { kind });
+      const res = acceptHibernatingSocket(this.ctx, req, { kind });
+      if (kind === "rooms") this.broadcastPeers();
+      return res;
     }
 
     if (url.pathname === "/room" && req.method === "POST") {
@@ -160,15 +175,59 @@ export class RoomDO extends DurableObject<Env> {
   }
 
   override webSocketMessage(ws: WebSocket, message: string | ArrayBuffer): void {
+    if (typeof message === "string" && message.startsWith("{")) {
+      if (encoder.encode(message).length > HERE_MAX_BYTES) {
+        safeSend(ws, { t: "err", code: 413, error: "too big" });
+        return;
+      }
+      let msg: Record<string, unknown> | null = null;
+      try {
+        const parsed: unknown = JSON.parse(message);
+        if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+          msg = parsed as Record<string, unknown>;
+        }
+      } catch {
+        return;
+      }
+      if (msg && msg.t === "here") {
+        const meta = getAttachment(ws);
+        if (meta.kind !== "rooms") {
+          safeSend(ws, { t: "err", code: 403, error: "view only" });
+          return;
+        }
+        if (typeof msg.data !== "string" || !msg.data.length) {
+          safeSend(ws, { t: "err", code: 400, error: "invalid here" });
+          return;
+        }
+        const now = Date.now();
+        const prev = this.lastHere.get(meta.clientId) ?? 0;
+        if (now - prev < HERE_MIN_INTERVAL_MS) {
+          safeSend(ws, { t: "err", code: 429, error: "rate limited" });
+          return;
+        }
+        this.lastHere.set(meta.clientId, now);
+        const sockets = this.ctx.getWebSockets("rooms");
+        if (sockets.length <= 1) return;
+        const out = JSON.stringify({ t: "here", from: meta.clientId, data: msg.data });
+        for (const other of sockets) {
+          if (other !== ws) safeSend(other, out);
+        }
+        return;
+      }
+    }
     handleSyncWsMessage(ws, message);
   }
 
-  override webSocketClose(): void {
-    handleSyncWsClose();
+  override webSocketClose(ws: WebSocket): void {
+    const meta = getAttachment(ws);
+    this.lastHere.delete(meta.clientId);
+    if (meta.kind === "rooms") this.broadcastPeers(ws, meta.clientId);
   }
 
-  override webSocketError(): void {
-    handleSyncWsClose();
+  override webSocketError(ws: WebSocket): void {
+    const meta = getAttachment(ws);
+    this.lastHere.delete(meta.clientId);
+    if (meta.kind === "rooms") this.broadcastPeers(ws, meta.clientId);
   }
 
   override async alarm(): Promise<void> {

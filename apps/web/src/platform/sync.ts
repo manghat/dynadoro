@@ -4,9 +4,11 @@ import type { AppState, Core, Doc } from "@dynadoro/core";
 import { createWire, createWsChannel, Merge, Sync, type SyncAccount, type SyncClient, type SyncHost, type SyncPrices, type WsChannel } from "@dynadoro/sync";
 import type { Keeper } from "@/state/keeper";
 import { live, type Live } from "@/state/live";
+import type { PeerPresence } from "@/shell/ports";
 import type { Store } from "@/state/store";
 import type { Tabs } from "@/state/tabs";
 import { tried } from "@/state/tried";
+import { createPresence } from "./presence";
 
 type Json = Record<string, unknown>;
 /** These belong to one machine or one window, so they don't follow you (web/app.js LOCAL_SETTINGS). `pal` is a setting that's gone; saved states may still hold it. */
@@ -63,6 +65,9 @@ export interface SyncControl {
   changedBeside(o: { run: boolean; typed: boolean }): void;
   /** Whether the active edge server supports WebSockets and all active channels are open. */
   wsConnected?(): boolean;
+  /** Active remote collaborators per docId (Step 3 presence). */
+  readonly presence: Live<Record<string, PeerPresence[]>>;
+  setHere(docId: string, line: number, words: string): void;
   start(): void; stop(): void;
 }
 
@@ -78,7 +83,7 @@ export function createSyncControl(o: SyncParts): SyncControl {
   const { core, keeper, tabs } = o, origin = o.origin ?? location.origin;
   let composing = false, held = false, timer: ReturnType<typeof setTimeout> | undefined, every: ReturnType<typeof setInterval> | undefined;
   let turns = 0, asking = false, answered = false, askedAt = 0; // asking the server whether it can sync
-  let wsAvailable = false;
+  let wsAvailable = false, presenceAvailable = false;
   let vaultWs: WsChannel | null = null;
   const roomWs = new Map<string, WsChannel>();
   let chain: Promise<unknown> = Promise.resolve(), running = false, trouble = "", available = false, prices: SyncPrices | null = null, heardAt = 0, usedAt = Date.now(), unsentAt = 0;
@@ -141,6 +146,16 @@ export function createSyncControl(o: SyncParts): SyncControl {
     fetch: createWire({ fetch: o.fetch ?? ((u, i) => fetch(u, i)), allowed: () => tabs.leading(), flush: () => keeper.flush() }),
   });
 
+  const presence = createPresence({
+    isEnabled: () => wsAvailable && presenceAvailable,
+    isHidden: () => document.hidden,
+    getLink: (docId) => client.linked(docId),
+    getDocIdByRoom: (roomId) => core.state.docs.find((d) => client.linked(d.id)?.r === roomId)?.id ?? null,
+    getMyPersonId: (docId) => client.personId(docId),
+    getMyName: () => String(core.state.settings.displayName ?? "").replace(/[\r\n\t]+/g, " ").trim().slice(0, 40),
+    getChannel: (s, r) => roomWs.get(`${s}\0${r}`) ?? null,
+  });
+
   let cachedSyncMeta: { raw: string | null; waiting: boolean; rooms: Array<{ s: string; r: string }> } = { raw: null, waiting: false, rooms: [] };
   const readSyncMeta = () => {
     const raw = keeper.sync.state;
@@ -200,6 +215,7 @@ export function createSyncControl(o: SyncParts): SyncControl {
     ch.onState((connected) => {
       // Catch up any changes that landed while the socket was down instead of waiting for the 120s fallback.
       if (connected) void round();
+      else if (roomId) presence.onDisconnect(roomId);
     });
     ch.onMessage((msg) => {
       if (msg.t === "ver") {
@@ -208,6 +224,10 @@ export function createSyncControl(o: SyncParts): SyncControl {
         void round();
       } else if (msg.t === "hello" && msg.version > 0) {
         void round();
+      } else if (roomId && msg.t === "peers") {
+        presence.onPeers(roomId, msg.count, msg.left);
+      } else if (roomId && msg.t === "here") {
+        presence.onHere(roomId, msg.from, msg.data);
       }
     });
   };
@@ -247,6 +267,8 @@ export function createSyncControl(o: SyncParts): SyncControl {
       if (!wanted.has(k)) {
         ch.close();
         roomWs.delete(k);
+        const roomId = k.split("\0")[1];
+        if (roomId) presence.onDisconnect(roomId);
       }
     }
     for (const [k, rm] of wanted) {
@@ -283,6 +305,7 @@ export function createSyncControl(o: SyncParts): SyncControl {
   (o.onRun ?? keeper.onRun)(() => { if (tabs.leading()) client.touchedRun(); else void tabs.lead().then(() => client.touchedRun(), () => {}); });
   const unsubscribe = core.subscribe((why) => {
     syncChannels();
+    presence.refresh(core.state.current, false);
     if (why === "sync") return;
     if (tabs.leading()) client.follow();
     soon();
@@ -291,17 +314,20 @@ export function createSyncControl(o: SyncParts): SyncControl {
   const off = new AbortController(), on = (t: string, f: () => void, target: EventTarget = window) => target.addEventListener(t, f, { capture: true, signal: off.signal });
   return {
     view, client, round, act,
+    presence: presence.view,
+    setHere: (docId, line, words) => presence.setLine(docId, line, words),
     quiet: () => client.quiet(),
     wsConnected,
     reload() { client.reload(); syncChannels(); show(); },
     changedBeside({ run, typed }) { if (!tabs.leading()) return; if (run) client.touchedRun(); client.follow(typed); soon(); },
-    recheck: () => { available = false; wsAvailable = false; syncChannels(); void check(); }, // any answer still on its way is from the old address
+    recheck: () => { available = false; wsAvailable = false; presenceAvailable = false; syncChannels(); void check(); }, // any answer still on its way is from the old address
     start() {
       on("pointerdown", () => { held = true; usedAt = Date.now(); }); on("keydown", () => { usedAt = Date.now(); });
       for (const t of ["pointerup", "pointercancel", "blur"]) on(t, () => { held = false; });
       on("compositionstart", () => { composing = true; }, document);
       on("compositionend", () => { composing = false; }, document);
-      on("online", () => { if (!available) void check(); syncChannels(); void round(); }); on("focus", () => { usedAt = Date.now(); askAgain(FOCUS_MS); syncChannels(); void round(); });
+      on("visibilitychange", () => { if (!document.hidden) presence.refresh(core.state.current, true); }, document);
+      on("online", () => { if (!available) void check(); syncChannels(); void round(); }); on("focus", () => { usedAt = Date.now(); askAgain(FOCUS_MS); syncChannels(); presence.refresh(core.state.current, true); void round(); });
       every = setInterval(() => {
         if (!answered && !document.hidden) askAgain(ASK_MS);
         if (waitingRound || !tabs.leading() || !client.active()) return;
@@ -317,6 +343,7 @@ export function createSyncControl(o: SyncParts): SyncControl {
     },
     stop() {
       off.abort(); clearInterval(every); clearTimeout(timer); unsubscribe();
+      presence.stop();
       vaultWs?.close(); vaultWs = null;
       for (const ch of roomWs.values()) ch.close();
       roomWs.clear();
@@ -326,15 +353,15 @@ export function createSyncControl(o: SyncParts): SyncControl {
    *  again on coming online, on focus, and every minute while someone's looking. */
   async function check() {
     const turn = ++turns; asking = true; answered = false; askedAt = Date.now();
-    let yes = false, said = false, hasWs = false, cost: SyncPrices | null = null;
+    let yes = false, said = false, hasWs = false, hasPresence = false, cost: SyncPrices | null = null;
     try {
       const r = await (o.fetch ?? fetch)(`${client.server()}/api/config`, { cache: "no-store", signal: AbortSignal.timeout(TIMEOUT) });
       said = r.status < 500 && r.status !== 429;
       const c = (await r.json()) as Json;
-      yes = r.ok && !!c.dynadoro; hasWs = r.ok && !!c.ws; cost = (c.billing as SyncPrices | undefined) ?? null;
+      yes = r.ok && !!c.dynadoro; hasWs = r.ok && !!c.ws; hasPresence = r.ok && !!c.presence; cost = (c.billing as SyncPrices | undefined) ?? null;
     } catch { /* offline, or a page that isn't the server's */ }
     if (turn !== turns) return;
-    asking = false; answered = said; available = yes; wsAvailable = hasWs; prices = cost; syncChannels(); show();
+    asking = false; answered = said; available = yes; wsAvailable = hasWs; presenceAvailable = hasPresence; prices = cost; syncChannels(); show();
   }
   function askAgain(gap: number) { if (!available && !asking && Date.now() - askedAt >= gap) void check(); }
 }

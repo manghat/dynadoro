@@ -2,7 +2,8 @@ import { cutDates, readDates, writeDates, type Doc } from "@dynadoro/core";
 import { Button, IconButton, Kbd } from "@dynadoro/ui/components/button";
 import { cn } from "@dynadoro/ui/lib/utils";
 import { ArrowLeft, ChevronDown, ChevronUp, Ellipsis, Play, Search, Share, X } from "lucide-react";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
+import type { PeerPresence } from "./ports";
 import { CameDue, DueChip, FreshDay, LineDates } from "./due";
 import { Guide } from "./guide";
 import { keyFor } from "./keys";
@@ -15,6 +16,8 @@ import { useSize, useTouch } from "./size";
 import { TryList } from "./try-list";
 
 const PageMenus = later(() => import("./menus").then((m) => m.PageMenus)), ShareMenu = later(() => import("./menus").then((m) => m.ShareMenu));
+const NOOP_SUB = () => () => {};
+const EMPTY_PEERS: PeerPresence[] = [];
 
 export function PageView({ id, at, tag }: { id: string; at?: string; tag?: string }) {
   const s = useShell(), core = useCore(), size = useSize(), phone = size === "phone", touch = useTouch(), doc = core.doc(id), find = s.ui.use((u) => u.find);
@@ -39,9 +42,19 @@ export function PageView({ id, at, tag }: { id: string; at?: string; tag?: strin
     const quiet = renamed || s.zoomCame(id);
     was.current = zoom; s.openPage(id, { at: zoom ?? null, tag, replace: quiet, keep: quiet });
   }, [zoom, doc, core, s, id, tag]);
+  const peers = useSyncExternalStore(s.platform.presence?.subscribe ?? NOOP_SUB, () => s.platform.presence?.peers(id) ?? EMPTY_PEERS);
+  const reportHere = () => {
+    if (!s.platform.presence) return;
+    const d = core.doc(id);
+    if (!d) return;
+    const line = s.ledger.current?.activeLine?.() ?? -1;
+    const words = line >= 0 ? (d.text.split("\n")[line] ?? "").trim() : "";
+    s.platform.presence.setLine(id, line, words);
+  };
   // Looking for something on one page isn't looking for it on the next.
   useEffect(() => () => { s.ui.set({ find: null }); }, [s, id]);
-  const seen = () => { const r = core.run(), on = !!r && r.docId === id && r.line >= 0 && !!s.ledger.current?.sees(r.line); if (on !== s.ui.get().runSeen) s.ui.set({ runSeen: on }); const a = core.ask(), asked = !!a && a.docId === id && !!s.ledger.current?.sees(a.line); if (asked !== s.ui.get().askSeen) s.ui.set({ askSeen: asked }); };
+  useEffect(() => { reportHere(); }, [s, id]);
+  const seen = () => { const r = core.run(), on = !!r && r.docId === id && r.line >= 0 && !!s.ledger.current?.sees(r.line); if (on !== s.ui.get().runSeen) s.ui.set({ runSeen: on }); const a = core.ask(), asked = !!a && a.docId === id && !!s.ledger.current?.sees(a.line); if (asked !== s.ui.get().askSeen) s.ui.set({ askSeen: asked }); reportHere(); };
   useEffect(() => { seen(); addEventListener("scroll", seen, { passive: true }); addEventListener("resize", seen); let frame = 0; const off = core.subscribe(() => { cancelAnimationFrame(frame); frame = requestAnimationFrame(seen); }); return () => { cancelAnimationFrame(frame); /* or it would answer for the page you just left */ removeEventListener("scroll", seen); removeEventListener("resize", seen); off(); s.ui.set({ runSeen: false, askSeen: false }); }; });
   if (!doc) return null;
 
@@ -49,10 +62,10 @@ export function PageView({ id, at, tag }: { id: string; at?: string; tag?: strin
   const ended = mine && (mine.phase === "done" || (mine.phase === "ready" && mine.line < 0 && !mine.isBreak)) ? mine : null;
   return (
     <article className="mx-auto w-full max-w-(--page-w,940px) px-[clamp(16px,4vw,48px)] pt-3 phone:px-4.5 phone:pt-2" aria-label={pageName(doc)}>
-      {z ? <ZoomHead doc={doc} z={z} /> : <Head doc={doc} phone={phone} />}
+      {z ? <ZoomHead doc={doc} z={z} /> : <Head doc={doc} phone={phone} peers={peers} />}
       {find && <FindBar q={find.q} i={i} n={hits.length} current={hits[i]?.line} docId={id} />}
       {tag && <div data-t={tag} className="mb-3 flex items-center gap-3 rounded-lg bg-tag/7 py-1.5 pr-1.5 pl-3.5 text-[13px] ring-1 ring-inset ring-tag/18"><span className="font-semibold text-tag">#{tag}</span><span className="flex-1 text-muted">picked out on this page</span><Button look="quiet" onClick={() => s.openTag(tag)}>Every page</Button><Button look="quiet" onClick={() => s.openPage(id, { at: at ?? null, keep: true })}>Clear</Button></div>}
-      <Ledger ref={(h) => { s.ledger.current = h; }} core={core} doc={doc} touch={touch} tag={tag} search={find?.q.trim() ? { q: find.q, current: hits[i]?.line ?? -1 } : null}
+      <Ledger ref={(h) => { s.ledger.current = h; }} core={core} doc={doc} touch={touch} tag={tag} peers={peers} search={find?.q.trim() ? { q: find.q, current: hits[i]?.line ?? -1 } : null}
         focusMode={core.state.settings.focusMode && !!mine && mine.phase !== "done" && mine.line >= 0} onView={seen} onResult={s.told} dates={s.dates.ledger} onDown={() => !!s.dates.ui?.focusArrivals()}
         onOpenTag={(t) => s.openPage(id, { at: at ?? null, tag: t })} onZoom={(key) => s.openPage(id, { at: key })} onLineMenu={(line, rect) => s.ui.set({ side: { at: rect, rows: [], line: { docId: id, line, text: s.core.doc(id)?.text } } })} onPlanFor={(line, rect) => s.ui.set({ planFor: { docId: id, line, at: rect, text: s.core.doc(id)?.text ?? "" } })}
         onOpenLink={(link) => openLink(link)} onGoTo={(docId, line) => s.openPage(docId, { line, glow: true })} onUp={z ? () => { const h = document.querySelector<HTMLTextAreaElement>("[data-line-name]"); h?.focus(); h?.setSelectionRange(h.value.length, h.value.length); } : undefined} />
@@ -78,7 +91,7 @@ export function PageView({ id, at, tag }: { id: string; at?: string; tag?: strin
   }
 }
 
-function Head({ doc, phone }: { doc: Doc; phone: boolean }) {
+function Head({ doc, phone, peers }: { doc: Doc; phone: boolean; peers: PeerPresence[] }) {
   useStatus(); // a link was made or ended
   const s = useShell(), p = s.core.summary(doc), run = s.core.run(), here = run?.docId === doc.id && run.phase !== "done";
   const shared = s.platform.live.shared(doc.id);
@@ -95,6 +108,18 @@ function Head({ doc, phone }: { doc: Doc; phone: boolean }) {
         <input data-page-name aria-label="Page name" value={doc.name} maxLength={60} placeholder={doc.kind === "plan" ? "Untitled plan" : "Untitled project"} spellCheck={false} enterKeyHint="done"
           onChange={(e) => s.core.dispatch({ do: "rename", docId: doc.id, name: e.target.value })} onKeyDown={(e) => { if (e.key === "Enter" && !e.nativeEvent.isComposing) { e.preventDefault(); s.ledger.current?.focus("end"); } }}
           className="min-w-0 flex-1 truncate rounded-xs bg-transparent py-1 text-[28px] leading-tight font-bold tracking-[-.028em] outline-none placeholder:text-ghost phone:text-[30px]" />
+        {peers.length > 0 && (
+          <div data-presence-pills className="flex flex-wrap items-center gap-1.5 pr-1" aria-label="People here">
+            {peers.map((peer) => (
+              <span key={peer.clientId} data-presence-pill={peer.name || "Guest"}
+                className="inline-flex max-w-32 items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[12px] font-medium text-ink"
+                style={{ background: `color-mix(in srgb, ${peer.color} 14%, transparent)`, boxShadow: `inset 0 0 0 1px color-mix(in srgb, ${peer.color} 34%, transparent)` }}>
+                <span className="h-2 w-2 shrink-0 rounded-full" style={{ background: peer.color }} aria-hidden />
+                <span className="truncate">{peer.name || "Guest"}</span>
+              </span>
+            ))}
+          </div>
+        )}
         {shared && !myName && (naming ? (
           <form className="flex items-center gap-1.5" onSubmit={(e) => { e.preventDefault(); saveName(); }}>
             <input aria-label="Your name" value={draft} maxLength={40} placeholder="Your name" autoFocus

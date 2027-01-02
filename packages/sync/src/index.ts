@@ -1,8 +1,8 @@
 // Sync for the web app. The engine and the merge rules are the shipped ones, loaded from web/sync/ as they are, so the
 // Mac app and the web can never disagree about how two edits combine. Don't copy that code here; wrap it.
+import { from } from "./merge";
 // @ts-ignore: plain script, typed below
 import * as clientFile from "../../../web/sync/client.js";
-import { from } from "./merge";
 
 type Json = Record<string, unknown>;
 export interface SyncHost {
@@ -43,6 +43,7 @@ export interface SyncApi {
   look(f: typeof fetch, code: string, version?: number): Promise<{ version: number; page: { kind: "plan" | "project"; name: string; text: string } | null }>;
   openView(code: string, data: string): Promise<{ kind: "plan" | "project"; name: string; text: string }>;
   readLink(code: string, kind?: "L" | "V"): { s: string; r: string; k: string } | null; open(key: string, data: string): Promise<unknown>; seal(key: string, value: unknown): Promise<string>;
+  sealHere(key: string, roomId: string, value: unknown): Promise<string>; openHere(key: string, roomId: string, data: string): Promise<unknown>;
   toRecovery(key: string): string; fromRecovery(text: string): string | null;
 }
 export const Sync: SyncApi = from<SyncApi>(clientFile, "DynaSync");

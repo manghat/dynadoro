@@ -8,6 +8,8 @@ export type WsTarget =
 export type WsIncoming =
   | { t: "hello"; clientId: string; version: number }
   | { t: "ver"; version: number; data?: string }
+  | { t: "peers"; count: number; left?: string }
+  | { t: "here"; from: string; data: string }
   | { t: "pong" }
   | { t: "err"; code: number; error: string };
 
@@ -15,6 +17,7 @@ export interface WsChannel {
   readonly key: string;
   connected(): boolean;
   clientId(): string;
+  send(msg: unknown): boolean;
   onMessage(fn: (msg: WsIncoming) => void): () => void;
   onState(fn: (connected: boolean) => void): () => void;
   onClose(fn: (code: number) => void): () => void;
@@ -126,6 +129,15 @@ export function createWsChannel(
     key,
     connected: () => isOpen,
     clientId: () => myClientId,
+    send(msg) {
+      if (!ws || !isOpen) return false;
+      try {
+        ws.send(typeof msg === "string" ? msg : JSON.stringify(msg));
+        return true;
+      } catch {
+        return false;
+      }
+    },
     onMessage(fn) {
       msgSubs.add(fn);
       return () => {

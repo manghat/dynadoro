@@ -36,6 +36,8 @@ export interface LedgerHandle {
   reveal(line: number, opts?: { glow?: boolean }): void;
   /** The line the person put the caret on, or null when they didn't ("Starting where you are", docs/PRODUCT.md). */
   caretLine(): number | null;
+  /** The active caret line (focused or placed), or -1 if none. */
+  activeLine?(): number;
   /** The selected text when it's within one line, for carrying into a search. */
   selectedText(): string;
   mark(): CaretMark | null;
@@ -52,6 +54,15 @@ export interface LedgerHandle {
   /** Draw the answers again: the days on offer changed. */
   again?(): void;
 }
+export interface PeerPresence {
+  clientId: string;
+  personId: string;
+  name: string;
+  color: string;
+  line: number;
+  words: string;
+}
+
 export interface LedgerProps {
   ref?: Ref<LedgerHandle>;
   core: Core;
@@ -83,6 +94,8 @@ export interface LedgerProps {
   onResult?(result: CommandResult, cmd: Command): void;
   /** What's in view or under the caret changed (scroll, typing): cheap, called at most once a frame. */
   onView?(): void;
+  /** Active remote collaborators on this page (Step 3 presence). */
+  peers?: PeerPresence[];
 }
 
 // ─── The platform ───
@@ -151,6 +164,12 @@ export interface Platform {
   };
   /** What a view-only link shows now; no page when nothing has changed since `version`. Throws `{ status: 404 }` once it has ended. */
   look(code: string, version: number): Promise<{ version: number; page: SharedPage | null }>;
+  /** Live presence on whole-page shared links (hosted server with `presence: true`). */
+  presence?: {
+    peers(docId: string): PeerPresence[];
+    subscribe(fn: () => void): () => void;
+    setLine(docId: string, line: number, words: string): void;
+  };
   watchView?(code: string, handlers: {
     onUpdate(got: { version: number; page: SharedPage }): void;
     onVersion(version: number): void;

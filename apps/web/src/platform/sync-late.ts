@@ -3,6 +3,7 @@
 // a link or a sign-in on its way it isn't late at all: index.ts fetches it before anything starts (`used`).
 import type { SyncClient } from "@dynadoro/sync";
 import { live } from "@/state/live";
+import type { PeerPresence } from "@/shell/ports";
 import type { SyncControl, SyncParts, SyncView } from "./sync";
 
 export interface LateSync extends SyncControl {
@@ -15,7 +16,7 @@ export const syncCode = (): Promise<SyncCode> => import("./sync");
 const AFTER = 30, AGAIN = 15_000;
 
 /** What the engine writes down before anyone has used it: this device's name, and who last moved the timer. */
-const OWN = new Set(["device", "runAt", "ringer"]);
+const OWN = new Set(["device", "runAt", "ringer", "nameAt", "lastName"]);
 const empty = (v: unknown) => !v || (typeof v === "object" && !Object.keys(v).length);
 /** Whether there's anything in the engine's state to keep in step: an account, a link, a sign-in on its way, a server of
  *  your own. Anything it doesn't know counts. */
@@ -29,9 +30,11 @@ export function lateSync(o: SyncParts, code: SyncCode | null, load: () => Promis
   let real: SyncControl | null = null, coming: Promise<SyncControl> | null = null, timer: ReturnType<typeof setTimeout> | undefined;
   let started = false, stopped = false, moved = false, touched: (() => void) | null = null;
   const view = live<SyncView>({ available: false, prices: null, account: null, locked: false, busy: false, at: 0, error: "", server: origin, links: [], waiting: false });
+  const presence = live<Record<string, PeerPresence[]>>({});
+  let lastHere: { docId: string; line: number; words: string } | null = null;
   const nobody: Partial<SyncClient> = {
     linked: () => null, viewOf: () => null, lineOf: () => null, pausedLine: () => null, together: () => [], linesOf: () => [],
-    active: () => false, account: () => null, quiet: () => false, server: () => origin,
+    active: () => false, account: () => null, quiet: () => false, server: () => origin, personId: () => null, people: () => ({}),
   };
   // Asked for here and not when the code comes, so it stays ahead of whoever else listens (index.ts: push).
   o.keeper.onRun(() => { if (touched) touched(); else moved = true; });
@@ -39,6 +42,8 @@ export function lateSync(o: SyncParts, code: SyncCode | null, load: () => Promis
   function use({ createSyncControl }: SyncCode): SyncControl {
     const s = (real = createSyncControl({ ...o, onRun: (fn) => { touched = fn; } })), show = () => view.set(s.view.get());
     s.view.subscribe(show); show();
+    s.presence.subscribe(() => presence.set(s.presence.get())); presence.set(s.presence.get());
+    if (lastHere) s.setHere(lastHere.docId, lastHere.line, lastHere.words);
     if (moved) { moved = false; touched?.(); }
     if (started) s.start();
     return s;
@@ -54,6 +59,8 @@ export function lateSync(o: SyncParts, code: SyncCode | null, load: () => Promis
 
   return {
     view,
+    presence,
+    setHere(docId, line, words) { lastHere = { docId, line, words }; real?.setHere(docId, line, words); },
     get client() { return real?.client ?? (nobody as SyncClient); },
     ready: async () => { await fetch(); },
     quiet: () => real?.quiet() ?? false,

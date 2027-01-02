@@ -41,6 +41,7 @@ export interface TestHook {
   /** Show this state (a full disk, sync locked, an offer) until the next call; {} goes back to the truth. */
   status(p: Partial<PlatformStatus>): void;
 }
+const EMPTY_PEERS: import("@/shell/ports").PeerPresence[] = [];
 type Said = Parameters<ShellHost["say"]>;
 const DAY = 864e5;
 
@@ -284,6 +285,11 @@ export async function createPlatform(): Promise<Platform & { inside: Inside; sto
     },
     look: async (code, version) => (await import("@dynadoro/sync")).Sync.look((u, i) => fetch(u, { ...i, signal: AbortSignal.timeout(25_000) }), code, version),
     watchView,
+    presence: {
+      peers: (docId) => sync.presence.get()[docId] ?? EMPTY_PEERS,
+      subscribe: (fn) => sync.presence.subscribe(fn),
+      setLine: (docId, line, words) => sync.setHere(docId, line, words),
+    },
     openLink, SyncSettings: syncRows.Rows, DeviceSettings: deviceRows.Rows, inside,
     stop() { off.abort(); unwatch(); clock?.stop(); push.stop(); sync.stop(); updates.stop(); device.stop(); sound?.stop(); keeper.close(); tabs.close(); },
   };

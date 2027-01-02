@@ -20,7 +20,8 @@ import { createKeeper } from "@/state/keeper";
 import { live, type Live, type LiveValue } from "@/state/live";
 import { memoryStore, type Store } from "@/state/store";
 import type { Tabs } from "@/state/tabs";
-import type { Platform, PlatformStatus, SettingsSection, ShellHost } from "@/shell/ports";
+import type { PeerPresence, Platform, PlatformStatus, SettingsSection, ShellHost } from "@/shell/ports";
+const EMPTY_PEERS: PeerPresence[] = [];
 import type { Inside } from "./index";
 import { copyText, packPage, SHARE_AT, unpackPage } from "./links";
 import { watchView } from "./view-watch";
@@ -1368,6 +1369,11 @@ export async function createMacPlatform(): Promise<Platform & { inside: Inside; 
     },
     look: async (code, version) => (await import("@dynadoro/sync")).Sync.look((u, i) => fetch(u, { ...i, signal: AbortSignal.timeout(25_000) }), code, version),
     watchView,
+    presence: {
+      peers: (docId) => sync.presence.get()[docId] ?? EMPTY_PEERS,
+      subscribe: (fn) => sync.presence.subscribe(fn),
+      setLine: (docId, line, words) => sync.setHere(docId, line, words),
+    },
     openLink,
     SyncSettings: syncRows.Rows,
     DeviceSettings: deviceRows.Rows,

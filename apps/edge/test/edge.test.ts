@@ -278,6 +278,7 @@ describe("Cloudflare Edge Worker + D1 + Durable Objects (miniflare)", () => {
     expect(cfg.dynadoro).toBe(1);
     expect(cfg.google).toBe(true);
     expect(cfg.ws).toBe(true);
+    expect(cfg.presence).toBe(true);
     expect(cfg.billing).toEqual({ year: "$30", month: "$3", trial: 14 });
   });
 
@@ -528,7 +529,45 @@ describe("Cloudflare Edge Worker + D1 + Durable Objects (miniflare)", () => {
     expect(viewPut.status).toBe(200);
     const viewVer = await vc.waitFor((m) => m.t === "ver");
     expect(viewVer).toEqual({ t: "ver", version: 2, data: "w".repeat(32) });
+    // View-only sockets cannot send `here`
+    vc.ws.send(JSON.stringify({ t: "here", data: "enc" }));
+    const viewErr = await vc.waitFor((m) => m.t === "err");
+    expect(viewErr).toEqual({ t: "err", code: 403, error: "view only" });
     vc.ws.close();
+
+    // 5b. RoomDO presence (`peers` and `here`): relay only when peers > 1, 4 KB max, 1/sec limit, zero SQLite writes
+    const rc1 = await connectWs(`${wsBase}/ws?kind=rooms&id=${encodeURIComponent(roomCreate.id)}`);
+    const rHello1 = await rc1.waitFor((m) => m.t === "hello");
+    await rc1.waitFor((m) => m.t === "peers" && m.count === 1);
+    const rc2 = await connectWs(`${wsBase}/ws?kind=rooms&id=${encodeURIComponent(roomCreate.id)}`);
+    await rc2.waitFor((m) => m.t === "hello");
+    await rc1.waitFor((m) => m.t === "peers" && m.count === 2);
+    await rc2.waitFor((m) => m.t === "peers" && m.count === 2);
+
+    // Relay encrypted `here` frame
+    rc1.ws.send(JSON.stringify({ t: "here", data: "encrypted-here-payload-1" }));
+    const relayed = await rc2.waitFor((m) => m.t === "here");
+    expect(relayed).toEqual({ t: "here", from: rHello1.clientId, data: "encrypted-here-payload-1" });
+
+    // Rate limit: immediate second `here` within 1s returns 429
+    rc1.ws.send(JSON.stringify({ t: "here", data: "encrypted-here-payload-2" }));
+    const rateErr = await rc1.waitFor((m) => m.t === "err" && m.code === 429);
+    expect(rateErr).toEqual({ t: "err", code: 429, error: "rate limited" });
+
+    // Size limit: > 4 KB returns 413
+    rc2.ws.send(JSON.stringify({ t: "here", data: "x".repeat(4200) }));
+    const sizeErr = await rc2.waitFor((m) => m.t === "err" && m.code === 413);
+    expect(sizeErr).toEqual({ t: "err", code: 413, error: "too big" });
+
+    // Zero SQLite writes: room version is unchanged (still 2)
+    const roomAfterHere = (await (await fetch(`${base}/api/rooms/${roomCreate.id}?v=0`)).json()) as { version: number };
+    expect(roomAfterHere.version).toBe(2);
+
+    // Closing rc1 broadcasts `peers` with `left`
+    rc1.ws.close();
+    const leftMsg = await rc2.waitFor((m) => m.t === "peers" && m.left === rHello1.clientId);
+    expect(leftMsg).toEqual({ t: "peers", count: 1, left: rHello1.clientId });
+    rc2.ws.close();
 
     // 6. Logging out revokes open VaultDO WebSockets immediately with close code 1008
     c2.ws.close();

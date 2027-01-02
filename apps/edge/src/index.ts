@@ -132,6 +132,7 @@ async function handleApi(req: Request, url: URL, env: Env): Promise<Response> {
       dynadoro: 1,
       google: Boolean(google),
       ws: true,
+      presence: true,
       ...(billing.on ? { billing: { ...PRICES, trial: billing.trialDays } } : {}),
     });
   }

@@ -4,7 +4,8 @@ import { subEnd, type Line, type Row } from "@dynadoro/core";
 import { ChevronDown, GripVertical, Play } from "lucide-react";
 import { memo, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
-import type { LedgerProps } from "../shell/ports";
+import type { LedgerProps, PeerPresence } from "../shell/ports";
+import { resolvePeerLine } from "../platform/presence-line";
 import { Answer, keepCaret, say, Tray } from "./Answers";
 import { calm, Controller, emptyBranch, isTouch, type Props, type Shot, type Spot } from "./controller";
 import { lineOp, openSub } from "./commands";
@@ -24,7 +25,7 @@ export function Ledger({ core, doc, ref, touch = isTouch(), ...rest }: LedgerPro
   }, [core]);
   useLayoutEffect(() => { c?.show(doc.id); c?.set(props); });
   useImperativeHandle(ref, () => ({
-    focus: (w) => c?.focus(w), focusLine: (n, o) => c?.focusLine(n, o), reveal: (n, o) => c?.reveal(n, o), caretLine: () => c?.placedLine() ?? null, selectedText: () => c?.selectedText() ?? "",
+    focus: (w) => c?.focus(w), focusLine: (n, o) => c?.focusLine(n, o), reveal: (n, o) => c?.reveal(n, o), caretLine: () => c?.placedLine() ?? null, activeLine: () => (c ? (c.view.hasFocus ? c.caretLine() : (c.placedLine() ?? -1)) : -1), selectedText: () => c?.selectedText() ?? "",
     mark: () => c?.mark() ?? null, restore: (m) => c?.restore(m), sees: (n) => c?.sees(n) ?? false, hasFocus: () => !!c?.view.hasFocus, focusAsk: () => c?.focusAsk() ?? false, subline: (n) => { if (c) openSub(c, n); }, lineOp: (n, what) => (c ? lineOp(c, n, what) : undefined), again: () => c?.refresh(),
   }), [c]);
   useSyncExternalStore(c?.subscribe ?? nothing, c?.getTick ?? zero);
@@ -41,10 +42,10 @@ export function Ledger({ core, doc, ref, touch = isTouch(), ...rest }: LedgerPro
       const b = (e.target as Element).closest<HTMLElement>("[data-grip], [data-fold]"); if (!b || touch || !rest.onLineMenu) return;
       e.preventDefault(); rest.onLineMenu(+(b.dataset.grip ?? b.dataset.fold!), new DOMRect(e.clientX, e.clientY, 0, 0));
     }}>
-      <div className="lg-under" aria-hidden>{s && c && <Bands s={s} />}</div>
+      <div className="lg-under" aria-hidden>{s && c && <Bands s={s} />}{s && rest.peers && rest.peers.length > 0 && <PresenceBands s={s} peers={rest.peers} />}</div>
       <div className="lg-lines" aria-hidden>{s && <Guides s={s} />}</div>
       <div ref={host} className="lg-ed" />
-      {c && s && <div className="lg-over"><Gutter c={c} s={s} hover={c.hoverLine} swiped={swipe?.line ?? -1} /><Answers c={c} s={s} />{swipe && <SwipeLayer c={c} s={s} w={swipe} close={() => close.current()} />}{!keys && <Suggest c={c} at={s.hang} />}<Chip c={c} s={s} /></div>}
+      {c && s && <div className="lg-over"><Gutter c={c} s={s} hover={c.hoverLine} swiped={swipe?.line ?? -1} /><Answers c={c} s={s} />{rest.peers && rest.peers.length > 0 && <PresenceTags s={s} peers={rest.peers} />}{swipe && <SwipeLayer c={c} s={s} w={swipe} close={() => close.current()} />}{!keys && <Suggest c={c} at={s.hang} />}<Chip c={c} s={s} /></div>}
       {c && s?.empty && <button type="button" className="lg-first" onClick={() => c.focus()}>{emptyBranch(doc.kind)}</button>}
     </div>
     {c && s && <Slots c={c} s={s} />}
@@ -53,6 +54,41 @@ export function Ledger({ core, doc, ref, touch = isTouch(), ...rest }: LedgerPro
   </div>;
 }
 const nothing = () => () => {}, zero = () => 0;
+
+/** Group active remote peers by their resolved line index in the current document. */
+function peersByLine(s: Shot, peers: PeerPresence[]): Map<number, PeerPresence[]> {
+  const map = new Map<number, PeerPresence[]>();
+  const text = s.page.doc.text;
+  for (const peer of peers) {
+    const line = resolvePeerLine(text, peer.line, peer.words);
+    if (line < 0) continue;
+    const list = map.get(line);
+    if (list) list.push(peer);
+    else map.set(line, [peer]);
+  }
+  return map;
+}
+function PresenceBands({ s, peers }: { s: Shot; peers: PeerPresence[] }) {
+  const byLine = peersByLine(s, peers);
+  if (!byLine.size) return null;
+  return <>{s.spots.map((p) => {
+    const here = byLine.get(p.line);
+    if (!here?.length) return null;
+    const color = here[0]!.color;
+    return <div key={`pb-${p.line}`} data-presence-line={p.line} className="lg-pres-band" style={{ transform: `translateY(${p.top}px)`, height: p.height, "--pres-c": color } as React.CSSProperties} />;
+  })}</>;
+}
+function PresenceTags({ s, peers }: { s: Shot; peers: PeerPresence[] }) {
+  const byLine = peersByLine(s, peers);
+  if (!byLine.size) return null;
+  return <>{s.spots.map((p) => {
+    const here = byLine.get(p.line);
+    if (!here?.length) return null;
+    return <div key={`pt-${p.line}`} data-presence-mark={p.line} className="lg-pres-tags" style={{ transform: `translate(${Math.max(0, p.x)}px, ${p.top}px)` }}>
+      {here.map((peer) => <span key={peer.clientId} className="lg-pres-tag" style={{ background: peer.color }}>{peer.name || "Guest"}</span>)}
+    </div>;
+  })}</>;
+}
 
 /** The running line's band (its fill is moved by `Controller.paintClock`), a glow on a line you arrived at, code panels. */
 function Bands({ s }: { s: Shot }) {

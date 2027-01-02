@@ -49,6 +49,18 @@
     const raw = body[0] === 1 ? await through(body.subarray(1), new DecompressionStream('deflate-raw')) : body.subarray(1);
     return JSON.parse(dec.decode(raw));
   }
+  async function sealHere(key, roomId, value) {
+    const raw = enc.encode(JSON.stringify(value));
+    const iv = random(12), additionalData = enc.encode(`here|${roomId}`);
+    const ct = new Uint8Array(await C.subtle.encrypt({ name: 'AES-GCM', iv, additionalData }, await aes(key), raw));
+    const out = new Uint8Array(12 + ct.length); out.set(iv); out.set(ct, 12);
+    return b64(out);
+  }
+  async function openHere(key, roomId, data) {
+    const u = unb64(data), additionalData = enc.encode(`here|${roomId}`);
+    const raw = new Uint8Array(await C.subtle.decrypt({ name: 'AES-GCM', iv: u.subarray(0, 12), additionalData }, await aes(key), u.subarray(12)));
+    return JSON.parse(dec.decode(raw));
+  }
 
   // ─── The recovery key: the account key itself, written so a person can copy it (Crockford base32) ───
   const ABC = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
@@ -1267,7 +1279,7 @@
   }
   const trialWords = (b) => (b ? `${b.trial ? `Free for ${b.trial} days, no card needed. Then ` : ''}${b.year} a year or ${b.month} a month, plus any tax.` : '');
 
-  const api = { createSync, planWords, trialWords, look, openView, track, inside, mergeAround, seal, open, toRecovery, fromRecovery, linkCode, readLink, cleanServer };
+  const api = { createSync, planWords, trialWords, look, openView, track, inside, mergeAround, seal, open, sealHere, openHere, toRecovery, fromRecovery, linkCode, readLink, cleanServer };
   if (typeof module === 'object' && module.exports) module.exports = api;
   else root.DynaSync = api;
 })(typeof self !== 'undefined' ? self : globalThis);

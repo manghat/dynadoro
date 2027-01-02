@@ -5,6 +5,7 @@ import * as file from "../../../web/sync/merge.js";
 type Json = Record<string, unknown>;
 export interface MergeApi {
   stable(v: unknown): string; same(a: unknown, b: unknown): boolean;
+  score(a: string, b: string): number;
   followLine(from: string, to: string, line: number): number;
   mergeText(base: string, mine: string, theirs: string): string;
   mergeMap(base: Json | undefined, mine: Json | undefined, theirs: Json | undefined): Json;
