@@ -1373,6 +1373,7 @@ export async function createMacPlatform(): Promise<Platform & { inside: Inside; 
       peers: (docId) => sync.presence.get()[docId] ?? EMPTY_PEERS,
       subscribe: (fn) => sync.presence.subscribe(fn),
       setLine: (docId, line, words) => sync.setHere(docId, line, words),
+      setAway: (docId) => sync.setAway(docId),
     },
     openLink,
     SyncSettings: syncRows.Rows,

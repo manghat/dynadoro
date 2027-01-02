@@ -29,17 +29,23 @@ export interface PresenceManager {
   onHere(roomId: string, from: string, data: string): void;
   onDisconnect(roomId: string): void;
   setLine(docId: string, line: number, words: string): void;
+  setAway(docId: string): void;
   refresh(docId: string, force?: boolean): void;
   stop(): void;
+}
+
+interface PeerEntry extends PeerPresence {
+  at: number;
 }
 
 export function createPresence(deps: PresenceDeps): PresenceManager {
   const view = live<Record<string, PeerPresence[]>>({});
   const peerCounts = new Map<string, number>();
-  const peersByRoom = new Map<string, Map<string, PeerPresence>>();
+  const peersByRoom = new Map<string, Map<string, PeerEntry>>();
   const lastSentAt = new Map<string, number>();
   const lastSentKey = new Map<string, string>();
   const timers = new Map<string, ReturnType<typeof setTimeout>>();
+  const pendingAway = new Set<string>();
   let current: { docId: string; line: number; words: string } = { docId: "", line: -1, words: "" };
 
   const publish = () => {
@@ -47,15 +53,86 @@ export function createPresence(deps: PresenceDeps): PresenceManager {
     for (const [roomId, map] of peersByRoom) {
       if (!map.size) continue;
       const docId = deps.getDocIdByRoom(roomId);
-      if (docId) next[docId] = [...map.values()];
+      if (!docId) continue;
+      const myPid = deps.getMyPersonId(docId);
+      // Deduplicate by personId so one person with two devices gets one pill (prefer active line, then latest).
+      const byPerson = new Map<string, PeerEntry>();
+      for (const entry of map.values()) {
+        if (myPid && entry.personId === myPid) continue;
+        const prev = byPerson.get(entry.personId);
+        if (!prev || (entry.line >= 0 && prev.line < 0) || (entry.line >= 0 === prev.line >= 0 && entry.at >= prev.at)) {
+          byPerson.set(entry.personId, entry);
+        }
+      }
+      if (byPerson.size) {
+        next[docId] = [...byPerson.values()].map(({ at: _at, ...peer }) => peer);
+      }
     }
     if (!Merge.same(next, view.get())) view.set(next);
+  };
+
+  const cancelTimer = (roomId: string) => {
+    const t = timers.get(roomId);
+    if (t) {
+      clearTimeout(t);
+      timers.delete(roomId);
+    }
+    pendingAway.delete(roomId);
+  };
+
+  const sendAwayFor = (docId: string) => {
+    if (!docId || !deps.isEnabled()) return;
+    const link = deps.getLink(docId);
+    if (!link) return;
+    if (pendingAway.has(link.r)) return;
+    cancelTimer(link.r);
+    const hadSent = lastSentKey.delete(link.r);
+    if (!hadSent) return;
+    const count = peerCounts.get(link.r) ?? 0;
+    if (count <= 1) return;
+    const ch = deps.getChannel(link.s, link.r);
+    if (!ch?.connected()) return;
+    const personId = deps.getMyPersonId(docId);
+    if (!personId) return;
+
+    const dispatch = () => {
+      pendingAway.delete(link.r);
+      if (!ch.connected()) return;
+      lastSentAt.set(link.r, Date.now());
+      void Sync.sealHere(link.k, link.r, { personId, away: true }).then(
+        (data) => {
+          if (ch.connected()) {
+            lastSentAt.set(link.r, Date.now());
+            ch.send({ t: "here", data });
+          }
+        },
+        () => {},
+      );
+    };
+
+    const now = Date.now();
+    const wait = (lastSentAt.get(link.r) ?? 0) + THROTTLE_MS - now;
+    if (wait > 0) {
+      pendingAway.add(link.r);
+      timers.set(
+        link.r,
+        setTimeout(() => {
+          timers.delete(link.r);
+          pendingAway.delete(link.r);
+          // Only send away if the user didn't already come back to this page while visible.
+          if (deps.isHidden() || current.docId !== docId) dispatch();
+        }, wait),
+      );
+    } else {
+      dispatch();
+    }
   };
 
   const sendNow = (docId: string, force: boolean) => {
     if (!deps.isEnabled() || deps.isHidden()) return;
     const link = deps.getLink(docId);
     if (!link) return;
+    if (pendingAway.has(link.r)) cancelTimer(link.r);
     const count = peerCounts.get(link.r) ?? 0;
     if (count <= 1) return;
     const ch = deps.getChannel(link.s, link.r);
@@ -89,7 +166,7 @@ export function createPresence(deps: PresenceDeps): PresenceManager {
     lastSentKey.set(link.r, key);
     void Sync.sealHere(link.k, link.r, { personId, name, color, line, words }).then(
       (data) => {
-        if (!deps.isHidden() && ch.connected()) {
+        if (!deps.isHidden() && current.docId === docId && ch.connected()) {
           lastSentAt.set(link.r, Date.now());
           ch.send({ t: "here", data });
         }
@@ -127,7 +204,16 @@ export function createPresence(deps: PresenceDeps): PresenceManager {
         (raw) => {
           if (!raw || typeof raw !== "object" || Array.isArray(raw)) return;
           const p = raw as Record<string, unknown>;
+          if (p.away === true) {
+            if (peersByRoom.get(roomId)?.delete(from)) publish();
+            return;
+          }
           const personId = typeof p.personId === "string" && /^[\w-]{4,40}$/.test(p.personId) ? p.personId : from;
+          const myPid = deps.getMyPersonId(docId);
+          if (myPid && personId === myPid) {
+            if (peersByRoom.get(roomId)?.delete(from)) publish();
+            return;
+          }
           const name = typeof p.name === "string" ? p.name.replace(/[\r\n\t]+/g, " ").trim().slice(0, 40) : "";
           const color = typeof p.color === "string" && HEX_RE.test(p.color) ? p.color : colorFor(personId);
           const line = typeof p.line === "number" && Number.isInteger(p.line) && p.line >= -1 && p.line < 100_000 ? p.line : -1;
@@ -137,7 +223,7 @@ export function createPresence(deps: PresenceDeps): PresenceManager {
             map = new Map();
             peersByRoom.set(roomId, map);
           }
-          map.set(from, { clientId: from, personId, name, color, line, words });
+          map.set(from, { clientId: from, personId, name, color, line, words, at: Date.now() });
           publish();
         },
         () => {},
@@ -146,19 +232,26 @@ export function createPresence(deps: PresenceDeps): PresenceManager {
     onDisconnect(roomId) {
       peerCounts.delete(roomId);
       lastSentKey.delete(roomId);
-      const t = timers.get(roomId);
-      if (t) {
-        clearTimeout(t);
-        timers.delete(roomId);
-      }
+      cancelTimer(roomId);
       if (peersByRoom.delete(roomId)) publish();
     },
     setLine(docId, line, words) {
+      const prevDoc = current.docId;
       current = { docId, line, words };
+      if (prevDoc && prevDoc !== docId) sendAwayFor(prevDoc);
       sendNow(docId, false);
     },
+    setAway(docId) {
+      sendAwayFor(docId);
+    },
     refresh(docId, force = false) {
-      if (current.docId !== docId) current = { docId, line: -1, words: "" };
+      const prevDoc = current.docId;
+      if (prevDoc && prevDoc !== docId) {
+        current = { docId, line: -1, words: "" };
+        sendAwayFor(prevDoc);
+      } else if (current.docId !== docId) {
+        current = { docId, line: -1, words: "" };
+      }
       sendNow(docId, force);
     },
     stop() {

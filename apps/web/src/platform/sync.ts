@@ -68,6 +68,7 @@ export interface SyncControl {
   /** Active remote collaborators per docId (Step 3 presence). */
   readonly presence: Live<Record<string, PeerPresence[]>>;
   setHere(docId: string, line: number, words: string): void;
+  setAway(docId: string): void;
   start(): void; stop(): void;
 }
 
@@ -316,6 +317,7 @@ export function createSyncControl(o: SyncParts): SyncControl {
     view, client, round, act,
     presence: presence.view,
     setHere: (docId, line, words) => presence.setLine(docId, line, words),
+    setAway: (docId) => presence.setAway(docId),
     quiet: () => client.quiet(),
     wsConnected,
     reload() { client.reload(); syncChannels(); show(); },
@@ -326,7 +328,8 @@ export function createSyncControl(o: SyncParts): SyncControl {
       for (const t of ["pointerup", "pointercancel", "blur"]) on(t, () => { held = false; });
       on("compositionstart", () => { composing = true; }, document);
       on("compositionend", () => { composing = false; }, document);
-      on("visibilitychange", () => { if (!document.hidden) presence.refresh(core.state.current, true); }, document);
+      on("visibilitychange", () => { if (document.hidden) presence.setAway(core.state.current); else presence.refresh(core.state.current, true); }, document);
+      on("pagehide", () => { presence.setAway(core.state.current); });
       on("online", () => { if (!available) void check(); syncChannels(); void round(); }); on("focus", () => { usedAt = Date.now(); askAgain(FOCUS_MS); syncChannels(); presence.refresh(core.state.current, true); void round(); });
       every = setInterval(() => {
         if (!answered && !document.hidden) askAgain(ASK_MS);

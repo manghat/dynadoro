@@ -289,6 +289,7 @@ export async function createPlatform(): Promise<Platform & { inside: Inside; sto
       peers: (docId) => sync.presence.get()[docId] ?? EMPTY_PEERS,
       subscribe: (fn) => sync.presence.subscribe(fn),
       setLine: (docId, line, words) => sync.setHere(docId, line, words),
+      setAway: (docId) => sync.setAway(docId),
     },
     openLink, SyncSettings: syncRows.Rows, DeviceSettings: deviceRows.Rows, inside,
     stop() { off.abort(); unwatch(); clock?.stop(); push.stop(); sync.stop(); updates.stop(); device.stop(); sound?.stop(); keeper.close(); tabs.close(); },

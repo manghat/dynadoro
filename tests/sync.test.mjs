@@ -1156,8 +1156,9 @@ async function randomEdits(seed, { old = [], account = true, whole = false, read
   // With nothing older about and nothing put right by hand, each line has the dates it was last given.
   if (!old.length && !reader) for (const [w, date] of dated) if (!gone.has(w)) assert.equal(/ !.*$/.exec(l.find((x) => x.includes(w)))?.[0] ?? '', date, `the dates of “${w}”: ${dump()}`);
   await spied(); for (const d of others) assert.ok(!/private/.test(JSON.stringify(d.docs) + d.saved), say);
-  const was = all.map((d) => [d.saved && JSON.parse(d.saved).version, docOf(d).text]); for (const d of all) await d.sync.sync();
-  assert.deepEqual(all.map((d) => [d.saved && JSON.parse(d.saved).version, docOf(d).text]), was, `and they're done: ${say}`);
+  const versionsOf = (d) => { const s = d.saved && JSON.parse(d.saved); return [s?.version, Object.fromEntries(Object.entries(s?.rooms || {}).map(([k, v]) => [k, v.version])), docOf(d).text]; };
+  const was = all.map(versionsOf); for (const d of all) await d.sync.sync();
+  assert.deepEqual(all.map(versionsOf), was, `and they're done: ${say}`);
 }
 const RUNS = +process.env.RUNS || 12, FROM = +process.env.SEED || 1000;
 for (const [what, o] of Object.entries({ ...(process.env.ASPAGE ? { 'BASELINE': { asPage: true }, 'OLDBASE': { asPage: true, old: ['v2.9.4'] } } : {}),
@@ -1578,4 +1579,85 @@ test('step1-review-5: random concurrent edits with out-of-order, skipped, and ec
   for (const item of added) {
     assert.equal(finalLines.filter((x) => x === item).length, 1, `item ${item} count mismatch in:\n${a.docs.p.text}`);
   }
+});
+test('step23-review-1: two own devices with distinct personIds settle on one id, tombstone the other, and stop writing', async () => {
+  next('rev23-1');
+  const a = device({ p: page('one - 10') }); await signIn(a);
+  a.settings.displayName = 'Sam';
+  const link = await a.sync.share('p'); await a.sync.sync();
+  const info = C.readLink(link.split('#p=')[1]);
+  const b = device(); await signIn(b); await b.sync.enterKey(a.sync.recoveryKey()); await b.sync.sync();
+  // Simulate both having updated from 2.18 and each having generated a different personId for the same room
+  const sa = JSON.parse(a.saved), sb = JSON.parse(b.saved);
+  sa.person[info.r] = 'pid_zzzz_device_a';
+  sb.person[info.r] = 'pid_aaaa_device_b';
+  a.saved = JSON.stringify(sa); b.saved = JSON.stringify(sb);
+  a.sync.reload(); b.sync.reload();
+  // Push both names into the room first so both appear
+  await a.sync.sync(); await b.sync.sync();
+  // Settle several rounds
+  for (let i = 0; i < 4; i++) { await a.sync.sync(); await b.sync.sync(); }
+  assert.equal(a.sync.personId('p'), b.sync.personId('p'));
+  assert.deepEqual(Object.values(a.sync.people('p')).map((x) => x.name), ['Sam']);
+  assert.deepEqual(Object.values(b.sync.people('p')).map((x) => x.name), ['Sam']);
+  // Vault AND room versions must stop changing when nobody types
+  const snap = () => [a, b].map((d) => { const s = JSON.parse(d.saved); return [s.version, s.rooms.p?.version]; });
+  const before = snap();
+  for (let i = 0; i < 3; i++) { await a.sync.sync(); await b.sync.sync(); }
+  assert.deepEqual(snap(), before);
+});
+test('step23-review-4: shared-line writes from owner carry existing people without dropping them', async () => {
+  next('rev23-4');
+  const { a, g, id } = await together('rev23-line-people', true);
+  g.settings.displayName = 'Alex';
+  await g.sync.sync();
+  const rLink = g.sync.linked(id);
+  const before = await C.open(rLink.k, (await (await fetch(`${base}/api/rooms/${rLink.r}?v=0`)).json()).data);
+  assert.ok(Object.values(before.people || {}).some((x) => x.name === 'Alex'));
+  // Owner edits inside the shared line and syncs
+  await change(a, 'p', (t) => t.replace('Hero', 'Hero edited'));
+  await a.sync.sync(); await a.sync.sync();
+  const after = await C.open(rLink.k, (await (await fetch(`${base}/api/rooms/${rLink.r}?v=0`)).json()).data);
+  assert.ok(Object.values(after.people || {}).some((x) => x.name === 'Alex'), `owner dropped people: ${JSON.stringify(after)}`);
+});
+test('step23-review-5: ending a link sets person.<room> to 0 in the account', async () => {
+  next('rev23-5');
+  const a = device({ p: page('one - 10') }); await signIn(a);
+  a.settings.displayName = 'Sam';
+  const link = await a.sync.share('p'); await a.sync.sync();
+  const info = C.readLink(link.split('#p=')[1]);
+  await a.sync.stop('p'); await a.sync.sync();
+  const vaultGot = await (await fetch(`${base}/api/vault?v=0`, { headers: { authorization: `Bearer ${a.sync.account().token}` } })).json();
+  const vaultOpen = await C.open(a.sync.account().key, vaultGot.data);
+  assert.equal(vaultOpen.settings[`person.${info.r}`], 0);
+});
+test('step23-review-6: future updatedAt over a day ahead is clamped to now so legitimate edits win', () => {
+  const now = 1_800_000_000_000;
+  const farFuture = now + 365 * 864e5;
+  const merged = M.mergePeople(
+    { person_1: { name: 'Real', updatedAt: now + 5000 } },
+    { person_1: { name: 'Pinned', updatedAt: farFuture } },
+    now,
+  );
+  assert.equal(merged.person_1.name, 'Real');
+  assert.ok(merged.person_1.updatedAt <= now + 864e5);
+});
+test('step23-review-7: deleting a shared page mid-sync between tries does not crash', async () => {
+  next('rev23-7');
+  const a = device({ p: page('one - 10') }), b = device();
+  const link = await a.sync.share('p'); await a.sync.sync();
+  const bid = await b.sync.join(link.split('#p=')[1]); await b.sync.sync();
+  const info = C.readLink(link.split('#p=')[1]);
+  // A moves room to v2 so B's direct PUT gets 409; during that PUT, B deletes its local page!
+  a.docs.p.text = 'one - 20'; await a.sync.sync();
+  b.docs[bid].text = 'one - 15';
+  b.hang = (u, o) => {
+    if (o?.method === 'PUT' && u.includes(`/api/rooms/${info.r}`)) {
+      delete b.docs[bid];
+    }
+    return false;
+  };
+  await b.sync.sync();
+  assert.equal(b.sync.status().error, '');
+  assert.equal(b.sync.linked(bid), null);
 });

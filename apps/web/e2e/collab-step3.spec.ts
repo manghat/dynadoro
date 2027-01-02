@@ -149,6 +149,12 @@ test("two browsers see presence pills and quiet line marks without shifting text
     await expect(page.locator("[data-presence-mark]")).toHaveCount(0);
     await expect(page.locator("[data-presence-pill='Alex']")).toBeVisible();
 
+    // Switching away to another page removes Alex's pill & mark, and coming back brings them back
+    await peer.getByRole("button", { name: "Today" }).first().click();
+    await expect(page.locator("[data-presence-pill='Alex']")).toHaveCount(0, { timeout: 10_000 });
+    await peer.getByRole("button", { name: "Sprint plan" }).first().click();
+    await expect(page.locator("[data-presence-pill='Alex']")).toBeVisible({ timeout: 10_000 });
+
     // Closing peer removes Alex's pill
     await peerCtx.close();
     await expect(page.locator("[data-presence-pill='Alex']")).toHaveCount(0, { timeout: 10_000 });

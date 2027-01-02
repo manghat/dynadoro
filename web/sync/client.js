@@ -275,11 +275,11 @@
   const plain = (s) => s && Object.fromEntries(Object.entries(s).filter(([k]) => !own(k)));
   const linesIn = (v) => Object.fromEntries(Object.entries((v && v.settings) || {}).filter(([k, x]) => k.startsWith(LINE) && (x === 0 || (x && x.r === k.slice(LINE.length)))).map(([k, x]) => [k.slice(LINE.length), x]));
   const viewsIn = (v) => Object.fromEntries(Object.entries((v && v.settings) || {}).filter(([k, x]) => k.startsWith(VIEW) && (x === 0 || (x && x.r === k.slice(VIEW.length)))).map(([k, x]) => [k.slice(VIEW.length), x]));
-  const personIdsIn = (v) => Object.fromEntries(Object.entries((v && v.settings) || {}).filter(([k, x]) => k.startsWith(PERSON) && typeof x === 'string' && /^[\w-]{4,40}$/.test(x)).map(([k, x]) => [k.slice(PERSON.length), x]));
+  const personIdsIn = (v) => Object.fromEntries(Object.entries((v && v.settings) || {}).filter(([k, x]) => k.startsWith(PERSON) && (x === 0 || (typeof x === 'string' && /^[\w-]{4,40}$/.test(x)))).map(([k, x]) => [k.slice(PERSON.length), x]));
   const withViews = (s, views, lines, persons) => ({ ...plain(s), ...Object.fromEntries([...Object.entries(views).map(([r, x]) => [VIEW + r, x]), ...Object.entries(lines).map(([r, x]) => [LINE + r, x]), ...Object.entries(persons || {}).map(([r, x]) => [PERSON + r, x])]) });
 
   function createSync({ host, storage, fetch: f, server }) {
-    const blank = () => ({ device: b64(random(9)), server: null, account: null, base: null, version: 0, links: {}, rooms: {}, sent: {}, said: {}, past: {}, left: {}, archive: {}, views: {}, on: {}, at: {}, lost: {}, had: {}, put: {}, lines: {}, spots: {}, giving: {}, split: {}, told: {}, mess: {}, person: {}, nameAt: 0, lastName: '', runAt: 0, ringer: null, verifier: null });
+    const blank = () => ({ device: b64(random(9)), server: null, account: null, base: null, version: 0, links: {}, rooms: {}, sent: {}, said: {}, past: {}, left: {}, archive: {}, views: {}, on: {}, at: {}, lost: {}, had: {}, put: {}, lines: {}, spots: {}, giving: {}, split: {}, told: {}, mess: {}, person: {}, dropPerson: {}, nameAt: 0, lastName: '', runAt: 0, ringer: null, verifier: null });
     const load = () => {
       try {
         const s = JSON.parse(storage.get() || '{}');
@@ -342,15 +342,20 @@
       if (n !== st.lastName) { st.lastName = n; st.nameAt = Date.now(); keep(); }
       return n;
     };
-    const personIdFor = (r) => { if (!r) return null; if (!st.person[r]) { st.person[r] = b64(random(9)); keep(); } return st.person[r]; };
+    const personIdFor = (r) => { if (!r) return null; if (!st.person[r] || st.person[r] === 0) { st.person[r] = b64(random(9)); keep(); } return st.person[r]; };
     const peopleOf = (v) => M.cleanPeople(v && v.people);
     const localRoster = (r, basePeople) => {
       const pid = personIdFor(r), name = myName(), out = { ...(basePeople || {}) };
-      const cur = out[pid], at = st.nameAt || Date.now();
+      const now = Date.now(), cur = out[pid], at = st.nameAt || now;
       if (name) {
         if (!cur || cur.removed || cur.name !== name) out[pid] = { ...(cur && !cur.removed ? cur : {}), name, updatedAt: Math.max(at, cur ? cur.updatedAt + 1 : 0) };
       } else if (cur && !cur.removed) {
         out[pid] = { removed: true, updatedAt: Math.max(at, cur.updatedAt + 1) };
+      }
+      for (const old of st.dropPerson[r] || []) {
+        if (old === pid) continue;
+        const prev = out[old];
+        if (!prev || !prev.removed) out[old] = { removed: true, updatedAt: Math.max(now, prev ? prev.updatedAt + 1 : 0) };
       }
       return out;
     };
@@ -407,7 +412,7 @@
     function leave(id) {
       const l = st.links[id], room = st.rooms[id], v = room && (room.version || room.at);
       if (l && v && room.base && st.account) st.left[id] = { r: l.r, v, text: room.base.text, name: room.base.name };
-      if (l) { forget(l.r); delete st.past[l.r]; pushed.delete(l.r); }
+      if (l) { forget(l.r); delete st.past[l.r]; pushed.delete(l.r); delete st.dropPerson[l.r]; if (st.person[l.r]) st.person[l.r] = 0; }
       delete st.links[id]; delete st.rooms[id];
     }
     const words = (x) => ({ text: x.text, name: x.name });
@@ -473,8 +478,26 @@
         if (!base && theirs) { ({ local, base } = firstJoin(local, theirs)); if (host.joined) host.joined(); }
         const merged = M.mergeVault(base, local, theirs), placed = joinViews(st.base, theirs); joinLines(theirs, !!got.data); checkLines(st.base, mine, theirs, linked);
         if (theirs) {
-          const tp = personIdsIn(theirs);
-          for (const [r, pid] of Object.entries(tp)) if (!st.person[r] || pid < st.person[r]) st.person[r] = pid;
+          const bp = personIdsIn(st.base), tp = personIdsIn(theirs);
+          const activeRooms = new Set(Object.values(merged.links || {}).map((l) => l && l.r).filter(Boolean));
+          for (const [r, tpid] of Object.entries(tp)) {
+            const mpid = st.person[r];
+            if (tpid === 0) {
+              if (!activeRooms.has(r)) { st.person[r] = 0; delete st.dropPerson[r]; }
+            } else if (mpid === undefined) {
+              st.person[r] = tpid;
+            } else if (mpid === 0) {
+              if (activeRooms.has(r)) st.person[r] = tpid;
+            } else if (mpid !== tpid) {
+              // Account's existing id wins; if both made at once, smaller wins; give up the other with a tombstone.
+              const win = bp[r] === tpid ? tpid : bp[r] === mpid ? mpid : tpid < mpid ? tpid : mpid;
+              if (win !== mpid) {
+                st.person[r] = win;
+                const drops = st.dropPerson[r] || [];
+                if (!drops.includes(mpid)) st.dropPerson[r] = [...drops, mpid];
+              }
+            }
+          }
         }
         if (merged.settings) merged.settings = withViews(merged.settings, st.views, linesOut(theirs), st.person);
         const spots = mergeLines(merged, base, mine, theirs, linked);
@@ -538,10 +561,16 @@
         leave(id); delete st.left[id]; keep(); return;
       }
       for (let tries = 0; tries < 5; tries++) {
+        const curPage = host.page(id);
+        if (!curPage) {
+          if (link.o) { try { await call(link.s, 'DELETE', `/api/rooms/${link.r}`, null, link.o); } catch (e) { if (e.status !== 404) return; } }
+          if (ended()) return;
+          leave(id); delete st.left[id]; keep(); return;
+        }
         const room = st.rooms[id] || { base: null, version: 0 };
         const p = pushed.get(link.r);
         const wantPeople = localRoster(link.r, room.people);
-        const hasUnsent = !room.base || !M.same({ ...shared(host.page(id)), kind: '' }, { ...room.base, kind: '' }) || !M.same(wantPeople, room.people || {});
+        const hasUnsent = !room.base || !M.same({ ...shared(curPage), kind: '' }, { ...room.base, kind: '' }) || !M.same(wantPeople, room.people || {});
         const direct = !tries && !!room.base && room.version > 0 && !st.sent[link.r] && !host.busy() && hasUnsent;
         let got, fromPush = false;
         if (p && p.version > room.version) { got = { version: p.version, data: p.data }; fromPush = true; }
@@ -587,8 +616,9 @@
         const theirPeople = read ? peopleOf(read) : (room.people || {});
         const people = M.mergePeople(localRoster(link.r, room.people), theirPeople, Date.now());
         const peopleChanged = !M.same(people, theirPeople), roomPeopleChanged = !M.same(people, room.people || {});
+        const clearDrops = () => { if (st.dropPerson[link.r] && st.dropPerson[link.r].every((old) => !people[old] || people[old].removed)) delete st.dropPerson[link.r]; };
         const said = { mine: !!known || room.mine, copy: room.copy, c: prints, people }; if (got.data) forget(link.r); st.past[link.r] = past; // what linkWords goes by
-        if (!owes && !peopleChanged && M.same(merged, theirs)) { st.rooms[id] = { base: theirs, version: got.version, ...said }; keep(); if (roomPeopleChanged) host.changed(); return; }
+        if (!owes && !peopleChanged && M.same(merged, theirs)) { st.rooms[id] = { base: theirs, version: got.version, ...said }; clearDrops(); keep(); if (roomPeopleChanged) host.changed(); return; }
         st.rooms[id] = { base: theirs, version: got.version, ...said }; keep(); // as in syncAccount: theirs is in the page now
         for (const r of linesOn(id)) if (st.on[id] === merged.text) note(r, merged.text, st.at[r]);
         const c = printRoom(id, prints, theirs.text, merged.text, hidden), data = await seal(link.k, { ...merged, past, ...(Object.keys(c).length ? { c } : {}), ...(Object.keys(people).length ? { people } : {}) });
@@ -602,7 +632,7 @@
           return;
         }
         // What the account has been told may have changed meanwhile, so `copy` is read now.
-        if (put.status !== 409) { st.rooms[id] = { ...st.rooms[id], base: merged, version: put.version, mine: true, c, people }; st.past[link.r] = after(past, data); forget(link.r); keep(); if (roomPeopleChanged) host.changed(); return; }
+        if (put.status !== 409) { st.rooms[id] = { ...st.rooms[id], base: merged, version: put.version, mine: true, c, people }; clearDrops(); st.past[link.r] = after(past, data); forget(link.r); keep(); if (roomPeopleChanged) host.changed(); return; }
       }
     }
 
@@ -1042,9 +1072,10 @@
           const no = refused.get(r); if (!send || (no && no.h === hash(send.body))) continue;
           // Someone has noted a write that hasn't shown up. It may be on its way.
           if (last && !(no && no.n === last.n)) { const w = waits.get(r); if (!w || w.n !== last.n) { waits.set(r, { n: last.n, since: Date.now() }); continue; } if (Date.now() - w.since < PATIENCE) continue; }
-          const data = await seal(e.k, { ...send.page, past: room.past }), n = data.slice(0, 8); let left = BIG;
+          const lp = room.people && Object.keys(room.people).length ? { people: room.people } : {};
+          const data = await seal(e.k, { ...send.page, past: room.past, ...lp }), n = data.slice(0, 8); let left = BIG;
           E[r] = { ...E[r], nt: send.title, out: [...(e.out || []).slice(-7), { n, text: send.body }].reverse().filter((o) => (left -= o.text.length) >= 0 || o.n === n).reverse() };
-          out.push({ r, v: e.v, n, data, body: send.body, room: { v: e.v + 1, text: send.page.text, name: send.page.name, n, past: after(room.past, data) } });
+          out.push({ r, v: e.v, n, data, body: send.body, room: { v: e.v + 1, text: send.page.text, name: send.page.name, n, past: after(room.past, data), people: room.people || {} } });
         }
       }
       const lines = Object.fromEntries(Object.entries(E).map(([r, x]) => [LINE + r, copy(x)]));
@@ -1095,7 +1126,7 @@
         read = await open(e.k, got.data);
         page = cleanPage(read);
       }
-      return { v: got.version, text: page.text, name: page.name, n: got.data.slice(0, 8), past: after(pastOf(read), got.data) };
+      return { v: got.version, text: page.text, name: page.name, n: got.data.slice(0, 8), past: after(pastOf(read), got.data), people: peopleOf(read) };
     }
     async function endLine(r, say) {
       const e = st.lines[r]; if (!e) return;
@@ -1138,7 +1169,7 @@
       for (let tries = 0; tries < 5; tries++) {
         const was = st.lines[r], page = () => host.page(st.lines[r].d);
         const changed = st.at[r] >= 0 && cutLine(page().text, st.at[r]) !== was.b;
-        let room = was.raw === undefined ? null : { v: was.v, text: was.raw, name: was.nm, n: was.n, past: st.past[r] || [] };
+        let room = was.raw === undefined ? null : { v: was.v, text: was.raw, name: was.nm, n: was.n, past: st.past[r] || [], people: was.people || {} };
         if (!room || tries || !changed || st.sent[r]) { const got = await readRoom(was, room ? room.v : 0); if (!mine()) return; if (got) room = got; else if (!tries || !room) { if (!room) return; } }
         if (host.busy() || !page()) return;
         follow(false); const i = st.at[r]; if (!(i >= 0)) return;
@@ -1146,14 +1177,15 @@
         if (room.v > e.v || e.raw === undefined) {
           const text = page().text, body = cutLine(text, i), known = { ...e, out: unanswered(r) }, from = builtOn(known, room), to = room.v > e.v ? takeIn(body, from, inside(room.text)) : body;
           if (to !== body) { host.applyPage(e.d, { ...page(), text: putLine(text, i, to) }); const rest = linesOn(e.d).filter((o) => o !== r); follow(false); place(r, i); for (const o of rest) if (st.at[o] === i) put(o, page().text.split('\n'), -1, false); }
-          const { out, ...now } = taken(st.lines[r], room, from); e = st.lines[r] = { ...now, raw: room.text, nm: room.name }; if (room.v > known.v) forget(r); st.past[r] = room.past;
+          const { out, ...now } = taken(st.lines[r], room, from); e = st.lines[r] = { ...now, raw: room.text, nm: room.name, people: room.people || {} }; if (room.v > known.v) forget(r); st.past[r] = room.past;
         }
         keep();
         const send = toSend(e, page().kind, cutLine(page().text, i), room); if (!send) return;
-        const data = await seal(e.k, { ...send.page, past: room.past }); if (!mine()) return;
+        const lp = room.people && Object.keys(room.people).length ? { people: room.people } : {};
+        const data = await seal(e.k, { ...send.page, past: room.past, ...lp }); if (!mine()) return;
         const put = await call(e.s, 'PUT', `/api/rooms/${r}`, { data: sending(r, data, { text: send.body }), version: e.v });
         if (!mine()) return;
-        if (put.status !== 409) { st.lines[r] = { ...st.lines[r], v: put.version, b: send.body, raw: send.page.text, nm: send.page.name, nt: send.title, n: data.slice(0, 8) }; st.past[r] = after(room.past, data); forget(r); keep(); return; }
+        if (put.status !== 409) { st.lines[r] = { ...st.lines[r], v: put.version, b: send.body, raw: send.page.text, nm: send.page.name, nt: send.title, n: data.slice(0, 8), people: room.people || {} }; st.past[r] = after(room.past, data); forget(r); keep(); return; }
       }
     }
     // Before a page with such lines is shared whole: this device keeps them from then on.
@@ -1217,6 +1249,7 @@
       for (const r of Object.keys(viewsIn(st.base))) { delete st.views[r]; for (const k of LOCAL) delete st[k][r]; }
       // So do its lines, except one that only this device keeps.
       for (const r of Object.keys(st.lines)) if (!keeps(r) || st.giving[r]) dropLine(r);
+      for (const r of Object.keys(personIdsIn(st.base))) if (!Object.values(st.links).some((l) => l.r === r)) delete st.person[r];
       pushed.clear();
       follow(false); st.account = null; st.base = null; st.version = 0; keep(); host.changed();
     }

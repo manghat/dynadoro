@@ -169,6 +169,7 @@ export interface Platform {
     peers(docId: string): PeerPresence[];
     subscribe(fn: () => void): () => void;
     setLine(docId: string, line: number, words: string): void;
+    setAway(docId: string): void;
   };
   watchView?(code: string, handlers: {
     onUpdate(got: { version: number; page: SharedPage }): void;

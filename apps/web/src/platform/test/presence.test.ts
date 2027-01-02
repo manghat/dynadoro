@@ -89,4 +89,102 @@ describe("presence helpers and manager (Step 3)", () => {
     expect(p.view.get().d1).toBeUndefined();
     p.stop();
   });
+
+  it("step23-review-2: sends away:true on page switch and hide, removes peer on away, and resends on return even for same line", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    const rawKey = new Uint8Array(32).fill(11);
+    const key = btoa(String.fromCharCode(...rawKey)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+    const sent: Array<{ t: string; data: string }> = [];
+    let hidden = false;
+    const ch: WsChannel = {
+      key: "rooms:https://edge.test:room1",
+      connected: () => true,
+      clientId: () => "c1",
+      send(m) { sent.push(m as { t: string; data: string }); return true; },
+      onMessage: () => () => {},
+      onState: () => () => {},
+      onClose: () => () => {},
+      close() {},
+    };
+    const p = createPresence({
+      isEnabled: () => true,
+      isHidden: () => hidden,
+      getLink: (id) => (id === "d1" ? { s: "https://edge.test", r: "room1", k: key } : null),
+      getDocIdByRoom: (r) => (r === "room1" ? "d1" : null),
+      getMyPersonId: () => "person_1",
+      getMyName: () => "Sam",
+      getChannel: () => ch,
+    });
+
+    p.onPeers("room1", 2);
+    p.setLine("d1", 1, "Beta");
+    await vi.waitFor(() => expect(sent).toHaveLength(1));
+
+    // Switch to another page -> must send encrypted away:true to old room
+    await vi.advanceTimersByTimeAsync(1200);
+    p.setLine("d2", 0, "Other");
+    await vi.waitFor(() => expect(sent).toHaveLength(2));
+    const awayPayload = (await Sync.openHere(key, "room1", sent[1]!.data)) as Record<string, unknown>;
+    expect(awayPayload.away).toBe(true);
+
+    // Coming back to d1 on the SAME line must send here again
+    await vi.advanceTimersByTimeAsync(1200);
+    p.setLine("d1", 1, "Beta");
+    await vi.waitFor(() => expect(sent).toHaveLength(3));
+    const backPayload = (await Sync.openHere(key, "room1", sent[2]!.data)) as Record<string, unknown>;
+    expect(backPayload.away).toBeUndefined();
+    expect(backPayload.line).toBe(1);
+
+    // Hiding the tab sends away:true
+    await vi.advanceTimersByTimeAsync(1200);
+    hidden = true;
+    p.setAway("d1");
+    await vi.waitFor(() => expect(sent).toHaveLength(4));
+    const hidePayload = (await Sync.openHere(key, "room1", sent[3]!.data)) as Record<string, unknown>;
+    expect(hidePayload.away).toBe(true);
+
+    // Receiving away:true removes that peer immediately
+    hidden = false;
+    const peerHere = await Sync.sealHere(key, "room1", { personId: "person_2", name: "Alex", color: "#2563eb", line: 1, words: "Beta" });
+    p.onHere("room1", "c2", peerHere);
+    await vi.waitFor(() => expect(p.view.get().d1).toHaveLength(1));
+    const peerAway = await Sync.sealHere(key, "room1", { personId: "person_2", away: true });
+    p.onHere("room1", "c2", peerAway);
+    await vi.waitFor(() => expect(p.view.get().d1).toBeUndefined());
+    p.stop();
+  });
+
+  it("step23-review-3: hides own personId from another device and shows one pill for a peer with two devices", async () => {
+    vi.useRealTimers();
+    const rawKey = new Uint8Array(32).fill(13);
+    const key = btoa(String.fromCharCode(...rawKey)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+    const p = createPresence({
+      isEnabled: () => true,
+      isHidden: () => false,
+      getLink: (id) => (id === "d1" ? { s: "https://edge.test", r: "room1", k: key } : null),
+      getDocIdByRoom: (r) => (r === "room1" ? "d1" : null),
+      getMyPersonId: () => "person_self",
+      getMyName: () => "Sam",
+      getChannel: () => null,
+    });
+
+    // Own other device arrives -> must NOT appear
+    const selfFrame = await Sync.sealHere(key, "room1", { personId: "person_self", name: "Sam", color: "#2563eb", line: 0, words: "Alpha" });
+    p.onHere("room1", "c_self2", selfFrame);
+    await new Promise((ok) => setTimeout(ok, 30));
+    expect(p.view.get().d1).toBeUndefined();
+
+    // Another person (Alex) joins from two devices -> only ONE pill shown
+    const alex1 = await Sync.sealHere(key, "room1", { personId: "person_alex", name: "Alex", color: "#0d9488", line: -1, words: "" });
+    const alex2 = await Sync.sealHere(key, "room1", { personId: "person_alex", name: "Alex", color: "#0d9488", line: 2, words: "Gamma" });
+    p.onHere("room1", "c_a1", alex1);
+    p.onHere("room1", "c_a2", alex2);
+    await vi.waitFor(() => expect(p.view.get().d1?.[0]?.line).toBe(2));
+    expect(p.view.get().d1).toHaveLength(1);
+
+    // First device leaves -> Alex still shown from second device
+    p.onPeers("room1", 2, "c_a1");
+    expect(p.view.get().d1).toHaveLength(1);
+    p.stop();
+  });
 });

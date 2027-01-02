@@ -61,6 +61,7 @@ export function lateSync(o: SyncParts, code: SyncCode | null, load: () => Promis
     view,
     presence,
     setHere(docId, line, words) { lastHere = { docId, line, words }; real?.setHere(docId, line, words); },
+    setAway(docId) { if (lastHere?.docId === docId) lastHere = null; real?.setAway(docId); },
     get client() { return real?.client ?? (nobody as SyncClient); },
     ready: async () => { await fetch(); },
     quiet: () => real?.quiet() ?? false,
