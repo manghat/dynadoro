@@ -472,7 +472,10 @@
         if (known.length > 1 && !known.some((id) => mine.pages[id])) base = null;
         if (!base && theirs) { ({ local, base } = firstJoin(local, theirs)); if (host.joined) host.joined(); }
         const merged = M.mergeVault(base, local, theirs), placed = joinViews(st.base, theirs); joinLines(theirs, !!got.data); checkLines(st.base, mine, theirs, linked);
-        if (theirs) st.person = { ...personIdsIn(theirs), ...st.person };
+        if (theirs) {
+          const tp = personIdsIn(theirs);
+          for (const [r, pid] of Object.entries(tp)) if (!st.person[r] || pid < st.person[r]) st.person[r] = pid;
+        }
         if (merged.settings) merged.settings = withViews(merged.settings, st.views, linesOut(theirs), st.person);
         const spots = mergeLines(merged, base, mine, theirs, linked);
         if (theirs && unseen(Object.keys(spots), (id) => merged.pages[id].text, (id) => (theirs.pages[id] || {}).text, spots).length) merged.settings = withViews(merged.settings, st.views, linesOut(theirs), st.person);
