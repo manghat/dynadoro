@@ -1,6 +1,7 @@
 // VaultDO: 1 Durable Object per account (SQLite snapshot + hibernating notify-only WebSockets).
 // Handles REST GET/PUT/DELETE /api/vault and broadcasts { t: "ver", version } on writes.
 import { DurableObject } from "cloudflare:workers";
+import { sha256b64u } from "../crypto";
 import type { Env } from "../types";
 import {
   acceptHibernatingSocket,
@@ -111,6 +112,7 @@ export class VaultDO extends DurableObject<Env> {
       const snap = getSnapshot(sql);
       return Response.json({
         version: snap?.version ?? 0,
+        mark: snap ? await sha256b64u(snap.data) : "",
         sockets: this.ctx.getWebSockets().length,
       });
     }

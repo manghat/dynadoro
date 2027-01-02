@@ -1,7 +1,7 @@
 // RoomDO: 1 Durable Object per live link or view-only link (keyed by `rooms:<id>` or `views:<id>`).
 // Enforces owner-hash checks on REST writes/deletes, 30-day idle expiry via DO Alarm, and notify-only hibernating WebSockets.
 import { DurableObject } from "cloudflare:workers";
-import { timingSafeEqual } from "../crypto";
+import { sha256b64u, timingSafeEqual } from "../crypto";
 import { DAY, type Env, ROOM_IDLE } from "../types";
 import {
   acceptHibernatingSocket,
@@ -151,6 +151,7 @@ export class RoomDO extends DurableObject<Env> {
       const active = snap && !this.isExpired(snap.used_at);
       return Response.json({
         version: active ? snap.version : 0,
+        mark: active ? await sha256b64u(snap.data) : "",
         sockets: this.ctx.getWebSockets().length,
       });
     }

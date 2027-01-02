@@ -29,7 +29,7 @@ Decided with the owner, 1 Jan 2027: charge from launch, not "free for now". $30 
 `node --test tests/billing.test.mjs` runs it all against a pretend Polar.
 
 ## Signing in
-- **Web:** ordinary Google sign-in (authorisation code flow), handled by a few functions on the existing Vercel project.
+- **Web:** ordinary Google sign-in (authorisation code flow), handled by the sync server.
 - **Mac app:** Google blocks sign-in inside embedded web views, so the app opens the default browser. The web page signs in, then returns to the app with `dynadoro://auth?code=…`. The app makes a random secret before opening the browser and must present it to redeem the code, so another app that catches the link gets nothing. Codes are single use and short-lived. `application(_:open:)` in `mac/main.swift` needs to accept this second kind of link.
 - **Apple, later:** needs the paid Apple developer account. An account is our own ID with one or more sign-ins attached, so Apple is added from a signed-in device. Don't match accounts by email: Apple can hide it.
 
@@ -274,13 +274,12 @@ The 45s rule lets a pause made on another device arrive before this one rings. W
 
 ## Needed from the owner before steps 3 and 4
 - A Google Cloud OAuth client for `dynadoro.app`, with a privacy policy page.
-- A database on the Vercel project for the hosted service (choose when deploying).
 - Site copy that says "No account, no network" changes to say both are optional.
 
 ## State of the build (Dec 2026)
 Built: merge (`web/sync/merge.js`), client and encryption (`web/sync/client.js`), server (`server/`), offline web app (`web/sw.js`), live links, view-only links, Google sign-in, sync of pages, settings, timer and wins, quiet on devices you aren't using, a privacy page. Tests: `node --test tests/sync.test.mjs` (files), and with `STORE=redis` in front (the Vercel function on Redis).
 
-Hosting is on Vercel (owner, Dec 2026): `api/index.mjs` with Upstash Redis (`server/redis.mjs`), at `https://www.dynadoro.app`.
+Hosting is on Cloudflare since 2 Jan 2027 (owner): `apps/edge`, a Worker with D1 and Durable Objects, at `https://www.dynadoro.app`, with the site and web app. To publish: `apps/edge/build-site.sh`, then `bunx wrangler deploy --env=""` in `apps/edge`. Pushing to `main` doesn't publish there. `dynadoro.app` is sent to `www` by a redirect rule in Cloudflare's dashboard. The accounts were copied with `scripts/copy-live.sh`. Vercel (`api/index.mjs`) and Upstash (`server/redis.mjs`) are kept until about 16 Jan 2027 as a way back. A change to the server's rules goes in both `server/` (self-hosting) and `apps/edge`.
 
 Tried by the owner: live links on a preview deployment (real Upstash); real Google sign-in and sync against a local server, between two browser windows and the Mac app, including the return through `dynadoro://`.
 

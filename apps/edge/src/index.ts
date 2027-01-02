@@ -26,7 +26,7 @@ import {
   validateBlob,
 } from "./crypto";
 import { cleanSub, createVapidSigner, type VapidSigner } from "./push-crypto";
-import { type Env, fail, HOUR, HttpError, MIN, ROOM_MAX, VAULT_MAX } from "./types";
+import { type Env, fail, HOUR, HttpError, MIN, ROOM_MAX, SESSION_IDLE, VAULT_MAX } from "./types";
 
 export { VaultDO } from "./do/vault";
 export { RoomDO } from "./do/room";
@@ -384,13 +384,16 @@ async function handleApi(req: Request, url: URL, env: Env): Promise<Response> {
       server_meta: Number(serverMetaRes?.results?.[0]?.n ?? 0),
     };
 
+    // What each copy holds, as its version and a fingerprint, for the script to compare with the original.
+    const marks: Record<string, string> = {};
     let vaultsFound = 0;
     const missingVaults: string[] = [];
     for (const accountId of vaultIds) {
       const stub = env.VAULT_DO.get(env.VAULT_DO.idFromName(accountId));
-      const res = await stub.fetch("http://do/exists");
-      const out = (await res.json()) as { exists?: boolean };
-      if (out.exists) vaultsFound++;
+      const res = await stub.fetch("http://do/stats");
+      const out = (await res.json()) as { version?: number; mark?: string };
+      marks[`vaults:${accountId}`] = `${out.version}:${out.mark}`;
+      if (out.mark) vaultsFound++;
       else missingVaults.push(accountId);
     }
 
@@ -399,7 +402,8 @@ async function handleApi(req: Request, url: URL, env: Env): Promise<Response> {
     for (const id of roomIds) {
       const stub = env.ROOM_DO.get(env.ROOM_DO.idFromName(`rooms:${id}`));
       const res = await stub.fetch("http://do/stats");
-      const out = (await res.json()) as { version?: number };
+      const out = (await res.json()) as { version?: number; mark?: string };
+      marks[`rooms:${id}`] = `${out.version}:${out.mark}`;
       if ((out.version ?? 0) > 0) roomsFound++;
       else missingRooms.push(id);
     }
@@ -409,7 +413,8 @@ async function handleApi(req: Request, url: URL, env: Env): Promise<Response> {
     for (const id of viewIds) {
       const stub = env.ROOM_DO.get(env.ROOM_DO.idFromName(`views:${id}`));
       const res = await stub.fetch("http://do/stats");
-      const out = (await res.json()) as { version?: number };
+      const out = (await res.json()) as { version?: number; mark?: string };
+      marks[`views:${id}`] = `${out.version}:${out.mark}`;
       if ((out.version ?? 0) > 0) viewsFound++;
       else missingViews.push(id);
     }
@@ -417,6 +422,7 @@ async function handleApi(req: Request, url: URL, env: Env): Promise<Response> {
     return jsonResponse({
       d1,
       dos: {
+        marks,
         vaultsFound,
         roomsFound,
         viewsFound,
@@ -437,6 +443,16 @@ export function resetCachesForTest(): void {
 }
 
 const worker: ExportedHandler<Env> = {
+  // Once a day (wrangler.jsonc, "triggers"): what the privacy page says we only keep for a while. Links expire by themselves.
+  async scheduled(_event: ScheduledController, env: Env): Promise<void> {
+    const now = Date.now();
+    await env.DB.batch([
+      env.DB.prepare("DELETE FROM rate_limits WHERE expires_at < ?1").bind(now),
+      env.DB.prepare("DELETE FROM trials WHERE expires_at < ?1").bind(now),
+      env.DB.prepare("DELETE FROM auth_codes WHERE until < ?1").bind(now),
+      env.DB.prepare("DELETE FROM sessions WHERE seen_at < ?1").bind(now - SESSION_IDLE),
+    ]);
+  },
   async fetch(req: Request, env: Env): Promise<Response> {
     const url = new URL(req.url);
     try {

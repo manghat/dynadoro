@@ -3,11 +3,18 @@
   "name": "dynadoro-edge",
   "main": "src/index.ts",
   "compatibility_date": "2025-04-01",
+  "workers_dev": true,
+  // dynadoro.app itself is sent to www by a redirect rule in the Cloudflare dashboard.
+  "routes": [{ "pattern": "www.dynadoro.app", "custom_domain": true }],
+  "triggers": { "crons": ["17 21 * * *"] }, // clears out what has expired, daily
+  "vars": { "PUBLIC_URL": "https://www.dynadoro.app" },
+  // The site, with the web app at /app/: ./build-site.sh
+  "assets": { "directory": ".assets-live" },
   "d1_databases": [
     {
       "binding": "DB",
       "database_name": "dynadoro",
-      "database_id": "00000000-0000-0000-0000-000000000000",
+      "database_id": "f82183fc-8a6f-4c98-8585-0f82041016ec",
       "migrations_dir": "migrations"
     }
   ],

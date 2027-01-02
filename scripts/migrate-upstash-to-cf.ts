@@ -12,18 +12,23 @@
  * Usage:
  *   UPSTASH_REDIS_REST_URL=... UPSTASH_REDIS_REST_TOKEN=... \
  *   CF_EDGE_URL=https://edge.dynadoro.app MIGRATION_SECRET=... \
- *   bun scripts/migrate-upstash-to-cf.ts [--dry-run] [--sql-out <file>] [--d1-exec <db-name>]
+ *   bun scripts/migrate-upstash-to-cf.ts [--dry-run] [--backup <new-file>] [--sql-out <file>] [--d1-exec <db-name>]
  */
+import { createHash } from "node:crypto";
 import { chmod, mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { spawnSync } from "node:child_process";
 
 const args = new Set(process.argv.slice(2));
 const dryRun = args.has("--dry-run");
 const sqlOutIdx = process.argv.indexOf("--sql-out");
 // Holds the server secret and email addresses: outside the repo unless you say where, and readable only by you.
-let sqlOut = sqlOutIdx >= 0 ? process.argv[sqlOutIdx + 1] : "";
+let sqlOut = sqlOutIdx >= 0 ? resolve(process.argv[sqlOutIdx + 1]) : "";
+// Every record as Upstash holds it, for going back. As private as the SQL file, and never written over an older one.
+const backupIdx = process.argv.indexOf("--backup");
+const backupOut = backupIdx >= 0 ? resolve(process.argv[backupIdx + 1]) : "";
+const kept: Record<string, string> = {};
 const d1ExecIdx = process.argv.indexOf("--d1-exec");
 const d1ExecDb = d1ExecIdx >= 0 ? process.argv[d1ExecIdx + 1] : null;
 
@@ -74,8 +79,15 @@ async function listKind(kind: string): Promise<string[]> {
 async function getRecord<T>(kind: string, key: string): Promise<T | null> {
   const raw = (await redis("GET", `${PREFIX}:${kind}:${key}`)) as string | null;
   if (raw == null) return null;
+  kept[`${PREFIX}:${kind}:${key}`] = raw;
   return JSON.parse(raw) as T;
 }
+
+const wanted: Record<string, string> = {}; // what each copy should hold: version and fingerprint
+const markOf = (data: string, version: number) => `${version | 0}:${createHash("sha256").update(data).digest("base64url")}`;
+// `--local` rehearses against `wrangler dev` and its own database.
+const d1Where = args.has("--local") ? ["--local", "--persist-to", process.env.D1_PERSIST || ".wrangler/state"] : ["--remote"];
+const edgeDir = join(import.meta.dir, "../apps/edge"); // where wrangler.jsonc names the live database
 
 const sqlStr = (v: string) => `'${v.replace(/'/g, "''")}'`;
 
@@ -103,6 +115,7 @@ interface VerifyResponse {
     server_meta: number;
   };
   dos: {
+    marks: Record<string, string>;
     vaultsFound: number;
     roomsFound: number;
     viewsFound: number;
@@ -212,7 +225,8 @@ async function main() {
   }
 
   if (!dryRun && d1ExecDb && sqlOut) {
-    const res = spawnSync("bunx", ["wrangler", "d1", "execute", d1ExecDb, "--remote", `--file=${sqlOut}`], {
+    const res = spawnSync("bunx", ["wrangler", "d1", "execute", d1ExecDb, ...d1Where, "--env=", "--yes", `--file=${sqlOut}`], {
+      cwd: edgeDir,
       stdio: "inherit",
     });
     if (res.status !== 0) throw new Error(`wrangler d1 execute exited with ${res.status}`);
@@ -227,6 +241,7 @@ async function main() {
     if (!dryRun) {
       await postMigrate({ target: "vault", accountId, data: v.data, version: v.version, usedAt: v.used || Date.now() });
       copiedVaultIds.push(accountId);
+      wanted[`vaults:${accountId}`] = markOf(v.data, v.version);
     }
     counts.vaults++;
   }
@@ -253,11 +268,17 @@ async function main() {
           else counts.skippedViews++;
           continue;
         }
+        wanted[`${kind}:${id}`] = markOf(r.data, r.version);
         if (kind === "rooms") copiedRoomIds.push(id);
         else copiedViewIds.push(id);
       }
       counts[kind]++;
     }
+  }
+
+  if (backupOut) {
+    await writeFile(backupOut, JSON.stringify(kept), { encoding: "utf8", mode: 0o600, flag: "wx" });
+    console.log(`Backed up ${Object.keys(kept).length} records.`);
   }
 
   if (dryRun) {
@@ -271,6 +292,7 @@ async function main() {
   // 8. Post-copy verification against Cloudflare Edge Worker
   const BATCH_SIZE = 50;
   let d1Counts: VerifyResponse["d1"] | null = null;
+  const marks: Record<string, string> = {};
   let vaultsFound = 0;
   let roomsFound = 0;
   let viewsFound = 0;
@@ -290,6 +312,7 @@ async function main() {
       viewIds: viewBatches[i] ?? [],
     });
     if (!d1Counts) d1Counts = verify.d1;
+    Object.assign(marks, verify.dos.marks);
     vaultsFound += verify.dos.vaultsFound;
     roomsFound += verify.dos.roomsFound;
     viewsFound += verify.dos.viewsFound;
@@ -319,6 +342,23 @@ async function main() {
   }
   if (missingViews.length > 0 || viewsFound !== copiedViewIds.length) {
     mismatches.push(`views mismatch: found ${viewsFound}/${copiedViewIds.length} (missing: ${missingViews.join(", ")})`);
+  }
+
+  const differ = Object.keys(wanted).filter((k) => marks[k] !== wanted[k]);
+  if (differ.length > 0) mismatches.push(`contents differ: ${differ.join(", ")}`);
+
+  // Every row read back as the SQL it was sent as, and compared here (so no secret is put on a command line).
+  if (d1ExecDb) {
+    const sent = stmts.map((s) => /^INSERT OR REPLACE INTO (\w+) \(([^)]*)\) VALUES \((.*)\);$/s.exec(s)!);
+    const tables = [...new Map(sent.map((m) => [m[1]!, m[2]!]))];
+    const sql = tables.map(([t, cols]) => `SELECT '${t}' AS t, ${cols.split(", ").map((c) => `quote(${c})`).join(" || ', ' || ")} AS v FROM ${t}`).join("; ");
+    const res = spawnSync("bunx", ["wrangler", "d1", "execute", d1ExecDb, ...d1Where, "--env=", "--yes", "--json", "--command", sql], { cwd: edgeDir, encoding: "utf8" });
+    if (res.status !== 0) throw new Error("couldn't read the database back");
+    const got = JSON.parse(res.stdout.slice(res.stdout.indexOf("["))) as { results: { t: string; v: string }[] }[];
+    const held = new Set(got.flatMap((r) => r.results.map((x) => `${x.t}:${x.v}`)));
+    const right = sent.filter((m) => held.has(`${m[1]}:${m[3]}`)).length;
+    console.log(`Contents checked: ${right}/${stmts.length} database rows, ${Object.keys(wanted).length - differ.length}/${Object.keys(wanted).length} vaults and links.`);
+    if (right !== stmts.length) mismatches.push(`database rows: ${right}/${stmts.length} match`);
   }
 
   if (d1ExecDb && d1Counts) {

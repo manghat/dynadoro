@@ -394,7 +394,7 @@ export async function createMacPlatform(): Promise<Platform & { inside: Inside; 
     const removed = removedFiles;
     removedFiles = [];
     const dirs = dirPayload();
-    return pages.length || removed.length || dirs ? { pages, removed, ...(dirs || {}) } : {};
+    return pages.length || removed.length || dirs ? { pages, removed, ...dirs } : {};
   }
 
   const movedFrom = (

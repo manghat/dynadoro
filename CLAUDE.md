@@ -20,6 +20,7 @@ New agent sessions are started as Rex tabs, each with a brief in `docs/handoff/N
 - `web/sync/` and `server/`: live links and account sync, local-first (docs/SYNC.md). Run `node --test tests/sync.test.mjs`.
 - `apps/web`, `packages/`: the web app at /app/ (docs/WEBAPP.md). Bun workspaces. `web/` is still what the Mac app ships. `packages/core` is a port of the parser and timer in `web/app.js`, tested against it: change a rule in both.
 - `site/`: the launch page (`index.html`, `site.css`, `site.js`). Its live pages (`demo.ts`) run on `packages/core`; the app and `demo.js` are built at deploy.
+- `apps/edge`: the hosted sync server on Cloudflare, which also serves the site and `/app/`. Publishing: docs/SYNC.md, "State of the build". Self-hosters run `server/`; change a rule in both.
 - `prototypes/`: throwaway design explorations (not shipped).
 
 ## Working rules

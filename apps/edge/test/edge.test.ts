@@ -1,5 +1,6 @@
+import { spawnSync } from "node:child_process";
 import { request as httpRequest } from "node:http";
-import { createPublicKey, createDecipheriv, createECDH, hkdfSync, randomBytes, verify } from "node:crypto";
+import { createHash, createPublicKey, createDecipheriv, createECDH, hkdfSync, randomBytes, verify } from "node:crypto";
 import { createServer, type Server } from "node:http";
 import { mkdtemp, rm } from "node:fs/promises";
 import { createRequire } from "node:module";
@@ -150,8 +151,7 @@ describe("Cloudflare Edge Worker + D1 + Durable Objects (miniflare)", () => {
     const googleUrl = await listen(googleServer);
 
     polarServer = createServer(async (req, res) => {
-      let bodyStr = "";
-      for await (const c of req) bodyStr += c;
+      for await (const _ of req); // read to the end
       mock.polarAsked.push({ m: req.method || "", url: req.url || "" });
       const say = (code: number, out?: unknown) => {
         res.writeHead(code, { "content-type": "application/json" });
@@ -194,7 +194,6 @@ describe("Cloudflare Edge Worker + D1 + Durable Objects (miniflare)", () => {
     pushServerUrl = await listen(pushServer);
 
     // Apply D1 migration using wrangler CLI into our temp persistDir first
-    const { spawnSync } = await import("node:child_process");
     const migRes = spawnSync(
       "bunx",
       ["wrangler", "d1", "migrations", "apply", "dynadoro", "--local", "--persist-to", persistDir],
@@ -665,6 +664,7 @@ describe("Cloudflare Edge Worker + D1 + Durable Objects (miniflare)", () => {
     const verified = (await verifyRes.json()) as {
       d1: { accounts: number; sessions: number; plans: number; trials: number; server_meta: number };
       dos: {
+        marks: Record<string, string>;
         vaultsFound: number;
         roomsFound: number;
         viewsFound: number;
@@ -678,7 +678,9 @@ describe("Cloudflare Edge Worker + D1 + Durable Objects (miniflare)", () => {
     expect(verified.d1.plans).toBeGreaterThanOrEqual(1);
     expect(verified.d1.trials).toBeGreaterThanOrEqual(1);
     expect(verified.d1.server_meta).toBeGreaterThanOrEqual(1);
-    expect(verified.dos).toEqual({
+    const { marks, ...found } = verified.dos;
+    expect(marks["rooms:migratedroom123"]).toBe(`${kept.version}:${createHash("sha256").update(kept.data).digest("base64url")}`);
+    expect(found).toEqual({
       vaultsFound: 1,
       roomsFound: 1,
       viewsFound: 1,
@@ -687,4 +689,22 @@ describe("Cloudflare Edge Worker + D1 + Durable Objects (miniflare)", () => {
       missingViews: ["missingview999"],
     });
   });
+
+  it("clears out what has expired each day, and only that", async () => {
+    const d1 = (sql: string) => {
+      const args = ["wrangler", "d1", "execute", "dynadoro", "--local", "--env=", "--yes", "--json", "--persist-to", persistDir, "--command", sql];
+      const r = spawnSync("bunx", args, { cwd: EDGE_DIR, encoding: "utf8" });
+      if (r.status !== 0) throw new Error(r.stderr || r.stdout);
+      return JSON.parse(r.stdout.slice(r.stdout.indexOf("["))) as { results: Record<string, unknown>[] }[];
+    };
+    const now = Date.now(), soon = now + DAY;
+    d1(`INSERT INTO rate_limits VALUES ('old-x', 1, ${now - 1}), ('new-x', 1, ${soon});
+        INSERT INTO trials VALUES ('old-x', 1, ${now - 1}), ('new-x', 1, ${soon});
+        INSERT INTO auth_codes VALUES ('old-x', 'a', 'c', ${now - 1}), ('new-x', 'a', 'c', ${soon});
+        INSERT INTO sessions VALUES ('old-x', 'a', ${now - 91 * DAY}), ('new-x', 'a', ${now - 89 * DAY});`);
+    expect((await fetch(`${base}/cdn-cgi/handler/scheduled`)).status).toBe(200);
+    const left = d1(`SELECT key AS k FROM rate_limits WHERE key LIKE '%-x' UNION ALL SELECT identity FROM trials WHERE identity LIKE '%-x'
+      UNION ALL SELECT code_hash FROM auth_codes WHERE code_hash LIKE '%-x' UNION ALL SELECT token_hash FROM sessions WHERE token_hash LIKE '%-x'`);
+    expect(left[0]!.results.map((r) => r.k)).toEqual(["new-x", "new-x", "new-x", "new-x"]);
+  }, 30_000);
 });

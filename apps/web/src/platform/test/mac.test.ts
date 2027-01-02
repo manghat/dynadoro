@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createMacPlatform } from "../mac";
 
 describe("Mac WKWebView platform adapter (data-safety & disk parity)", () => {

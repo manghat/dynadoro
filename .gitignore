@@ -21,3 +21,4 @@ test-results
 .wrangler
 .dev.vars*
 apps/edge/.assets/
+apps/edge/.assets-live/

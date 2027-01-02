@@ -671,7 +671,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
-        showWindow(); return true
+        if window != nil { showWindow() } // asked for before it's made, it comes up by itself
+        return true
     }
     func windowWillClose(_ notification: Notification) { if pipOn { setPip(false) } }
 
@@ -1595,7 +1596,8 @@ extension AppDelegate {
         return d
     }
     func jsonString(_ o: Any) -> String? {
-        guard let d = try? JSONSerialization.data(withJSONObject: o) else { return nil }
+        // A bare string counts too (sync.json goes to the page as one); without this it throws past Swift and the launch stops.
+        guard let d = try? JSONSerialization.data(withJSONObject: o, options: .fragmentsAllowed) else { return nil }
         return String(data: d, encoding: .utf8)
     }
     func pushDisk(_ info: [String: Any], to target: WKWebView? = nil) {
