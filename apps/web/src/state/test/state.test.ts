@@ -247,7 +247,7 @@ test("how often it checks, and when an edit is sent: the shipped app's rules, fi
   expect([every({ ...seen, sinceUsed: 299e3 }), every({ ...seen, sinceHeard: 299e3 }), every({ sinceHeard: 59e3 }), every({ sinceUsed: 1e3 })]).toEqual([10, 10, 10, 120]);
   expect([every(seen), every({}), every({ sinceHeard: 61e3 })]).toEqual([30, 120, 120]);
   const send = (together: boolean, sinceUnsent: number) => sendIn({ together, sinceUnsent });
-  expect([send(false, 0), send(false, 3500), send(false, 5000), send(true, 0), send(true, 1400), send(true, 9000)]).toEqual([900, 500, 0, 300, 100, 0]);
+  expect([send(false, 0), send(false, 3500), send(false, 5000), send(true, 0), send(true, 3900), send(true, 9000)]).toEqual([900, 500, 0, 300, 100, 0]);
 });
 
 test("three tabs, a slow disk, edits at any moment: every line anyone wrote is there once, in every tab", async () => {

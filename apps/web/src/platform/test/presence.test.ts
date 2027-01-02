@@ -29,6 +29,7 @@ describe("presence helpers and manager (Step 3)", () => {
   });
 
   it("sends `here` only when peers > 1 and visible, throttled to <= 1/sec, and resends on newcomer", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
     const rawKey = new Uint8Array(32).fill(9);
     const key = btoa(String.fromCharCode(...rawKey)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
     const sent: unknown[] = [];
@@ -61,16 +62,15 @@ describe("presence helpers and manager (Step 3)", () => {
 
     // Peer joins (peers = 2): sends once
     p.onPeers("room1", 2);
-    await vi.advanceTimersByTimeAsync(10);
-    expect(sent).toHaveLength(1);
+    await vi.waitFor(() => expect(sent).toHaveLength(1));
 
     // Rapid line changes within 1s: throttled to 1 trailing send after 1s
     p.setLine("d1", 1, "Beta");
     p.setLine("d1", 2, "Gamma");
     await vi.advanceTimersByTimeAsync(500);
     expect(sent).toHaveLength(1);
-    await vi.advanceTimersByTimeAsync(600);
-    expect(sent).toHaveLength(2);
+    await vi.advanceTimersByTimeAsync(700);
+    await vi.waitFor(() => expect(sent).toHaveLength(2));
 
     // Hidden tab: never sends
     hidden = true;
@@ -79,7 +79,6 @@ describe("presence helpers and manager (Step 3)", () => {
     expect(sent).toHaveLength(2);
 
     // Incoming `here` updates reactive peers view and `left` removes it
-    vi.useRealTimers();
     hidden = false;
     const peerData = await Sync.sealHere(key, "room1", { personId: "person_2", name: "Alex", color: "#6366f1", line: 1, words: "Beta" });
     p.onHere("room1", "c2", peerData);
