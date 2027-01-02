@@ -67,6 +67,11 @@ Typing a 52-character recovery key on a phone is where people would give up. "Ad
 ## Coming from the old web app
 Same address, same origin. First run imports `tempo.v2` (pages, settings, a running timer) and `dynadoro.sync` (session, keys, last agreed version) together, checks what it wrote, and leaves the old keys as a backup. `#p=` page links, `#p=L…` live links, `#p=V…` view-only links (shown at `#/view/…`, `shell/shared-view.tsx`) and `#auth=` returns keep working. The new service worker lives at the old one's address, so returning visitors get the new app.
 
+## In the Mac app
+Since 2.17 the Mac app is this app: `build.sh` puts it in `Resources/app`, served over `dynadoro-app://`, with `platform/mac.ts` in place of the browser's storage. `./build.sh --classic` bundles the old editor (`web/`) instead.
+
+The two editors keep sync in different web storage, so the app hands it over in `sync.json`: whichever ran last wrote it. 2.16 and older wrote no such file, so the first launch of the new editor reads the old storage before its page loads (`OldSync`, `carryOldSync` in `main.swift`). Without that, updating would sign people out and lose track of edits not sent yet and of their live links. `sync-carried` in the data folder marks it done, so a later sign-out stays one. If the storage can't be read, the app opens anyway and tries again at the next launch. The old editor's before-sync backup is left where it is.
+
 ## Things to try
 Someone new gets a short list: above Settings at a desk, a card under the page on a phone, where it teaches the swipes. `state/tried.ts` keeps it in localStorage `dynadoro.try`, in this browser only. It's made by the write that makes the first page, so anyone with pages saved (or moved in from the old app) never has it, and joining an account that has pages removes it. Words: `shell/try-list.tsx`, the same as the Mac app's (docs/ARCHITECTURE.md "Things to try"). A tablet has only the rail, so no list.
 

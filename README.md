@@ -52,12 +52,13 @@ Dynadoro looks for a new release once a day and, when there is one, says so in t
 
 ### Build from source
 
-Needs the Xcode Command Line Tools (`xcode-select --install`). Nothing else.
+Needs the Xcode Command Line Tools (`xcode-select --install`) and [Bun](https://bun.sh). Run `bun install` once first.
 
 ```bash
 ./build.sh              # builds dist/Dynadoro.app (Apple silicon)
 ./build.sh --install    # also copies it to ~/Applications and opens it
 ./build.sh --universal  # Apple silicon + Intel
+./build.sh --classic    # with the editor from before 2.17 (needs no Bun)
 ```
 
 ### Releasing

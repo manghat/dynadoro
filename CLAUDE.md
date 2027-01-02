@@ -11,20 +11,20 @@ Read before changing anything:
 New agent sessions are started as Rex tabs, each with a brief in `docs/handoff/NN-name.md`; a session signals it's finished by writing `NN-name.REPORT.md`.
 
 ## Layout
-- `web/`: the whole UI, vanilla HTML/CSS/JS, no build step. `index.html`, `styles.css`, `app.js` (one IIFE, sections marked with `// ─── Name ───` banners), `sounds/` (generated).
+- `web/`: the old editor, and what `apps/web` still shares with it (sync, dates, fx, styles, sounds). The Mac app shipped it until 2.17; `./build.sh --classic` still does. Vanilla HTML/CSS/JS, no build step. `index.html`, `styles.css`, `app.js` (one IIFE, sections marked with `// ─── Name ───` banners), `sounds/` (generated).
 - `mac/main.swift`: native shell (WKWebView, menu bar item + popover, notifications, sound, global hotkey, floating mini timer). `mac/FolderCheck.swift`: which folders to ask about before keeping pages there (`tests/folder-check.sh`).
 - `web/dates/`: dates and Ahead (`core.js` the thinking, `ui.js` the screens), shared with the web app as they are (docs/PRODUCT.md "Dates").
 - `web/fx.js`: the words and drawings behind lines that come alive (an Easter egg: never mention it in the app, site or release notes).
 - `mac/make-sounds.mjs`: synthesises every sound into `web/sounds/`. `mac/make-icon.swift`: app icon.
-- `build.sh`: builds `dist/Dynadoro.app`; `--install` copies it to `~/Applications` and relaunches.
+- `build.sh`: builds `dist/Dynadoro.app` with `apps/web` in it (`--classic`: `web/`); `--install` copies it to `~/Applications` and relaunches.
 - `web/sync/` and `server/`: live links and account sync, local-first (docs/SYNC.md). Run `node --test tests/sync.test.mjs`.
-- `apps/web`, `packages/`: the web app at /app/ (docs/WEBAPP.md). Bun workspaces. `web/` is still what the Mac app ships. `packages/core` is a port of the parser and timer in `web/app.js`, tested against it: change a rule in both.
+- `apps/web`, `packages/`: the web app at /app/ (docs/WEBAPP.md). Bun workspaces. Also the Mac app's editor since 2.17. `packages/core` is a port of the parser and timer in `web/app.js`, tested against it: change a rule in both.
 - `site/`: the launch page (`index.html`, `site.css`, `site.js`). Its live pages (`demo.ts`) run on `packages/core`; the app and `demo.js` are built at deploy.
 - `apps/edge`: the hosted sync server on Cloudflare, which also serves the site and `/app/`. Publishing: docs/SYNC.md, "State of the build". Self-hosters run `server/`; change a rule in both.
 - `prototypes/`: throwaway design explorations (not shipped).
 
 ## Working rules
-- **Always finish with `./build.sh --install`** and confirm it launches; the owner uses the installed app daily. Verify with `cmp web/app.js ~/Applications/Dynadoro.app/Contents/Resources/web/app.js`.
+- **Always finish with `./build.sh --install`** and confirm it launches; the owner uses the installed app daily. Verify with `diff -r dist/Dynadoro.app ~/Applications/Dynadoro.app`.
 - The app was called Tempo until 2.7. Hidden identifiers keep that name on purpose (bundle id `app.tempo.timer`, the data folder, `window.Tempo`, `tempo.v2`, `tempo: 1` front matter, `TEMPO_*` env vars, the key path); don't rename them.
 - User data lives in `~/Library/Application Support/Tempo/state.json`. **Back it up before changing the state shape**, and add a migration in `migrate()` in `web/app.js`. Never delete it.
 - The text is the source of truth. UI actions that change a plan (e.g. "+" on a task) edit the text, not hidden state.

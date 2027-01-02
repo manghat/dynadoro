@@ -1,19 +1,21 @@
 #!/usr/bin/env bash
 # Builds dist/Dynadoro.app. Pass --install to copy it into ~/Applications and launch it,
 # --universal for an Apple silicon + Intel build (used by release.sh),
-# or --unified to bundle apps/web (CodeMirror 6) instead of the default web/ UI.
+# or --classic to bundle the old editor (web/) instead of apps/web (docs/WEBAPP.md "In the Mac app").
 set -euo pipefail
 cd "$(dirname "$0")"
 APP=dist/Dynadoro.app
 BUILD=.build
 UNIVERSAL=0
 INSTALL=0
-UNIFIED=0
+CLASSIC=0
 for arg in "$@"; do
   case "$arg" in
     --universal) UNIVERSAL=1 ;;
     --install) INSTALL=1 ;;
-    --unified) UNIFIED=1 ;;
+    --classic) CLASSIC=1 ;;
+    --unified) ;; # the default since 2.17
+    *) echo "Unknown option: $arg" >&2; exit 1 ;;
   esac
 done
 rm -rf "$APP"; mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources" "$BUILD"
@@ -45,17 +47,17 @@ cp "$BUILD/AppIcon.icns" "$APP/Contents/Resources/AppIcon.icns"
 
 echo "→ Bundling"
 cp mac/Info.plist "$APP/Contents/Info.plist"
-if [ "$UNIFIED" = "1" ]; then
-  echo "  (building unified apps/web bundle)"
+if [ "$CLASSIC" = "1" ]; then
+  cp -R web "$APP/Contents/Resources/web"
+else
   bun run --cwd apps/web build -- --base ./
   cp -R apps/web/dist "$APP/Contents/Resources/app"
+  : > "$APP/Contents/Resources/empty.html" # OldSync in main.swift
   # Strip PWA-only assets to keep Dynadoro.app lean (~5-6 MB).
   rm -f "$APP/Contents/Resources/app/sw.js" \
         "$APP/Contents/Resources/app"/workbox-*.js \
         "$APP/Contents/Resources/app/manifest.webmanifest" \
         "$APP/Contents/Resources/app"/icons/screen-*.png
-else
-  cp -R web "$APP/Contents/Resources/web"
 fi
 codesign --force --deep --sign - "$APP" >/dev/null 2>&1
 

@@ -2,7 +2,7 @@
 
 Three-phase plan to:
 1. Move hosted sync off Vercel and Upstash Redis onto **Cloudflare Workers + D1 + Durable Objects** with instant `ver` notifications over read/notify-only hibernating WebSockets, keeping `web/sync/merge.js` as the merge engine.
-2. Unify the Mac app (`mac/main.swift`) onto **`apps/web` (CodeMirror 6)** behind an opt-in `./build.sh --unified` flag while `web/` stays the default bundle until dogfooded.
+2. Unify the Mac app (`mac/main.swift`) onto **`apps/web` (CodeMirror 6)** **Done: the default since 2.17** (Jan 2027); `./build.sh --classic` still builds the old editor from `web/`.
 3. **ON HOLD:** End-to-end encrypted real-time collaborative editing and live cursors with Yjs, to be trialled on whole-page live links only once explicitly approved and after designing around concerns A–E below.
 
 ---
@@ -110,7 +110,9 @@ Update `packages/sync` and `apps/web/src/platform/sync.ts` (keeping `web/sync/me
 
 ---
 
-## Phase 2: Unify the Mac App onto `apps/web` (Opt-in via `--unified`)
+## Phase 2: Unify the Mac App onto `apps/web` (done, the default since 2.17)
+
+What follows is the plan as written, when it was opt-in. How it is now: docs/WEBAPP.md "In the Mac app".
 
 **Goal:** Run `apps/web` (CodeMirror 6 + React + `@dynadoro/core`) inside `mac/main.swift` behind an opt-in `./build.sh --unified` flag while `web/` remains the default bundle until dogfooded, keeping `Dynadoro.app` lean (~5–6 MB, <250ms launch, ~0% idle CPU).
 
@@ -174,11 +176,11 @@ Once concerns A–E have approved designs:
 - [ ] Existing shipped Mac apps sync cleanly against the staging Cloudflare Worker using `web/sync/merge.js`.
 
 ### Phase 2 (Mac Unification onto `apps/web`)
-- [ ] `./build.sh` keeps `web/` as the default bundle while `./build.sh --unified` builds and bundles `apps/web/dist`.
+- [x] `./build.sh` bundles `apps/web/dist`; `./build.sh --classic` bundles `web/` (2.17).
 - [ ] `Dynadoro.app` bundle size stays under ~6 MB; cold launch <250ms; idle CPU ~0% when hidden and stopped.
 - [ ] All `window.Tempo` hooks pass: `⌘Q` flush, FSEvents external `.md` edit, Finder folder rename, menu bar popover (`?view=pop`), floating mini timer, global hotkey, `dynadoro://` auth callback.
 - [ ] Default Mac pages folder is local `~/Dynadoro`; cloud-synced folders warn but remain allowed; existing `state.folder` stays untouched.
-- [ ] Dogfooded against a backed-up `~/Library/Application Support/Tempo/state.json` and local Markdown folder before making `--unified` the default.
+- [x] Installed on the owner's Mac, with a backup, before it became the default.
 
 ### Phase 3 (Yjs Real-Time + Live Cursors — ON HOLD)
 - [ ] *(On hold)* Written design resolving concerns A, B, C, D, and E approved before any implementation.

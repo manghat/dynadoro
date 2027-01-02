@@ -37,6 +37,34 @@ struct Segment {
 }
 
 // Serves the bundled Vite app (Resources/app/) over dynadoro-app://local/ so ES modules load offline without file:// CORS blocks.
+// The old editor (the whole app until 2.16) kept sync in its web storage, under file://, where the new one can't look:
+// the sign-in, edits not sent yet, and which live links are ours. Read once, in the first launch of the new editor.
+final class OldSync: NSObject, WKNavigationDelegate {
+    private var web: WKWebView?, done: ((Bool, String?) -> Void)?
+    // `done(read, state)`: read is false if the storage couldn't be looked at, which is not the same as nothing there.
+    func read(from page: URL, done: @escaping (Bool, String?) -> Void) {
+        self.done = done
+        let w = WKWebView(frame: .zero)
+        web = w
+        w.navigationDelegate = self
+        w.loadFileURL(page, allowingReadAccessTo: page)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 5) { [weak self] in self?.finish(false, nil) }
+    }
+    private func finish(_ read: Bool, _ state: String?) {
+        guard let d = done else { return }
+        done = nil; web?.navigationDelegate = nil; web = nil
+        d(read, state)
+    }
+    func webView(_ w: WKWebView, didFinish navigation: WKNavigation!) {
+        w.evaluateJavaScript("localStorage.getItem('dynadoro.sync') || ''") { [weak self] r, e in
+            self?.finish(e == nil && r is String, r as? String)
+        }
+    }
+    func webView(_ w: WKWebView, didFail navigation: WKNavigation!, withError error: Error) { finish(false, nil) }
+    func webView(_ w: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) { finish(false, nil) }
+    func webViewWebContentProcessDidTerminate(_ w: WKWebView) { finish(false, nil) }
+}
+
 final class AppSchemeHandler: NSObject, WKURLSchemeHandler {
     static let scheme = "dynadoro-app"
     static let mimeTypes: [String: String] = [
@@ -156,6 +184,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
 
     var latestState: String?
     var latestSync: String?
+    var oldSync: OldSync?
     var statusKey = ""          // what the menu bar item last drew (refreshStatus)
     var pipOn = false
     var savedFrame: NSRect?
@@ -337,6 +366,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
         }
     }
 
+    // Once, before the new editor first loads: what the old editor knew about sync (OldSync) goes into sync.json, which the
+    // page starts from. The marker stays, so signing out later can't bring the old sign-in back. If the storage
+    // couldn't be read, there's no marker and the next launch tries again.
+    func carryOldSync(then go: @escaping () -> Void) {
+        let marker = supportDir.appendingPathComponent("sync-carried"), fm = FileManager.default
+        guard useUnifiedApp, !fm.fileExists(atPath: marker.path) else { return go() }
+        let settle = { _ = fm.createFile(atPath: marker.path, contents: Data()) }
+        // sync.json is newer than anything there, and with no state this is a first install.
+        if latestSync != nil || latestState == nil { settle(); return go() }
+        oldSync = OldSync()
+        oldSync?.read(from: Bundle.main.resourceURL!.appendingPathComponent("empty.html")) { [weak self] read, state in
+            guard let self else { return }
+            self.oldSync = nil
+            if let state, let d = state.data(using: .utf8), (try? JSONSerialization.jsonObject(with: d)) is [String: Any] {
+                self.writeSyncState(state)
+                if fm.fileExists(atPath: self.syncURL.path) { settle() }
+            } else if read { settle() }
+            trace("old sync read")
+            go()
+        }
+    }
+
     func hasSignedInAccount(_ json: String?) -> Bool {
         guard let d = json?.data(using: .utf8),
               let dict = (try? JSONSerialization.jsonObject(with: d)) as? [String: Any] else { return false }
@@ -366,7 +417,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
     }
 
     func buildWindow() {
-        webView = makeWeb(pop: false)
+        webView = makeWeb(pop: false, load: false)
+        carryOldSync { [weak self] in guard let self else { return }; self.load(self.webView, pop: false) }
         if #available(macOS 12.0, *) { webView.underPageBackgroundColor = bg }
 
         window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1120, height: 760),

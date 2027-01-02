@@ -87,7 +87,7 @@ If Settings → Pages shows another folder, use that in the last line.
 
 ```sh
 cd ~/Documents/Code/products/dynadoro-wt/mac-editor
-./build.sh --unified --install
+./build.sh --install
 ```
 
 **What to look at**
@@ -102,12 +102,14 @@ cd ~/Documents/Code/products/dynadoro-wt/mac-editor
 
 ```sh
 cd ~/Documents/Code/products/dynadoro-wt/mac-editor
-./build.sh --install
+./build.sh --classic --install
 ```
 
 Use this branch for that. The app you have now, and `main`, don't have the sync fix, so they'd start from an old point. What you wrote in the new editor is in your files and carries over.
 
 ## 5. Next Mac release
+
+**Update, later on 2 Jan:** 2.17 makes the new editor the default, and carries the sign-in over from 2.16, which would otherwise have been lost. Tested with the published 2.16 updating itself, signed zip and all, on scratch homes: pages in Documents and in an iCloud Drive folder, signed in and out, a live link with and without an account, a line written offline just before, and old storage that couldn't be read the first time. The list below was written before that.
 
 **Changed since 2.16 in the ordinary build**
 - New installs keep pages in `~/Dynadoro`, not iCloud Drive. A folder you chose stays.
