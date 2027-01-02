@@ -259,14 +259,15 @@
   // they don't know but drop any other new part of the account. The app never sees them. An ended one is 0.
   const VIEW = 'link.';
   // Lines edited together go the same way.
-  const LINE = 'line.', own = (k) => k.startsWith(VIEW) || k.startsWith(LINE);
+  const LINE = 'line.', PERSON = 'person.', own = (k) => k.startsWith(VIEW) || k.startsWith(LINE) || k.startsWith(PERSON);
   const plain = (s) => s && Object.fromEntries(Object.entries(s).filter(([k]) => !own(k)));
   const linesIn = (v) => Object.fromEntries(Object.entries((v && v.settings) || {}).filter(([k, x]) => k.startsWith(LINE) && (x === 0 || (x && x.r === k.slice(LINE.length)))).map(([k, x]) => [k.slice(LINE.length), x]));
   const viewsIn = (v) => Object.fromEntries(Object.entries((v && v.settings) || {}).filter(([k, x]) => k.startsWith(VIEW) && (x === 0 || (x && x.r === k.slice(VIEW.length)))).map(([k, x]) => [k.slice(VIEW.length), x]));
-  const withViews = (s, views, lines) => ({ ...plain(s), ...Object.fromEntries([...Object.entries(views).map(([r, x]) => [VIEW + r, x]), ...Object.entries(lines).map(([r, x]) => [LINE + r, x])]) });
+  const personIdsIn = (v) => Object.fromEntries(Object.entries((v && v.settings) || {}).filter(([k, x]) => k.startsWith(PERSON) && typeof x === 'string' && /^[\w-]{4,40}$/.test(x)).map(([k, x]) => [k.slice(PERSON.length), x]));
+  const withViews = (s, views, lines, persons) => ({ ...plain(s), ...Object.fromEntries([...Object.entries(views).map(([r, x]) => [VIEW + r, x]), ...Object.entries(lines).map(([r, x]) => [LINE + r, x]), ...Object.entries(persons || {}).map(([r, x]) => [PERSON + r, x])]) });
 
   function createSync({ host, storage, fetch: f, server }) {
-    const blank = () => ({ device: b64(random(9)), server: null, account: null, base: null, version: 0, links: {}, rooms: {}, sent: {}, said: {}, past: {}, left: {}, archive: {}, views: {}, on: {}, at: {}, lost: {}, had: {}, put: {}, lines: {}, spots: {}, giving: {}, split: {}, told: {}, mess: {}, runAt: 0, ringer: null, verifier: null });
+    const blank = () => ({ device: b64(random(9)), server: null, account: null, base: null, version: 0, links: {}, rooms: {}, sent: {}, said: {}, past: {}, left: {}, archive: {}, views: {}, on: {}, at: {}, lost: {}, had: {}, put: {}, lines: {}, spots: {}, giving: {}, split: {}, told: {}, mess: {}, person: {}, nameAt: 0, lastName: '', runAt: 0, ringer: null, verifier: null });
     const load = () => {
       try {
         const s = JSON.parse(storage.get() || '{}');
@@ -321,7 +322,25 @@
     };
     const snapshot = () => {
       const x = host.extras();
-      return { pages: placeless(host.pages()), order: host.order(), settings: withViews(x.settings, st.views, linesOut(st.base)), wins: x.wins, pomoStreak: x.pomoStreak, run: { v: x.run, at: st.runAt, by: st.ringer }, links: st.links };
+      return { pages: placeless(host.pages()), order: host.order(), settings: withViews(x.settings, st.views, linesOut(st.base), st.person), wins: x.wins, pomoStreak: x.pomoStreak, run: { v: x.run, at: st.runAt, by: st.ringer }, links: st.links };
+    };
+    const cleanDisplayName = (s) => (typeof s === 'string' ? s.replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, 40) : '');
+    const myName = () => {
+      const n = cleanDisplayName((host.extras().settings || {}).displayName);
+      if (n !== st.lastName) { st.lastName = n; st.nameAt = Date.now(); keep(); }
+      return n;
+    };
+    const personIdFor = (r) => { if (!r) return null; if (!st.person[r]) { st.person[r] = b64(random(9)); keep(); } return st.person[r]; };
+    const peopleOf = (v) => M.cleanPeople(v && v.people);
+    const localRoster = (r, basePeople) => {
+      const pid = personIdFor(r), name = myName(), out = { ...(basePeople || {}) };
+      const cur = out[pid], at = st.nameAt || Date.now();
+      if (name) {
+        if (!cur || cur.removed || cur.name !== name) out[pid] = { ...(cur && !cur.removed ? cur : {}), name, updatedAt: Math.max(at, cur ? cur.updatedAt + 1 : 0) };
+      } else if (cur && !cur.removed) {
+        out[pid] = { removed: true, updatedAt: Math.max(at, cur.updatedAt + 1) };
+      }
+      return out;
     };
     // The app changed underneath the person: everything except the links (both kinds), which live here.
     const withoutLinks = (v) => ({ ...v, links: null, settings: plain(v.settings) });
@@ -441,9 +460,10 @@
         if (known.length > 1 && !known.some((id) => mine.pages[id])) base = null;
         if (!base && theirs) { ({ local, base } = firstJoin(local, theirs)); if (host.joined) host.joined(); }
         const merged = M.mergeVault(base, local, theirs), placed = joinViews(st.base, theirs); joinLines(theirs, !!got.data); checkLines(st.base, mine, theirs, linked);
-        if (merged.settings) merged.settings = withViews(merged.settings, st.views, linesOut(theirs));
+        if (theirs) st.person = { ...personIdsIn(theirs), ...st.person };
+        if (merged.settings) merged.settings = withViews(merged.settings, st.views, linesOut(theirs), st.person);
         const spots = mergeLines(merged, base, mine, theirs, linked);
-        if (theirs && unseen(Object.keys(spots), (id) => merged.pages[id].text, (id) => (theirs.pages[id] || {}).text, spots).length) merged.settings = withViews(merged.settings, st.views, linesOut(theirs));
+        if (theirs && unseen(Object.keys(spots), (id) => merged.pages[id].text, (id) => (theirs.pages[id] || {}).text, spots).length) merged.settings = withViews(merged.settings, st.views, linesOut(theirs), st.person);
         // `local` has the words to keep for these pages; they aren't merged again.
         for (const id of linked) if (merged.pages[id] && local.pages[id]) merged.pages[id] = { ...merged.pages[id], text: local.pages[id].text, name: local.pages[id].name };
         const rooms = notes(merged, theirs, linked); if (rooms) merged.rooms = rooms;
@@ -505,7 +525,8 @@
       for (let tries = 0; tries < 5; tries++) {
         const room = st.rooms[id] || { base: null, version: 0 };
         const p = pushed.get(link.r);
-        const direct = !tries && !!room.base && room.version > 0 && !st.sent[link.r] && !host.busy() && !M.same({ ...shared(host.page(id)), kind: '' }, { ...room.base, kind: '' });
+        const wantPeople = localRoster(link.r, room.people);
+        const direct = !tries && !!room.base && room.version > 0 && !st.sent[link.r] && !host.busy() && (!M.same({ ...shared(host.page(id)), kind: '' }, { ...room.base, kind: '' }) || !M.same(wantPeople, room.people || {}));
         let got, fromPush = false;
         if (p && p.version > room.version) { got = { version: p.version, data: p.data }; fromPush = true; }
         else if (p && p.version <= room.version && !direct && !st.sent[link.r]) { pushed.delete(link.r); return; }
@@ -529,11 +550,14 @@
         const lines = from && linesOn(id).length ? mergeOne(id, merged.text, from.text, mine.text, theirs.text, {}, {}, (r) => !keeps(r) && !vouched(printIn(prints, r), theirs.text)) : null; if (lines) merged.text = lines.text;
         if (!M.same(merged, mine)) { follow(false); host.applyPage(id, merged); follow(false); if (lines) for (const [r, i] of Object.entries(lines.at)) place(r, i); }
         const hidden = lines ? unseen(linesOn(id), () => merged.text, () => theirs.text, lines.at) : [];
-        const said = { mine: !!known || room.mine, copy: room.copy, c: prints }; if (got.data) forget(link.r); st.past[link.r] = past; // what linkWords goes by
-        if (!owes && M.same(merged, theirs)) { st.rooms[id] = { base: theirs, version: got.version, ...said }; keep(); return; }
+        const theirPeople = read ? peopleOf(read) : (room.people || {});
+        const people = M.mergePeople(localRoster(link.r, room.people), theirPeople, Date.now());
+        const peopleChanged = !M.same(people, theirPeople), roomPeopleChanged = !M.same(people, room.people || {});
+        const said = { mine: !!known || room.mine, copy: room.copy, c: prints, people }; if (got.data) forget(link.r); st.past[link.r] = past; // what linkWords goes by
+        if (!owes && !peopleChanged && M.same(merged, theirs)) { st.rooms[id] = { base: theirs, version: got.version, ...said }; keep(); if (roomPeopleChanged) host.changed(); return; }
         st.rooms[id] = { base: theirs, version: got.version, ...said }; keep(); // as in syncAccount: theirs is in the page now
         for (const r of linesOn(id)) if (st.on[id] === merged.text) note(r, merged.text, st.at[r]);
-        const c = printRoom(id, prints, theirs.text, merged.text, hidden), data = await seal(link.k, { ...merged, past, ...(Object.keys(c).length ? { c } : {}) });
+        const c = printRoom(id, prints, theirs.text, merged.text, hidden), data = await seal(link.k, { ...merged, past, ...(Object.keys(c).length ? { c } : {}), ...(Object.keys(people).length ? { people } : {}) });
         if (ended()) return;
         let put;
         try { put = await call(link.s, 'PUT', `/api/rooms/${link.r}`, { data: sending(link.r, data, merged), version: got.version }); }
@@ -544,7 +568,7 @@
           return;
         }
         // What the account has been told may have changed meanwhile, so `copy` is read now.
-        if (put.status !== 409) { st.rooms[id] = { ...st.rooms[id], base: merged, version: put.version, mine: true, c }; st.past[link.r] = after(past, data); forget(link.r); keep(); return; }
+        if (put.status !== 409) { st.rooms[id] = { ...st.rooms[id], base: merged, version: put.version, mine: true, c, people }; st.past[link.r] = after(past, data); forget(link.r); keep(); if (roomPeopleChanged) host.changed(); return; }
       }
     }
 
@@ -641,9 +665,12 @@
         const s = cleanServer(serverURL()), page = shared(host.page(id)), k = b64(random(32));
         follow(false); for (const r of linesOn(id)) if (st.on[id] === page.text) note(r, page.text, st.at[r]);
         const c = printRoom(id, {}, page.text, page.text, []);
-        const made = await call(s, 'POST', '/api/rooms', { data: await seal(k, { ...page, ...(Object.keys(c).length ? { c } : {}) }) });
+        const pid = b64(random(9)), name = myName();
+        const people = name ? { [pid]: { name, updatedAt: st.nameAt || Date.now() } } : {};
+        const made = await call(s, 'POST', '/api/rooms', { data: await seal(k, { ...page, ...(Object.keys(c).length ? { c } : {}), ...(Object.keys(people).length ? { people } : {}) }) });
+        st.person[made.id] = pid;
         st.links[id] = { s, r: made.id, k, o: made.owner };
-        st.rooms[id] = { base: page, version: made.version, mine: true, c }; delete st.left[id];
+        st.rooms[id] = { base: page, version: made.version, mine: true, c, people }; delete st.left[id];
         keep(); host.changed(); claimed.delete(id);
       }
       const l = st.links[id];
@@ -655,9 +682,10 @@
       if (known) return known;
       const line = st.lines[link.r]; if (line && host.page(line.d)) return line.d; // one of your own lines
       const got = await call(link.s, 'GET', `/api/rooms/${link.r}?v=0`);
-      const read = await open(link.k, got.data), page = cleanPage(read);
+      const read = await open(link.k, got.data), page = cleanPage(read), people = peopleOf(read);
       const id = host.addPage(page);
-      st.links[id] = link; st.rooms[id] = { base: page, version: got.version, c: printsOf(read) }; st.past[link.r] = after(pastOf(read), got.data);
+      personIdFor(link.r);
+      st.links[id] = link; st.rooms[id] = { base: page, version: got.version, c: printsOf(read), people }; st.past[link.r] = after(pastOf(read), got.data);
       keep(); host.changed();
       return id;
     }
@@ -1187,6 +1215,11 @@
       status: () => status,
       reload() { st = load(); },
       pushRoom,
+      personId: (id) => (st.links[id] ? personIdFor(st.links[id].r) : null),
+      people: (id) => {
+        const raw = (st.rooms[id] && st.rooms[id].people) || {};
+        return Object.fromEntries(Object.entries(raw).filter(([, v]) => v && !v.removed));
+      },
     };
   }
 

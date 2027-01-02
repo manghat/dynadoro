@@ -10,6 +10,8 @@ export interface MergeApi {
   mergeMap(base: Json | undefined, mine: Json | undefined, theirs: Json | undefined): Json;
   mergeVault(base: Json | null, mine: Json, theirs: Json | null): Json;
   tidyFolders(f: unknown): { list: string[]; at: Record<string, string> };
+  cleanPeople(raw: unknown): Record<string, { name?: string; updatedAt: number; removed?: true; bells?: Record<string, unknown> }>;
+  mergePeople(mine: unknown, theirs: unknown, now?: number): Record<string, { name?: string; updatedAt: number; removed?: true; bells?: Record<string, unknown> }>;
 }
 // The files export through `module.exports` where there is one (bundlers, tests) and a global where there isn't.
 export const from = <T>(file: unknown, name: string): T => {

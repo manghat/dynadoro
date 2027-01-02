@@ -45,7 +45,7 @@ export async function startEdgeServer(front: string): Promise<EdgeTestServer> {
       vars: { PUBLIC_URL: url, APP_URL: `${url}/app/` },
     });
     // Ensure D1 tables exist (rate_limits for POST /api/rooms and /api/views).
-    await fetch(`http://${worker.address}:${worker.port}/api/auth/redeem`, { method: "POST", body: "{}" });
+    await fetch(`http://${worker!.address}:${worker!.port}/api/auth/redeem`, { method: "POST", body: "{}" });
     const files = (await readdir(dir, { recursive: true })).filter((f) => f.endsWith(".sqlite") && !f.endsWith("metadata.sqlite"));
     const d1File = files.find((x) => x.includes("D1"));
     if (d1File) {

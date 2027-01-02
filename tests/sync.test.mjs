@@ -1385,3 +1385,70 @@ test('ver with data merges with unsent words, skips GET, and ignores out-of-orde
   assert.equal(a.docs.p.text, L('alpha - 15', 'beta - 20', 'gamma - 5'));
   assert.equal(roomGets, 0);
 });
+test('people roster: two people adding names at the same moment both stay, and a word write never drops a name', async () => {
+  next('people-concurrent');
+  const a = device({ p: page('one - 10') }), b = device();
+  const link = await a.sync.share('p'); await a.sync.sync();
+  const bid = await b.sync.join(link.split('#p=')[1]); await b.sync.sync();
+  const info = C.readLink(link.split('#p=')[1]);
+
+  // Both set names at the exact same moment, and B also edits words
+  a.settings.displayName = 'Sam';
+  b.settings.displayName = 'Alex';
+  b.docs[bid].text = L('one - 10', 'two - 5');
+  await Promise.all([a.sync.sync(), b.sync.sync()]);
+  await a.sync.sync(); await b.sync.sync();
+
+  const aNames = Object.values(a.sync.people('p')).map((x) => x.name).sort();
+  const bNames = Object.values(b.sync.people(bid)).map((x) => x.name).sort();
+  assert.deepEqual(aNames, ['Alex', 'Sam']);
+  assert.deepEqual(bNames, ['Alex', 'Sam']);
+  assert.equal(a.docs.p.text, L('one - 10', 'two - 5'));
+  assert.equal(b.docs[bid].text, L('one - 10', 'two - 5'));
+
+  // A name added while someone else's words are on their way
+  a.settings.displayName = 'Sammy';
+  b.docs[bid].text = L('one - 10', 'two - 5', 'three - 5');
+  await b.sync.sync(); // B's words land first
+  await a.sync.sync(); // A's name merges on top without losing B's words
+  await b.sync.sync();
+  assert.deepEqual(Object.values(b.sync.people(bid)).map((x) => x.name).sort(), ['Alex', 'Sammy']);
+  assert.equal(a.docs.p.text, L('one - 10', 'two - 5', 'three - 5'));
+
+  // View-only payload omits `people`
+  const vLink = await a.sync.shareView('p'); await a.sync.sync();
+  const vInfo = C.readLink(vLink.split('#p=')[1], 'V');
+  const vGot = await (await fetch(`${base}/api/views/${vInfo.r}?v=0`)).json();
+  const vOpen = await C.open(vInfo.k, vGot.data);
+  assert.equal('people' in vOpen, false);
+  // Sanity: room payload does have `people`
+  const rGot = await (await fetch(`${base}/api/rooms/${info.r}?v=0`)).json();
+  const rOpen = await C.open(info.k, rGot.data);
+  assert.equal(Object.keys(rOpen.people).length, 2);
+
+  // Older app (2.18) writes without `people`: newer client puts its name back without losing words
+  const oldPayload = await C.seal(info.k, { kind: 'plan', name: 'Today', text: L('one - 10', 'two - 5', 'three - 5', 'from old') });
+  const oldPut = await fetch(`${base}/api/rooms/${info.r}`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ data: oldPayload, version: rGot.version }) });
+  assert.equal(oldPut.status, 200);
+  await a.sync.sync();
+  assert.equal(a.docs.p.text, L('one - 10', 'two - 5', 'three - 5', 'from old'));
+  assert.ok(Object.values(a.sync.people('p')).some((x) => x.name === 'Sammy'));
+});
+test('people roster: signed-in user syncs displayName and personId across devices, and tombstones prune after 30 days', async () => {
+  next('people-account');
+  const a = device({ p: page('one') }); await signIn(a);
+  a.settings.displayName = 'Priya';
+  const link = await a.sync.share('p'); await a.sync.sync();
+  const b = device(); await signIn(b); await b.sync.enterKey(a.sync.recoveryKey()); await b.sync.sync();
+  assert.equal(b.settings.displayName, 'Priya');
+  assert.equal(b.sync.personId('p'), a.sync.personId('p'));
+
+  // Tombstone pruning in mergePeople
+  const now = 1_800_000_000_000;
+  const pruned = M.mergePeople(
+    { old1: { removed: true, updatedAt: now - 31 * 864e5 }, fresh: { removed: true, updatedAt: now - 1000 } },
+    { keep: { name: 'Jo', updatedAt: now - 5000 } },
+    now,
+  );
+  assert.deepEqual(Object.keys(pruned).sort(), ['fresh', 'keep']);
+});

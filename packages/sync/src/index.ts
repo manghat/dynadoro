@@ -32,6 +32,8 @@ export interface SyncClient {
   linked(id: string): { s: string; r: string; k: string; o?: string } | null; active(): boolean; account(): SyncAccount | null;
   recoveryKey(): string; server(): string; setServer(s: string): boolean; status(): { at: number; error: string }; reload(): void;
   pushRoom(r: string, version: number, data: string): void;
+  personId(id: string): string | null;
+  people(id: string): Record<string, { name: string; updatedAt: number }>;
 }
 export interface SyncApi {
   planWords(plan: SyncPlan | null | undefined, now?: number): { title: string; sub: string; buy: boolean; manage: boolean } | null;

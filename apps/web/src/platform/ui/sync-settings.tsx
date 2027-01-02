@@ -20,11 +20,29 @@ export function syncSettings(p: Inside) {
     return (
       <>
         {stray && <Stray p={p} code={stray} />}
+        <DisplayName p={p} />
         {!a ? <SignIn p={p} /> : v.locked ? <Locked p={p} email={a.email} /> : <SignedIn p={p} />}
         <Server p={p} />
       </>
     );
   };
+
+  function DisplayName({ p }: { p: Inside }) {
+    const saved = String(p.core.state.settings.displayName ?? "");
+    const [text, setText] = useState(saved);
+    useEffect(() => { setText(saved); }, [saved]);
+    const save = () => {
+      const next = text.replace(/[\r\n\t]+/g, " ").trim().slice(0, 40);
+      setText(next);
+      if (next !== saved) p.core.dispatch({ do: "set", settings: { displayName: next } });
+    };
+    return (
+      <Row name="Your name" sub="Shown on shared pages. Never taken from your email." htmlFor="sync-display-name">
+        <input id="sync-display-name" className={`${FIELD} w-52 phone:w-full`} value={text} maxLength={40} placeholder="Add your name"
+          onChange={(e) => setText(e.target.value)} onBlur={save} onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); }} autoComplete="name" />
+      </Row>
+    );
+  }
 
   function SignIn({ p }: { p: Inside }) {
     const v = useLive(sync.view), standalone = useLive(p.device.view).installed, [busy, setBusy] = useState(false), [code, setCode] = useState("");

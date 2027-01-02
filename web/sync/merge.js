@@ -301,7 +301,35 @@
     return out;
   }
 
-  const api = { stable, same, identity, score, align, mergeLine, mergeText, followLine, followCol, mergeMap, mergePage, mergeVault, tidyFolders };
+  // ─── Collaborator roster (`people`) ───
+  const PERSON_TTL = 30 * 864e5;
+  const cleanName = (s) => (typeof s === 'string' ? s.replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, 40) : '');
+  function cleanPeople(raw) {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
+    const out = {};
+    for (const [id, v] of Object.entries(raw)) {
+      if (!/^[\w-]{4,40}$/.test(id) || !v || typeof v !== 'object' || Array.isArray(v)) continue;
+      const updatedAt = Number(v.updatedAt);
+      if (!Number.isFinite(updatedAt) || updatedAt <= 0) continue;
+      if (v.removed === true) { out[id] = { removed: true, updatedAt }; continue; }
+      const name = cleanName(v.name);
+      if (!name) continue;
+      out[id] = { name, updatedAt, ...(v.bells && typeof v.bells === 'object' && !Array.isArray(v.bells) ? { bells: clone(v.bells) } : {}) };
+    }
+    return out;
+  }
+  function mergePeople(mine, theirs, now = Date.now()) {
+    const m = cleanPeople(mine), t = cleanPeople(theirs), out = {};
+    for (const id of new Set([...Object.keys(m), ...Object.keys(t)])) {
+      const a = m[id], b = t[id];
+      const win = !a ? b : !b ? a : b.updatedAt > a.updatedAt ? b : a.updatedAt > b.updatedAt ? a : (a.removed && !b.removed ? b : a);
+      if (win.removed && now - win.updatedAt > PERSON_TTL) continue;
+      out[id] = clone(win);
+    }
+    return out;
+  }
+
+  const api = { stable, same, identity, score, align, mergeLine, mergeText, followLine, followCol, mergeMap, mergePage, mergeVault, tidyFolders, cleanPeople, mergePeople };
   if (typeof module === 'object' && module.exports) module.exports = api;
   else root.DynaMerge = api;
 })(typeof self !== 'undefined' ? self : globalThis);

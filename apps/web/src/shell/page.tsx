@@ -10,7 +10,7 @@ import { later, Soon } from "./later";
 import { LineButton } from "./line";
 import { pageName } from "./places";
 import { Actions } from "./run-card";
-import { useCore, useShell } from "./shell";
+import { useCore, useShell, useStatus } from "./shell";
 import { useSize, useTouch } from "./size";
 import { TryList } from "./try-list";
 
@@ -79,13 +79,32 @@ export function PageView({ id, at, tag }: { id: string; at?: string; tag?: strin
 }
 
 function Head({ doc, phone }: { doc: Doc; phone: boolean }) {
+  useStatus(); // a link was made or ended
   const s = useShell(), p = s.core.summary(doc), run = s.core.run(), here = run?.docId === doc.id && run.phase !== "done";
+  const shared = s.platform.live.shared(doc.id);
+  const myName = String(s.core.state.settings.displayName ?? "").trim();
+  const [naming, setNaming] = useState(false), [draft, setDraft] = useState("");
+  const saveName = () => {
+    const next = draft.replace(/[\r\n\t]+/g, " ").trim().slice(0, 40);
+    if (next) s.core.dispatch({ do: "set", settings: { displayName: next } });
+    setNaming(false); setDraft("");
+  };
   return (
     <header className="pb-4">
-      <div className="flex items-center gap-1">
+      <div className="flex flex-wrap items-center gap-1">
         <input data-page-name aria-label="Page name" value={doc.name} maxLength={60} placeholder={doc.kind === "plan" ? "Untitled plan" : "Untitled project"} spellCheck={false} enterKeyHint="done"
           onChange={(e) => s.core.dispatch({ do: "rename", docId: doc.id, name: e.target.value })} onKeyDown={(e) => { if (e.key === "Enter" && !e.nativeEvent.isComposing) { e.preventDefault(); s.ledger.current?.focus("end"); } }}
           className="min-w-0 flex-1 truncate rounded-xs bg-transparent py-1 text-[28px] leading-tight font-bold tracking-[-.028em] outline-none placeholder:text-ghost phone:text-[30px]" />
+        {shared && !myName && (naming ? (
+          <form className="flex items-center gap-1.5" onSubmit={(e) => { e.preventDefault(); saveName(); }}>
+            <input aria-label="Your name" value={draft} maxLength={40} placeholder="Your name" autoFocus
+              onChange={(e) => setDraft(e.target.value)} onKeyDown={(e) => { if (e.key === "Escape") { setNaming(false); setDraft(""); } }}
+              className="h-7 w-32 rounded-full bg-tint/6 px-3 text-[13px] text-ink outline-none ring-1 ring-inset ring-line focus:ring-ink-2" />
+            <Button type="submit" look="soft" size="pill" disabled={!draft.trim()}>Save</Button>
+          </form>
+        ) : (
+          <Button look="quiet" size="pill" onClick={() => setNaming(true)}>Add your name</Button>
+        ))}
         {phone ? <IconButton label="This page" onClick={() => s.ui.set({ sheet: "page" })} className="-mr-2.5"><Ellipsis size={22} /></IconButton> : <Soon of={PageMenus} ids={["share", "more"]} doc={doc} now={() => <><IconButton label="Share this page" onClick={() => s.ui.set({ menu: "share" })}><Share size={17} strokeWidth={1.8} /></IconButton><IconButton label="More for this page" onClick={() => s.ui.set({ menu: "more" })}><Ellipsis size={18} /></IconButton></>} />}
       </div>
       <p className="flex min-h-7 flex-wrap items-center gap-x-3 gap-y-2 text-[13px] text-muted nums phone:text-[15px]">
