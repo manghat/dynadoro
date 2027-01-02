@@ -570,14 +570,21 @@
     const planDue = (a) => Date.now() - (a.planAt || 0) > (a.buying && Date.now() - a.buying < 36e5 ? 15e3 : ended() ? 6e5 : 432e5);
     async function checkPlan() {
       const a = st.account; if (!a) return null;
-      const was = a.plan && a.plan.state; let plan;
+      const was = a.plan && !a.plan.due && a.plan.state; let plan;
       try { plan = (await call(a.server, 'GET', `/api/account${a.buying ? '?fresh=1' : ''}`, null, a.token)).plan || null; }
       catch (e) { if (e.status !== 404) throw e; plan = null; } // a server from before plans
       if (st.account !== a) return null;
       a.plan = plan && plan.state !== 'free' ? plan : null; a.planAt = Date.now(); if (!ended()) a.rested = false;
-      if (a.buying && plan && plan.state === 'paid') { a.buying = 0; if (was !== 'paid') host.note('Thank you. Your pages are syncing.'); }
+      if (a.buying && plan && plan.state === 'paid' && !plan.due) { a.buying = 0; if (was !== 'paid') host.note('Thank you. Your pages are syncing.'); }
       keep(); host.changed();
       return a.plan;
+    }
+    // Off to the page that takes the money: look at the plan next time, and with `buying` keep looking for an hour. The state
+    // may have been read again (reload) while the address was on its way, so it's noted on the account as it is now.
+    function been(was, buying) {
+      const a = st.account; if (!a || a.id !== was.id) return;
+      if (buying) a.buying = Date.now(); else a.planAt = 0;
+      keep();
     }
     const stopped = () => Object.assign(new Error('Sync has stopped. Your pages are safe on this device.'), { status: 402 });
     let gathering = false; // the account is about to go, and takes whatever the links answer meanwhile
@@ -1131,9 +1138,9 @@
       // The address of the page that takes the payment ('year' or 'month'), and of the one for receipts and cancelling.
       async checkout(every) {
         const a = st.account, { url } = await call(a.server, 'POST', '/api/billing/checkout', { every }, a.token);
-        a.buying = Date.now(); keep(); return url;
+        been(a, true); return url;
       },
-      async manage() { const a = st.account, { url } = await call(a.server, 'POST', '/api/billing/manage', {}, a.token); a.planAt = 0; keep(); return url; },
+      async manage() { const a = st.account, { url } = await call(a.server, 'POST', '/api/billing/manage', {}, a.token); been(a, !!(a.plan && a.plan.due)); return url; }, // with a payment due, they're there to put the card right
       // Something a person did to the timer: this device now rings, and its timer is the newest.
       touchedRun() { if (!lanes.size) st = load(); st.runAt = Date.now(); st.ringer = st.device; keep(); },
       // Nothing arrives once sync has stopped, so then every device rings for itself.

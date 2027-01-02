@@ -151,6 +151,24 @@ test('a renewal that fails: three days, then it stops, and nobody is sold a seco
   await assert.rejects(d.sync.checkout('year'), /update your card/);
   w.sub(d); await w.hook(d.sync.account().id); d.old(); await d.sync.sync(); p = d.sync.account().plan; assert.equal(p.state, 'paid'); assert.equal(p.due, false);
 });
+test('a card put right under Manage is noticed as soon as a payment is, in the three days and after them', async (t) => {
+  for (const days of [1, 4]) {
+    const w = await world(t), d = w.device('a'); await w.signIn(d); await w.expire(); await d.sync.checkout('year');
+    const s = JSON.parse(d.saved); s.account.buying = 0; d.saved = JSON.stringify(s); d.sync.reload(); // that was a year ago
+    w.sub(d, { status: 'past_due', past_due_at: new Date(Date.now() - days * DAY).toISOString() }); await w.hook(d.sync.account().id); d.old(); await d.sync.sync(); assert.equal(d.sync.account().plan.due, true);
+    assert.match(await d.sync.manage(), /portal/); await d.sync.sync(); assert.equal(d.sync.account().plan.due, true); assert.equal(d.notes.length, 0);
+    d.docs.p.text = 'a and more'; w.sub(d); const real = Date.now; Date.now = () => real() + 16e3; // no webhook, and 16 seconds later
+    try { await d.sync.sync(); } finally { Date.now = real; }
+    assert.equal(d.sync.account().plan.due, false); assert.equal(d.sync.account().plan.state, 'paid'); assert.equal(d.notes.length, 1); assert.equal(d.sync.status().error, '');
+  }
+});
+test('a visit to the checkout or Manage is remembered when the state is read again meanwhile', async (t) => {
+  const w = await world(t), d = w.device('a'), kept = () => JSON.parse(d.saved).account; await w.signIn(d);
+  let go = d.sync.checkout('year'); d.sync.reload(); await go; assert.ok(kept().buying);
+  w.sub(d, { status: 'past_due', past_due_at: new Date(Date.now() - DAY).toISOString() }); await w.expire(); await w.hook(d.sync.account().id); d.old(); await d.sync.sync(); assert.equal(d.sync.account().plan.due, true);
+  const s = JSON.parse(d.saved); s.account.buying = 0; d.saved = JSON.stringify(s); d.sync.reload();
+  go = d.sync.manage(); d.sync.reload(); await go; assert.ok(kept().buying);
+});
 test('a renewal that fails after Polar said it was paid is found without the webhook, within a day', async (t) => {
   const w = await world(t), d = w.device('a'); await w.signIn(d); await w.expire(); await d.sync.checkout('year'); w.sub(d); await w.hook(d.sync.account().id);
   w.sub(d, { status: 'past_due', past_due_at: new Date(Date.now() - 4 * DAY).toISOString() }); d.old(); await d.sync.sync(); assert.equal(d.sync.account().plan.state, 'paid');
