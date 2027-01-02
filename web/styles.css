@@ -106,7 +106,7 @@
   --ed-wght: 400;
   --ed-rond: 50;
 
-  --pad: clamp(14px, 2.6vw, 32px);
+  --pad: clamp(14px, 1.6vw, 20px);
 }
 
 * { box-sizing: border-box; }
@@ -164,7 +164,7 @@ kbd { font: 500 var(--s1)/1 var(--sans); padding: 3px 5px; border-radius: var(--
 /* ───────────────────────── Top bar & shell ───────────────────────── */
 .top {
   display: flex; align-items: center; gap: 4px;
-  padding: 12px var(--pad) 14px; max-width: 1560px; margin: 0 auto;
+  padding: 6px var(--pad) 8px;
   /* Pinned: the brand, the sidebar button, search and settings stay put while the page scrolls under them.
      Painted like the page, so it reads as the page, not a bar. */
   position: sticky; top: 0; z-index: 8; box-sizing: border-box; height: var(--top-h);
@@ -179,7 +179,7 @@ body.scrolled:not(:has(.doc.setmode)) .top::after { opacity: 1; }
     .top::after { left: calc(var(--pad) + var(--side-w) + clamp(14px, 2vw, 26px)); }
     body.side-hidden .top::after { left: calc(var(--pad) + 40px + clamp(14px, 2vw, 26px)); }
 }
-:root { --top-h: 60px; }
+:root { --top-h: 50px; }
 html { scroll-padding-top: calc(var(--top-h) + 12px); }
 /* Brand, then the sidebar toggle at the sidebar's right edge (in line with its + buttons). */
 .top-start { display: flex; align-items: center; justify-content: space-between; gap: 6px; width: var(--side-w); margin-right: auto; transition: width var(--fast) var(--ease); }
@@ -212,7 +212,7 @@ body.side-hidden .nav-btns { margin: 0; }
 
 .shell {
   display: grid; grid-template-columns: var(--side-w) minmax(0, 1fr); gap: clamp(14px, 2vw, 26px);
-  max-width: 1560px; margin: 0 auto; padding: 0 var(--pad) 110px; align-items: start;
+  padding: 0 var(--pad) 110px; /* the whole window, however wide */ align-items: start;
 }
 
 /* ───────────────────────── Sidebar ───────────────────────── */

@@ -1235,6 +1235,8 @@ export async function createMacPlatform(): Promise<Platform & { inside: Inside; 
     scheduleSave();
   }
 
+  // The page uses the whole window, however wide. (In a browser it stays a column.)
+  if (!pop) document.documentElement?.style.setProperty("--page-w", "none");
   const bootedAt = performance.now();
   const platform: Platform & { inside: Inside; mac: MacInside; stop(): void } = {
     core,

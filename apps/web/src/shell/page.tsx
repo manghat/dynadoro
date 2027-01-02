@@ -48,7 +48,7 @@ export function PageView({ id, at, tag }: { id: string; at?: string; tag?: strin
   const hits = find?.q.trim() ? core.find(find.q, id) : [], i = Math.min(find?.i ?? 0, Math.max(0, hits.length - 1)), z = core.zoomTitle(doc), empty = !doc.text.trim();
   const ended = mine && (mine.phase === "done" || (mine.phase === "ready" && mine.line < 0 && !mine.isBreak)) ? mine : null;
   return (
-    <article className="mx-auto w-full max-w-[940px] px-[clamp(16px,4vw,48px)] pt-3 phone:px-4.5 phone:pt-2" aria-label={pageName(doc)}>
+    <article className="mx-auto w-full max-w-(--page-w,940px) px-[clamp(16px,4vw,48px)] pt-3 phone:px-4.5 phone:pt-2" aria-label={pageName(doc)}>
       {z ? <ZoomHead doc={doc} z={z} /> : <Head doc={doc} phone={phone} />}
       {find && <FindBar q={find.q} i={i} n={hits.length} current={hits[i]?.line} docId={id} />}
       {tag && <div data-t={tag} className="mb-3 flex items-center gap-3 rounded-lg bg-tag/7 py-1.5 pr-1.5 pl-3.5 text-[13px] ring-1 ring-inset ring-tag/18"><span className="font-semibold text-tag">#{tag}</span><span className="flex-1 text-muted">picked out on this page</span><Button look="quiet" onClick={() => s.openTag(tag)}>Every page</Button><Button look="quiet" onClick={() => s.openPage(id, { at: at ?? null, keep: true })}>Clear</Button></div>}
