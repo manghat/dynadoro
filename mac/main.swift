@@ -99,6 +99,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
     var ticker: Timer?
     var activity: NSObjectProtocol?
     var hotKeyRef: EventHotKeyRef?
+    // Running on a scratch home (a test, mac/bench-launch.sh). Notifications and the hotkey belong to the app's id, which
+    // is also your own copy's: setting them up here would take away the ones it has waiting.
+    let scratch = ProcessInfo.processInfo.environment["CFFIXED_USER_HOME"] != nil
 
     // Timer state mirrored from the web UI
     var phase = "idle"
@@ -211,12 +214,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
         buildWindow()
         trace("window built")
         buildStatusItem()
-        registerHotKey()
         installSwipe()
-
-        let center = UNUserNotificationCenter.current()
-        center.delegate = self
-        center.requestAuthorization(options: [.alert, .sound]) { _, _ in }
+        if !scratch {
+            registerHotKey()
+            let center = UNUserNotificationCenter.current()
+            center.delegate = self
+            center.requestAuthorization(options: [.alert, .sound]) { _, _ in }
+        }
 
         ticker = Timer(timeInterval: 0.25, repeats: true) { [weak self] _ in self?.tick() }
         ticker!.tolerance = 0.05 // lets macOS line its wakeups up with others'; cues still land within ~0.3s
@@ -1090,6 +1094,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
     // MARK: Notifications
 
     func scheduleNotifications() {
+        if scratch {
+            let on = phase == "running" && !quiet
+            trace("notifications: " + (on ? timeline.filter { $0.endAt.timeIntervalSinceNow > 0.5 }.map { "\($0.nTitle) in \(Int($0.endAt.timeIntervalSinceNow.rounded()))s" }.joined(separator: ", ") : "none"))
+            return
+        }
         let center = UNUserNotificationCenter.current()
         center.removeAllPendingNotificationRequests()
         guard phase == "running", !quiet else { return }
