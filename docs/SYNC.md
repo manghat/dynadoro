@@ -282,7 +282,7 @@ Built: merge (`web/sync/merge.js`), client and encryption (`web/sync/client.js`)
 Hosting is on Cloudflare since 2 Jan 2027 (owner): `apps/edge`, a Worker with D1 and Durable Objects, at `https://www.dynadoro.app`, with the site and web app. To publish: `apps/edge/build-site.sh`, then `bunx wrangler deploy --env=""` in `apps/edge`. Pushing to `main` doesn't publish there. `dynadoro.app` is sent to `www` by a redirect rule in Cloudflare's dashboard. The accounts were copied with `scripts/copy-live.sh`. Vercel (`api/index.mjs`) and Upstash (`server/redis.mjs`) are kept until about 16 Jan 2027 as a way back. Meanwhile Vercel passes `/api/*` on to the Worker (`vercel.json`), since some networks still hold the old address: going back means undoing that rule first (`"/api?route=:path*"`). A change to the server's rules goes in both `server/` (self-hosting) and `apps/edge`. Errors show in Cloudflare under Issues and Logs (`observability` in `wrangler.jsonc`). Request logs stay off: they'd keep the sync socket's session token.
 
 ### Turning PushDO on and off (Cloudflare)
-Ringing a closed web app uses `PushDO` Alarms (`apps/edge/src/do/push.ts`) and stays off while `PUSH_KEY` is unset.
+Ringing a closed web app uses `PushDO` Alarms (`apps/edge/src/do/push.ts`) and stays off while `PUSH_KEY` is unset. On live since 2 Jan 2027; the owner's phone rang with the app closed.
 
 **To turn it on:**
 1. “Ringing when the app is closed” has to be in `site/privacy.html` first (it is, since 2.17). Then build the site and web app from the repo root:
