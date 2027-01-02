@@ -28,5 +28,6 @@ async function open() {
     root.render(<ShellContext value={shell}><Frame><Places /></Frame></ShellContext>);
     if (link) void follow(link);
   }
+  platform.drawn?.();
 }
 void open();

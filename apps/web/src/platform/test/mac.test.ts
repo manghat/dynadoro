@@ -1,5 +1,6 @@
+import { toMarkdown } from "@dynadoro/core";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { createMacPlatform } from "../mac";
+import { createMacPlatform, newestSync } from "../mac";
 
 describe("Mac WKWebView platform adapter (data-safety & disk parity)", () => {
   const savedGlobals: Record<string, unknown> = {};
@@ -538,5 +539,71 @@ describe("Mac WKWebView platform adapter (data-safety & disk parity)", () => {
     } finally {
       globalThis.fetch = origFetch;
     }
+  });
+
+  const page = (over: Record<string, unknown> = {}) => ({ id: "p1", kind: "project", name: "Work", text: "Draft - 3p\nReview - 2p", progress: {}, took: {}, folded: {}, zoom: null, created: 1000, dir: "", file: "Work.md", meta: [], ...over });
+  const stateOf = (docs: unknown[], over: Record<string, unknown> = {}) => ({ v: 4, onDisk: true, current: "p1", unsynced: [], docs, folders: [], settings: { theme: "dark", sound: "bowl", ambience: "off", volume: 70, warn: true }, ...over });
+  const diskOf = (files: unknown[] = []) => ({ ok: true, error: "", folder: "/tmp/scratch", display: "/tmp/scratch", files, dirs: [], shown: [] });
+  const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+  it("8) pomodoros follow a line renamed in another app, and the file is written back with them", async () => {
+    const doc = page({ progress: { draft: 2 } }), before = toMarkdown(doc as never);
+    const { win } = setupHost({ state: stateOf([doc]), disk: diskOf([{ file: "Work.md", md: before }]) });
+    const platform = await createMacPlatform();
+    expect(platform.core.lines(platform.core.doc("p1")!)[0]!.key).toBe("draft");
+    const md = before.replace("Draft", "Write it");
+    win.Tempo.disk({ ok: true, error: "", folder: "/tmp/scratch", display: "/tmp/scratch", names: ["Work.md"], changed: [{ file: "Work.md", md }], removed: [] });
+    const d = platform.core.doc("p1")!;
+    expect(d.text).toContain("Write it");
+    expect(d.progress[platform.core.lines(d)[0]!.key]).toBe(2);
+    expect("draft" in d.progress).toBe(false);
+    const out = JSON.parse(win.Tempo.flush());
+    expect(out.pages.some((p: { id: string }) => p.id === "p1")).toBe(true);
+    platform.stop();
+  });
+
+  it("9) the newest sync state wins, whichever editor wrote it", () => {
+    const st = (version: number, id = "a", more = {}) => JSON.stringify({ account: { id }, version, ...more });
+    expect(newestSync(st(3), st(9))).toBe(st(9));
+    expect(newestSync(st(9), st(3))).toBe(st(9));
+    expect(newestSync(st(9, "a"), st(3, "b"))).toBe(st(3, "b"));
+    expect(newestSync(null, st(3))).toBe(st(3));
+    expect(newestSync(st(3), null)).toBe(st(3));
+    const out = JSON.stringify({ account: null, version: 0, archive: { a: { key: "k" } } });
+    expect(newestSync(st(9), out)).toBe(out);
+    expect(newestSync(st(9), JSON.stringify({ account: null }))).toBe(st(9));
+    expect(newestSync(st(9), "{broken")).toBe(st(9));
+  });
+
+  it("10) zooms in the old editor's steps, and never below its smallest", async () => {
+    const { win } = setupHost({ state: stateOf([page()]), disk: diskOf() });
+    const platform = await createMacPlatform();
+    platform.core.dispatch({ do: "set", settings: { zoom: 1.2 } });
+    win.Tempo.command("zoomIn");
+    expect(platform.core.state.settings.zoom).toBe(1.4);
+    for (let i = 0; i < 12; i++) win.Tempo.command("zoomOut");
+    expect(platform.core.state.settings.zoom).toBe(0.75);
+    win.Tempo.command("zoomReset");
+    expect(platform.core.state.settings.zoom).toBe(1);
+    platform.stop();
+  });
+
+  it("11) typing doesn't tell the app the same things again", async () => {
+    const { posted } = setupHost({ state: stateOf([page()]), disk: diskOf() });
+    const platform = await createMacPlatform();
+    platform.core.dispatch({ do: "text", docId: "p1", text: "Draft - 3p\nReview - 2p\nA" });
+    const n = posted.filter((m) => ["theme", "sidebar", "state"].includes(m.type as string)).length;
+    platform.core.dispatch({ do: "text", docId: "p1", text: "Draft - 3p\nReview - 2p\nAb" });
+    expect(posted.filter((m) => ["theme", "sidebar", "state"].includes(m.type as string)).length).toBe(n);
+    platform.stop();
+  });
+
+  it("12) writes a page that couldn't be written last time, without waiting for a change", async () => {
+    const { posted } = setupHost({ state: stateOf([page({ text: "Kept words - 1p" })], { unsynced: ["p1"] }), disk: diskOf([{ file: "Work.md", md: "---\ntempo: 1\nid: p1\nkind: project\n---\nOld - 1p\n" }]) });
+    const platform = await createMacPlatform();
+    await wait(300);
+    const saves = posted.filter((m) => m.type === "save") as unknown as { pages: { md: string }[] }[];
+    expect(saves.some((m) => m.pages?.some((p) => p.md.includes("Kept words")))).toBe(true);
+    platform.stop();
   });
 });

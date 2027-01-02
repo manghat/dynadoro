@@ -57,6 +57,10 @@ export interface SyncControl {
   reload(): void;
   /** The server's address changed: ask it whether it can sync. */
   recheck(): void;
+  /** The pages changed here, but not in this window (the Mac's menu bar panel, or a file edited in another app), so the
+   *  core calls it "sync". It's this device's all the same, and is sent. `run`: a person moved the timer.
+   *  `typed`: false for a file, where a shared line that was replaced isn't taken for the same line. */
+  changedBeside(o: { run: boolean; typed: boolean }): void;
   /** Whether the active edge server supports WebSockets and all active channels are open. */
   wsConnected?(): boolean;
   start(): void; stop(): void;
@@ -289,6 +293,7 @@ export function createSyncControl(o: SyncParts): SyncControl {
     quiet: () => client.quiet(),
     wsConnected,
     reload() { client.reload(); syncChannels(); show(); },
+    changedBeside({ run, typed }) { if (!tabs.leading()) return; if (run) client.touchedRun(); client.follow(typed); soon(); },
     recheck: () => { available = false; wsAvailable = false; syncChannels(); void check(); }, // any answer still on its way is from the old address
     start() {
       on("pointerdown", () => { held = true; usedAt = Date.now(); }); on("keydown", () => { usedAt = Date.now(); });

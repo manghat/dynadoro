@@ -29,7 +29,7 @@ export function ViewMenu() {
           <MenuSwitch name="Hide done lines" sub="Checked lines leave the page" keys={keyFor("hideDone")} on={set.hideDone} onChange={(on) => s.run({ do: "hideDone", on })} />
           <MenuSwitch name="Focus mode" sub="Dims all but the running step" keys={keyFor("focusMode")} on={set.focusMode} onChange={(on) => s.run({ do: "focusMode", on })} />
           <MenuLine />
-          {hasMini() && <MenuItem name="Mini timer" sub="Floats above other windows" keys={keyFor("mini")} onPick={() => command(s, "mini")} />}
+          {hasMini(s) && <MenuItem name="Mini timer" sub="Floats above other windows" keys={keyFor("mini")} onPick={() => command(s, "mini")} />}
           <MenuItem name="Go to anything" keys={keyFor("palette")} onPick={() => command(s, "palette")} /><MenuItem name="Keyboard shortcuts" keys={keyFor("keys")} onPick={() => command(s, "keys")} />
         </Menu>
   );

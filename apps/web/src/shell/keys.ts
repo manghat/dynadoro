@@ -2,7 +2,9 @@
 // A browser tab keeps ⌘T, ⌘N, ⇧⌘N, ⇧⌘T (and Safari ⌘1–9) for itself. Installed as an app, Chromium lets them through.
 // So those have a second key that works everywhere, and the one that works here is the one we show.
 export const isMac = /Mac|iP(hone|ad|od)/.test(navigator.platform || navigator.userAgent);
-const inTab = !matchMedia("(display-mode: standalone)").matches || !("chrome" in globalThis);
+/** In the Mac app every key gets through, and ⌘J is what its menu says it is. */
+const inApp = !!(globalThis as { webkit?: { messageHandlers?: { tempo?: unknown } } }).webkit?.messageHandlers?.tempo;
+const inTab = !inApp && (!matchMedia("(display-mode: standalone)").matches || !("chrome" in globalThis));
 
 export type KeyId = "start" | "toggle" | "done" | "skip" | "add5" | "end" | "show" | "mini" | "planFor" | "newPlan" | "newProject" | "palette" | "jump" | "find" | "findAll" | "next" | "prev" | "back" | "forward" | "side" | "ahead" | "focusMode" | "hideDone" | "settings" | "keys";
 /** "mod+shift+KeyF": mod is ⌘ on a Mac and Ctrl elsewhere; the last part is a KeyboardEvent.code. */
@@ -18,6 +20,7 @@ const BIND: Record<KeyId, { keys: string[]; tab?: string }> = {
   side: { keys: ["mod+Backslash"] }, ahead: { keys: ["mod+shift+KeyA"] }, focusMode: { keys: ["mod+shift+KeyF"] }, hideDone: { keys: ["mod+shift+KeyH"] },
   settings: { keys: ["mod+Comma"] }, keys: { keys: ["mod+Slash"] },
 };
+if (inApp) { BIND.show.keys = ["mod+KeyT"]; BIND.jump.keys = ["mod+KeyJ", "mod+shift+KeyK"]; }
 const NAMES: Record<string, string> = { Enter: "↵", BracketRight: "]", BracketLeft: "[", Equal: "=", Backslash: "\\", Comma: ",", Slash: "/" };
 export function pretty(combo: string, mac = isMac) {
   const parts = combo.split("+"), code = parts.pop()!, has = (m: string) => parts.includes(m), key = NAMES[code] ?? code.replace(/^(Key|Digit)/, "");

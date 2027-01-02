@@ -23,6 +23,7 @@ import type { Tabs } from "@/state/tabs";
 import type { Platform, PlatformStatus, SettingsSection, ShellHost } from "@/shell/ports";
 import type { Inside } from "./index";
 import { copyText, packPage, SHARE_AT, unpackPage } from "./links";
+import { importFiles } from "./files";
 import { lateSync, syncCode, used as usesSync } from "./sync-late";
 import { soon } from "./ui/soon";
 
@@ -78,7 +79,6 @@ export interface MacInside {
   closePop(): void;
   quit(): void;
   reportSize(h: number): void;
-  onExternalDiskEdit(fn: (docId: string, prevText: string, nextText: string) => void): () => void;
 }
 
 interface NativeBridge {
@@ -107,6 +107,8 @@ const SYNC_STORE_KEY = "dynadoro.sync";
 const BACKUP_STORE_KEY = "dynadoro.backup-before-sync";
 const HOSTED_SERVER = "https://www.dynadoro.app";
 const SAVE_DEBOUNCE_MS = 150;
+/** The window's sizes, the same as web/app.js ZOOMS. */
+const ZOOMS = [0.75, 0.85, 1, 1.1, 1.25, 1.4, 1.6, 1.8];
 
 export function isMacShell(): boolean {
   if (typeof window === "undefined") return false;
@@ -163,6 +165,17 @@ function hasAccount(raw: string | null): boolean {
   }
 }
 
+const parsed = (s: string) => { try { return (JSON.parse(s) ?? {}) as { account?: { id: string }; version?: number; archive?: Record<string, unknown> }; } catch { return {}; } };
+/** Each editor keeps the sync state in its own origin's storage, and the app keeps the last one written in sync.json.
+ *  After a while in the other editor this one's own is old: merging from that would bring back what was settled since. */
+export function newestSync(mine: string | null, app: string | null): string | null {
+  if (!mine || !app) return mine || app || null;
+  if (!hasAccount(mine)) return hasAccount(app) ? app : mine;
+  const a = JSON.parse(mine) as { account: { id: string }; version?: number }, b = parsed(app);
+  if (!b.account) return b.archive?.[a.account.id] ? app : mine; // signed out of it in the other editor, or never in
+  return a.account.id === b.account.id && (a.version ?? 0) > (b.version ?? 0) ? mine : app;
+}
+
 function pageFields(p: ReturnType<typeof fromMarkdown>): Partial<Doc> {
   return {
     kind: p.kind,
@@ -213,10 +226,11 @@ export async function createMacPlatform(): Promise<Platform & { inside: Inside; 
   );
   const updateLive = live<MacUpdateInfo | null>(null);
   const pipLive = live<boolean>(false);
-  const externalEditSubs = new Set<(docId: string, prevText: string, nextText: string) => void>();
 
   // ─── Startup hydration from injected state ───
   const initialState = migrate(win.__TEMPO_STATE__ ?? null);
+  // Put in folders by the account, before this app knew of any: their files move there on the next save (web/app.js PLACED).
+  const placed = new Set<string>(win.__TEMPO_STATE__ && !Array.isArray((win.__TEMPO_STATE__ as { folders?: unknown }).folders) ? initialState.docs.filter((d) => d.dir).map((d) => d.id) : []);
   let lastActive = Date.now();
 
   const core: Core = createCore(initialState, {
@@ -455,6 +469,7 @@ export async function createMacPlatform(): Promise<Platform & { inside: Inside; 
               continue;
             }
             Object.assign(d, pageFields(p), { file: f.file });
+            if (placed.has(d.id)) continue;
             placeFrom(d, f.file);
             if (p.tempo || d.dir) clean.add(d.id);
           } else {
@@ -473,6 +488,7 @@ export async function createMacPlatform(): Promise<Platform & { inside: Inside; 
           s.docs = s.docs.filter(keep);
         }
         s.docs.push(...fresh);
+        placed.clear();
         tidyPlaces();
       }, "sync");
     } finally {
@@ -487,7 +503,6 @@ export async function createMacPlatform(): Promise<Platform & { inside: Inside; 
   function applyDisk(changed?: Array<{ file: string; md: string }>, removed?: string[]): boolean {
     let touched = false;
     const present = diskNames ? new Set(diskNames.map((n) => n.toLowerCase())) : null;
-    const emitted: Array<{ docId: string; prev: string; next: string }> = [];
     const toMarkWritten: Doc[] = [];
     const toClearWritten: string[] = [];
 
@@ -530,12 +545,14 @@ export async function createMacPlatform(): Promise<Platform & { inside: Inside; 
             if ((p.tempo && nd.id === p.id) || (!p.id && nd.dir)) toMarkWritten.push(nd);
             continue;
           }
-          const before = d.text;
           const at = d.file;
-          Object.assign(d, pageFields(p), { file: f.file });
+          // Only the text changed (the usual outside edit): pomodoros and folds follow renamed lines, as they do when it's
+          // typed here. They then differ from what the file says, so it's written back.
+          const carry = samePage({ ...d, kind: p.kind, name: p.name, text: p.text, created: p.created ?? d.created }, { ...p, id: d.id, created: p.created ?? d.created });
+          if (carry) core.dispatch({ do: "text", docId: d.id, text: p.text });
+          Object.assign(d, pageFields(p), carry ? { progress: d.progress, took: d.took, folded: d.folded, zoom: d.zoom } : {}, { file: f.file });
           if (at !== f.file) placeFrom(d, f.file);
           s.unsynced = s.unsynced.filter((x) => x !== d.id);
-          if (before !== d.text) emitted.push({ docId: d.id, prev: before, next: d.text });
           if ((p.tempo && samePage(d, { ...p, id: d.id })) || (!p.id && d.dir)) {
             toMarkWritten.push(d);
           } else {
@@ -563,9 +580,6 @@ export async function createMacPlatform(): Promise<Platform & { inside: Inside; 
     for (const id of toClearWritten) written.delete(id);
     if (toMarkWritten.length) markWritten(toMarkWritten);
     syncTrackingSnapshots();
-    for (const e of emitted) {
-      for (const fn of externalEditSubs) fn(e.docId, e.prev, e.next);
-    }
     return true;
   }
 
@@ -638,6 +652,14 @@ export async function createMacPlatform(): Promise<Platform & { inside: Inside; 
   }
 
   // ─── Mirror timer + settings + chrome state to mac/main.swift ───
+  // Said again only when it's different: each one sets up the notifications afresh, and this runs on every keystroke.
+  const told = new Map<string, string>();
+  function tellNative(msg: Record<string, unknown> & { type: string }, key: unknown = msg): void {
+    const k = JSON.stringify(key);
+    if (told.get(msg.type) === k) return;
+    told.set(msg.type, k);
+    postNative(msg);
+  }
   function syncNativeState(): void {
     if (!primary) return;
     const s = core.state;
@@ -647,7 +669,7 @@ export async function createMacPlatform(): Promise<Platform & { inside: Inside; 
     const st = s.settings;
     const quiet = sync.quiet();
     const rawTimeline = core.timeline();
-    postNative({
+    const message = {
       type: "state",
       phase: r ? (r.held ? "ready" : r.phase) : "idle",
       title: view?.title ?? "",
@@ -666,12 +688,14 @@ export async function createMacPlatform(): Promise<Platform & { inside: Inside; 
         autoUpdate: st.autoUpdate !== false,
         popStyle: st.popStyle ?? "glass",
       },
-    });
-    postNative({ type: "theme", theme: st.theme });
-    postNative({ type: "sidebar", shown: !st.sideHidden });
-    postNative({ type: "focusMode", on: Boolean(st.focusMode) });
-    postNative({ type: "hideDone", on: Boolean(st.hideDone) });
-    if (typeof st.zoom === "number") postNative({ type: "zoom", level: st.zoom });
+    };
+    // While it runs, what's left is the timeline's to say.
+    tellNative(message, r?.phase === "running" ? { ...message, remaining: 0, total: 0 } : message);
+    tellNative({ type: "theme", theme: st.theme });
+    tellNative({ type: "sidebar", shown: !st.sideHidden });
+    tellNative({ type: "focusMode", on: Boolean(st.focusMode) });
+    tellNative({ type: "hideDone", on: Boolean(st.hideDone) });
+    if (typeof st.zoom === "number") tellNative({ type: "zoom", level: st.zoom });
   }
 
   // ─── Persistent backup store + cross-origin sync state hand-over ───
@@ -707,14 +731,16 @@ export async function createMacPlatform(): Promise<Platform & { inside: Inside; 
   } catch {
     savedSyncState = null;
   }
-  if (!savedSyncState && typeof win.__TEMPO_SYNC__ === "string" && win.__TEMPO_SYNC__) {
-    savedSyncState = win.__TEMPO_SYNC__;
+  const appSync = typeof win.__TEMPO_SYNC__ === "string" && win.__TEMPO_SYNC__ ? win.__TEMPO_SYNC__ : null;
+  const newest = newestSync(savedSyncState, appSync);
+  if (newest && newest !== savedSyncState) {
+    savedSyncState = newest;
     try {
       localStorage.setItem(SYNC_STORE_KEY, savedSyncState);
     } catch {
       /* ignore quota */
     }
-  } else if (savedSyncState && !win.__TEMPO_SYNC__ && hasAccount(savedSyncState)) {
+  } else if (savedSyncState && savedSyncState !== appSync && hasAccount(savedSyncState)) {
     // Mirror existing localStorage sync state to Application Support/Tempo/sync.json
     postNative({ type: "syncState", data: savedSyncState });
   }
@@ -860,10 +886,6 @@ export async function createMacPlatform(): Promise<Platform & { inside: Inside; 
     closePop: () => postNative({ type: "closePop" }),
     quit: () => postNative({ type: "quit" }),
     reportSize: (h: number) => postNative({ type: "size", h }),
-    onExternalDiskEdit(fn) {
-      externalEditSubs.add(fn);
-      return () => externalEditSubs.delete(fn);
-    },
   };
 
   const inside: Inside = {
@@ -883,7 +905,11 @@ export async function createMacPlatform(): Promise<Platform & { inside: Inside; 
   };
 
   // ─── Subscribe to core changes: detect deleted docs, folder renames, typing timestamps, save + syncNative ───
+  let changedAt = Date.now();
   const unsubCore = core.subscribe((why) => {
+    if (why !== "tick") changedAt = Date.now();
+    // The timer moving on is saved too, or quitting after a block ends would bring that block back.
+    if (why === "tick") scheduleSave();
     if (why !== "tick") {
       if (suppressTrash === 0) {
         const nowIds = new Set(core.state.docs.map((d) => d.id));
@@ -922,6 +948,20 @@ export async function createMacPlatform(): Promise<Platform & { inside: Inside; 
     syncNativeState();
   });
 
+  // ─── Moving the timer on ───
+  // The app says when a block ends (to the moment, covered or not) and makes the sounds. The rest is the core's to do as
+  // time passes: an edit to a running plan settles before the timer follows it, and a line checked off leaves after a
+  // moment. It has to be asked; with nothing running and nothing just changed there's nothing to ask. The panel never
+  // ends a block: that's the main window's.
+  const beat = setInterval(() => {
+    const r = core.state.run;
+    if (!r && Date.now() - changedAt > 5000) return;
+    if (pop && (document.hidden || (r?.phase === "running" && (core.clock()?.remainingMs ?? 1) <= 0))) return;
+    core.tick();
+  }, 250);
+
+  const runMark = () => (core.state.run ? JSON.stringify({ ...core.state.run, toast: null }) : "");
+
   // ─── Install all 10 window.Tempo callbacks expected by mac/main.swift ───
   win.Tempo = {
     flush: () => writeNow(),
@@ -932,12 +972,6 @@ export async function createMacPlatform(): Promise<Platform & { inside: Inside; 
         core.tick();
         return;
       }
-      if (name === "toggle") return void core.dispatch({ do: "toggle" });
-      if (name === "skip") return void core.dispatch({ do: "skip" });
-      if (name === "done") return void core.dispatch({ do: "done" });
-      if (name === "add5") return void core.dispatch({ do: "add5" });
-      if (name === "restart") return void core.dispatch({ do: "restartBlock" });
-      if (name === "end") return void core.dispatch({ do: "end" });
       if (name === "focusMode") {
         core.dispatch({ do: "set", settings: { focusMode: !core.state.settings.focusMode } });
         return;
@@ -951,8 +985,10 @@ export async function createMacPlatform(): Promise<Platform & { inside: Inside; 
         return;
       }
       if (name === "zoomIn" || name === "zoomOut" || name === "zoomReset") {
-        const cur = Number(core.state.settings.zoom ?? 1);
-        const next = name === "zoomReset" ? 1 : Math.min(2, Math.max(0.5, Math.round((cur + (name === "zoomIn" ? 0.1 : -0.1)) * 10) / 10));
+        if (!primary) return;
+        const cur = Number(core.state.settings.zoom) || 1;
+        const at = ZOOMS.reduce((best, z, i) => (Math.abs(z - cur) < Math.abs(ZOOMS[best]! - cur) ? i : best), 0);
+        const next = name === "zoomReset" ? 1 : ZOOMS[Math.max(0, Math.min(ZOOMS.length - 1, at + (name === "zoomIn" ? 1 : -1)))]!;
         core.dispatch({ do: "set", settings: { zoom: next } });
         return;
       }
@@ -995,7 +1031,7 @@ export async function createMacPlatform(): Promise<Platform & { inside: Inside; 
 
     external(state: unknown) {
       // Preserve any locally dirty edits still inside the 150ms debounce so the other view can't clobber them.
-      const hadUnsent = dirty;
+      const hadUnsent = dirty, ran = runMark();
       const unsentDocs = new Map<string, { text: string; name: string; dir: string }>();
       if (hadUnsent) {
         const curPlan = planFiles();
@@ -1032,6 +1068,8 @@ export async function createMacPlatform(): Promise<Platform & { inside: Inside; 
         suppressTrash--;
         suppressingSave = false;
       }
+      // Done in the other view, on this Mac: sent to your other devices like anything typed here.
+      if (primary) sync.changedBeside({ run: runMark() !== ran, typed: true });
       if (unsentDocs.size > 0) scheduleSave();
       if (primary) syncNativeState();
     },
@@ -1101,6 +1139,7 @@ export async function createMacPlatform(): Promise<Platform & { inside: Inside; 
       if (dirtyNow) {
         syncTrackingSnapshots();
         scheduleSave();
+        if (primary && (msg.changed || msg.removed || msg.files)) sync.changedBeside({ run: false, typed: false });
       }
     },
 
@@ -1113,18 +1152,14 @@ export async function createMacPlatform(): Promise<Platform & { inside: Inside; 
 
     importFiles(files: Array<{ name: string; text: string }>) {
       if (!Array.isArray(files) || !files.length) return;
-      let firstId: string | undefined;
-      for (const f of files) {
-        const page = fromMarkdown(f.text, f.name);
-        const r = core.dispatch({ do: "newDoc", kind: page.kind, name: page.name, text: page.text });
-        if (!firstId && r.docId) firstId = r.docId;
-      }
-      if (firstId) tell((s) => s.openPage(firstId!));
+      void importFiles(core, files.map((f) => new File([f.text], f.name || "Imported.md"))).then((ids) => {
+        const last = ids.at(-1);
+        if (last) tell((s) => s.openPage(last));
+      });
     },
 
     pip(on: boolean) {
       pipLive.set(Boolean(on));
-      document.body.dataset.pip = on ? "1" : "";
     },
 
     presence(idle: number) {
@@ -1189,11 +1224,15 @@ export async function createMacPlatform(): Promise<Platform & { inside: Inside; 
   const pagesRows = soon(async () => (await import("./ui/mac-settings")).macPagesSettings(macInside));
 
   if (primary) {
+    core.tick(); // what ended while the app was closed
     sync.start();
     syncNativeState();
+    // What loading changed (pages found on disk, a page that couldn't be written last time) is written. The panel never
+    // does: its copy would race this one for the files.
+    scheduleSave();
   }
-  requestAnimationFrame(() => postNative({ type: "ready" }));
 
+  const bootedAt = performance.now();
   const platform: Platform & { inside: Inside; mac: MacInside; stop(): void } = {
     core,
     status: () => status,
@@ -1207,6 +1246,15 @@ export async function createMacPlatform(): Promise<Platform & { inside: Inside; 
         if (shell === host) shell = null;
       };
     },
+    // The window shows once this first frame, in its font, is on screen, and never an empty one. A covered window gets no
+    // frames, and nobody is looking.
+    drawn() {
+      void document.fonts.ready.then(() => {
+        const ready = () => { const ms = (v: number) => Math.round(v), nav = performance.getEntriesByType("navigation")[0] as PerformanceNavigationTiming | undefined; postNative({ type: "ready", t: { html: ms(nav?.responseEnd ?? 0), booted: ms(bootedAt), frame: ms(performance.now()) } }); };
+        if (document.hidden) setTimeout(ready, 0); else requestAnimationFrame(ready);
+      });
+    },
+    ...(primary ? { mini: { on: pipLive.get, subscribe: pipLive.subscribe, toggle: () => postNative({ type: "pip" }) } } : {}),
     preview(what) {
       if ("sound" in what) {
         if (what.sound !== "off") postNative({ type: "preview", file: `${what.sound}-focus` });
@@ -1231,14 +1279,7 @@ export async function createMacPlatform(): Promise<Platform & { inside: Inside; 
       }
     },
     async importFiles(files: File[]) {
-      const docIds: string[] = [];
-      for (const f of files) {
-        const text = await f.text();
-        const page = fromMarkdown(text, f.name);
-        const r = core.dispatch({ do: "newDoc", kind: page.kind, name: page.name, text: page.text });
-        if (r.docId) docIds.push(r.docId);
-      }
-      return { docIds };
+      return { docIds: await importFiles(core, files) };
     },
     async sendCopy(docId: string, line = null) {
       const d = core.doc(docId);
@@ -1328,6 +1369,7 @@ export async function createMacPlatform(): Promise<Platform & { inside: Inside; 
     mac: macInside,
     stop() {
       clearTimeout(saveTimer);
+      clearInterval(beat);
       unsubCore();
       sync.stop();
     },

@@ -59,14 +59,14 @@ export class Controller {
     this.view = new EditorView({ parent: host, state: this.freshState(), dispatchTransactions: (trs, view) => this.take(trs, view) });
     this.sig = this.viewSig(); this.project(false);
     this.off = core.subscribe((why) => { this.fromCore(why); this.syncTicker(); });
-    const onVis = () => this.syncTicker();
+    const onVis = () => { this.syncTicker(); this.measure(); };
     document.addEventListener("visibilitychange", onVis);
     this.visOff = () => document.removeEventListener("visibilitychange", onVis);
     this.syncTicker();
   }
-  /** Pause the 250ms clock interval when hidden and no timer is running (0% idle CPU on Mac & background tabs). */
+  /** The clock on the page stops while nobody can see it, and is right again the moment they can. */
   private syncTicker() {
-    const active = !document.hidden || this.core.state.run?.phase === "running";
+    const active = !document.hidden;
     if (active && !this.ticker) {
       this.ticker = window.setInterval(() => this.tick(), 250);
       this.tick();
@@ -75,7 +75,7 @@ export class Controller {
       this.ticker = 0;
     }
   }
-  destroy() { this.typing.stop(true); this.off(); this.visOff(); clearInterval(this.ticker); this.ticker = 0; clearTimeout(this.settleT); cancelAnimationFrame(this.viewRaf); this.view.destroy(); }
+  destroy() { this.typing.stop(true); this.off(); this.visOff(); clearInterval(this.ticker); this.ticker = 0; clearTimeout(this.settleT); clearTimeout(this.unseenT); cancelAnimationFrame(this.viewRaf); this.view.destroy(); }
   get touch() { return !!this.props.touch; }
 
   // ─── For React: the layers re-render when the snapshot changes ───
@@ -325,7 +325,11 @@ export class Controller {
   toggleTray(line: number) { this.tray = this.tray === line ? -1 : line; this.placeSlots(); this.refresh(); }
 
   // ─── Geometry ───
-  measure() { this.view?.requestMeasure(this.measuring); }
+  measure() { this.view?.requestMeasure(this.measuring); if (this.view && document.hidden && !this.unseenT) this.unseenT = window.setTimeout(this.unseen, 50); }
+  /** A covered window gets no animation frames, and the answers wait for one: they'd still be the old ones as it comes
+   *  forward. So they're drawn without it. (Asking where something is makes CodeMirror do the measuring it has waiting.) */
+  private unseenT = 0;
+  private unseen = () => { this.unseenT = 0; if (!this.gone && document.hidden) this.view.coordsAtPos(this.view.viewport.from); };
   resized() { const phone = this.host.clientWidth > 0 && this.host.clientWidth < PHONE; if (phone !== this.phone) { this.phone = phone; this.tray = -1; this.placeSlots(); this.refresh(); } else this.view.requestMeasure(this.measuring); }
   private measuring = {
     key: this,

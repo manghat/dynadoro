@@ -128,6 +128,11 @@ export interface Platform {
   subscribe(fn: () => void): () => void;
   attach(host: ShellHost): () => void;
 
+  /** Called once the first page is on screen. */
+  drawn?(): void;
+  /** A mini timer of the platform's own (the Mac app makes its window small and keeps it on top). */
+  mini?: { on(): boolean; subscribe(fn: () => void): () => void; toggle(): void };
+
   preview(what: { sound: Settings["sound"] } | { ambience: Settings["ambience"] }): void;
   /** Every page as Markdown files; one page; and files in. `importFiles` answers the pages it made. */
   exportPages(docId?: string): Promise<void>;

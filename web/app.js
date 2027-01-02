@@ -7903,7 +7903,14 @@ Marketing and planning - 3
           const local = localStorage.getItem(SYNC_STORE);
           const injected = !loaded && typeof window.__TEMPO_SYNC__ === 'string' && window.__TEMPO_SYNC__ ? window.__TEMPO_SYNC__ : null;
           loaded = true;
-          if (local && (!hasAccount(injected) || hasAccount(local))) {
+          // After a while in the other editor (docs/REALTIME_SYNC.md, Phase 2) this one's own is old, and the app's file is the newest.
+          const older = () => {
+            if (!hasAccount(local)) return hasAccount(injected);
+            const a = JSON.parse(local); let b = {}; try { b = JSON.parse(injected) || {}; } catch (e) {}
+            if (!b.account) return !!(b.archive && b.archive[a.account.id]); // signed out of it in the other editor, or never in
+            return a.account.id !== b.account.id || (a.version || 0) <= (b.version || 0);
+          };
+          if (local && !(injected && older())) {
             wasSignedIn = hasAccount(local);
             if (isNative) native({ type: 'syncState', data: local, explicit: false });
             return local;

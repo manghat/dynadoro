@@ -212,14 +212,19 @@ export function createShell(platform: Platform, Ledger: ComponentType<LedgerProp
     celebrate: (w) => { ui.set({ win: { ...w, id: ++seq } }); },
     cue: () => {},
     macCommand(name: string) {
-      if (name === "newPlan") ui.set({ newPlan: true });
+      // Through run(), so what the core has to say (or ask, before it ends a block) is said.
+      if (name === "toggle" || name === "skip" || name === "done" || name === "add5") { if (core.run()) run({ do: name }); }
+      else if (name === "restart") run({ do: "restartBlock" });
+      else if (name === "end") { if (core.run()) end(); }
+      else if (name === "newPlan") ui.set({ newPlan: true });
       else if (name === "newProject") newPage("project");
       else if (name === "newFolder") { const r = core.dispatch({ do: "newFolder", dir: page()?.dir }); if (r.folder) side.edit(`f/${r.folder}`); }
-      else if (name === "ahead") openAhead();
+      else if (name === "ahead") { if (place().k === "ahead") closePlace(); else openAhead(); }
       else if (name === "jump") ui.set({ palette: true });
       else if (name === "keys") ui.set({ keys: true });
       else if (name === "find") openFind();
       else if (name === "findAll") openSearch();
+      else if (name === "findNext" || name === "findPrev") { const f = ui.get().find, d = page(); if (!f || !d) return openFind(); const n = core.find(f.q, d.id).length; if (n) ui.set({ find: { ...f, i: (f.i + (name === "findNext" ? 1 : -1) + n) % n } }); }
       else if (name === "back") step(-1);
       else if (name === "forward") step(1);
       else if (name === "start") start();
